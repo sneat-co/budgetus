@@ -32,7 +32,11 @@ export function projectAssetRenewalLineItem(
   renewal: IAssetRenewalSourceItem,
 ): IBudgetLineItem {
   return {
-    id: `asset-renewal:${renewal.assetID}`,
+    // The id includes kind + due date (not just assetID) so two renewals of
+    // the same asset (e.g. car insurance + car service) never share an id:
+    // a shared id made saving an override on one silently rewrite the other,
+    // and produced duplicate @for track keys.
+    id: `asset-renewal:${renewal.assetID}:${renewal.kind}:${renewal.dueOn}`,
     title: `${renewal.assetName} — ${RENEWAL_KIND_LABEL[renewal.kind]}`,
     dateISO: renewal.dueOn,
     amount: renewal.amount ?? NO_AMOUNT,
@@ -71,6 +75,18 @@ export function projectBudgetLineItems(
 }
 
 /**
+ * Returns the pre-2026-07 id shape for an asset-renewal line item
+ * (`asset-renewal:${assetID}` — no kind/due-date suffix), so overrides
+ * persisted under the old ambiguous id keep applying after the id-collision
+ * fix. Legacy ids were shared by sibling renewals of the same asset, so a
+ * legacy override applies to all of them — matching what the user previously
+ * saw. New saves are keyed by the unambiguous id and take precedence.
+ */
+function legacyAssetRenewalLineItemId(item: IBudgetLineItem): string {
+  return `asset-renewal:${item.sourceRef}`;
+}
+
+/**
  * Applies persisted overrides (target amount / surprise flag) onto the
  * matching computed line items, keyed by `IBudgetLineItem.id`. Items with no
  * matching override pass through unchanged.
@@ -80,7 +96,11 @@ export function applyOverrides(
   overridesByLineItemId: Readonly<Record<string, IBudgetOverridePatch>>,
 ): IBudgetLineItem[] {
   return items.map((item) => {
-    const override = overridesByLineItemId[item.id];
+    const override =
+      overridesByLineItemId[item.id] ??
+      (item.source === 'asset-renewal'
+        ? overridesByLineItemId[legacyAssetRenewalLineItemId(item)]
+        : undefined);
     if (!override) {
       return item;
     }

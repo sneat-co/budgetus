@@ -66,7 +66,7 @@ describe('projectAssetRenewalLineItem', () => {
   it('maps an asset renewal to a budget line item', () => {
     const item = projectAssetRenewalLineItem(carInsurance);
     expect(item).toEqual({
-      id: 'asset-renewal:car-1',
+      id: 'asset-renewal:car-1:insurance:2026-09-01',
       title: 'Car — insurance renewal',
       dateISO: '2026-09-01',
       amount: { currency: 'EUR', value: 620 },
@@ -83,6 +83,12 @@ describe('projectAssetRenewalLineItem', () => {
       dueOn: '2026-09-01',
     });
     expect(item.amount).toEqual({ currency: 'EUR', value: 0 });
+  });
+
+  it('gives two renewals of the same asset distinct ids (no id collision)', () => {
+    const insurance = projectAssetRenewalLineItem(carInsurance);
+    const service = projectAssetRenewalLineItem(carService);
+    expect(insurance.id).not.toBe(service.id);
   });
 });
 
@@ -137,6 +143,46 @@ describe('applyOverrides', () => {
   it('leaves items unchanged when there is no override for them', () => {
     const items = projectBudgetLineItems([carInsurance], []);
     expect(applyOverrides(items, {})).toEqual(items);
+  });
+
+  it('applies an override to only one of two renewals of the same asset', () => {
+    const items = projectBudgetLineItems([carInsurance, carService], []);
+    const insurance = projectAssetRenewalLineItem(carInsurance);
+    const overridden = applyOverrides(items, {
+      [insurance.id]: { targetAmount: { currency: 'EUR', value: 700 } },
+    });
+    const overriddenInsurance = overridden.find((i) => i.id === insurance.id);
+    const service = overridden.find((i) => i.id !== insurance.id);
+    expect(overriddenInsurance?.targetAmount).toEqual({
+      currency: 'EUR',
+      value: 700,
+    });
+    expect(service?.targetAmount).toBeUndefined();
+  });
+
+  it('falls back to the legacy asset-renewal id shape for persisted overrides', () => {
+    const items = projectBudgetLineItems([carInsurance], []);
+    const overridden = applyOverrides(items, {
+      // Pre-2026-07 overrides were keyed `asset-renewal:${assetID}` only.
+      'asset-renewal:car-1': { targetAmount: { currency: 'EUR', value: 650 } },
+    });
+    expect(overridden[0].targetAmount).toEqual({
+      currency: 'EUR',
+      value: 650,
+    });
+  });
+
+  it('prefers a new-shape override over a legacy one for the same item', () => {
+    const items = projectBudgetLineItems([carInsurance], []);
+    const insurance = projectAssetRenewalLineItem(carInsurance);
+    const overridden = applyOverrides(items, {
+      'asset-renewal:car-1': { targetAmount: { currency: 'EUR', value: 650 } },
+      [insurance.id]: { targetAmount: { currency: 'EUR', value: 700 } },
+    });
+    expect(overridden[0].targetAmount).toEqual({
+      currency: 'EUR',
+      value: 700,
+    });
   });
 });
 
