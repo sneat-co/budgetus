@@ -76,7 +76,7 @@
             </ion-item-divider>
             @for (item of group.items; track item.id) {
               <ion-item
-                tappable
+                button="true"
                 detail="false"
                 (click)="openEditLineItemModal(item)"
               >
