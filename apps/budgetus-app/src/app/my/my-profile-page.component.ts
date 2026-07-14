@@ -10,7 +10,7 @@ import {
 import { UserAuthAccountsComponent } from '@sneat/auth-ui';
 import { UserCountryComponent } from '@sneat/components';
 
-// /my profile page for template. Reuses the shared, published profile pieces:
+// /my profile page for Budgetus. Reuses the shared, published profile pieces:
 // the user's linked auth accounts (sneat-user-auth-accounts) and country
 // (sneat-user-country). A lighter equivalent of sneat-app's UserMyProfilePage.
 @Component({

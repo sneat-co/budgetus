@@ -4,7 +4,7 @@ import {
   BudgetusAppStateService,
 } from './budgetus-app-state.service';
 
-// Provides the template UI-state service. The concrete ListService is no longer
+// Provides the Budgetus UI-state service. The concrete ListService is no longer
 // provided here — it is bound to the BUDGETUS_SERVICE contract token by
 // provideBudgetus() at app bootstrap (the app is the composition root).
 @NgModule({

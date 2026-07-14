@@ -1,4 +1,4 @@
-// Main entry point for template.app
+// Main entry point for Budgetus.
 import { bootstrapApplication } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import {
@@ -17,10 +17,10 @@ import { registerIonicons } from './register-ionicons';
 bootstrapApplication(App, {
   providers: [
     ...getStandardSneatProviders(budgetusAppEnvironmentConfig),
-    // Bind the template contract token (BUDGETUS_SERVICE) to its concrete
+    // Bind the Budgetus contract token (BUDGETUS_SERVICE) to its concrete
     // implementation. The app is the composition root and wires the runtime.
     ...provideBudgetus(),
-    // `as SneatApp`: the template's placeholder appId isn't in @sneat/core's
+    // `as SneatApp`: Budgetus's appId isn't in @sneat/core's
     // SneatApp union yet. Remove the cast once @sneat/core allows any string
     // (or once the renamed app's id is registered).
     provideAppInfo({ appId: 'budgetus' as SneatApp, appTitle: 'Budgetus.app' }),

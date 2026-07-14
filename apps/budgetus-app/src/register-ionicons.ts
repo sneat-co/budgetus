@@ -1,7 +1,7 @@
 import { addIcons } from 'ionicons';
 import * as ionicons from 'ionicons/icons';
 
-// Register the full ionicons set so any icon referenced by the template
+// Register the full ionicons set so any icon referenced by Budgetus
 // components resolves. Mirrors sneat-app's register-ionicons (which hand-picks
 // icons); registering all is simpler for a focused mini-app.
 export function registerIonicons(): void {

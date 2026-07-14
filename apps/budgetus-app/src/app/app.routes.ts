@@ -17,7 +17,7 @@ export const appRoutes: Route[] = [
     data: { authGuardPipe: () => redirectToLoginIfNotSignedIn },
   },
   {
-    // Space-scoped routes host the template pages, mirroring sneat-app's
+    // Space-scoped routes host Budgetus pages, mirroring sneat-app's
     // space/:spaceType/:spaceID mount point.
     path: 'space/:spaceType/:spaceID',
     loadChildren: () =>

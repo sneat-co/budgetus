@@ -36,7 +36,7 @@ import { builtInListGroups } from '../pages/lists/built-in-lists';
 // budgetus-specific side menu rendered in the space "menu" outlet. Unlike the
 // generic @sneat SpaceMenuComponent (which hardcodes every sneat-app extension —
 // Assets, Budget, Calendar, Contacts, Debts, …, none of which exist in
-// budgetus-app), this shows only what template has: a space selector (to switch
+// budgetus-app), this shows only what Budgetus has: a space selector (to switch
 // spaces, like sneat-app) and the selected space's lists.
 @Component({
   selector: 'budgetus-space-menu',
