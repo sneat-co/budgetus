@@ -9,7 +9,7 @@
   "// targets": "to see all targets run: nx show project budgetus-app-e2e --web",
   "targets": {},
   "tags": [
-    "type:e2e",
-    "scope:budgetus"
+    "domain:budgetus",
+    "layer:e2e"
   ]
 }

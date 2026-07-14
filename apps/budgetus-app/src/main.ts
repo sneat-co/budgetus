@@ -8,7 +8,7 @@ import {
 } from '@sneat/app';
 import type { SneatApp } from '@sneat/core';
 import { authRoutes } from '@sneat/auth-ui';
-import { provideBudgetusInternal } from '@sneat/extension-budgetus-internal';
+import { provideBudgetus } from '@sneat/extension-budgetus';
 import { App } from './app/app';
 import { appRoutes } from './app/app.routes';
 import { budgetusAppEnvironmentConfig } from './environments/environment';
@@ -18,8 +18,8 @@ bootstrapApplication(App, {
   providers: [
     ...getStandardSneatProviders(budgetusAppEnvironmentConfig),
     // Bind the template contract token (BUDGETUS_SERVICE) to its concrete
-    // implementation. The app is the composition root and may wire -internal.
-    ...provideBudgetusInternal(),
+    // implementation. The app is the composition root and wires the runtime.
+    ...provideBudgetus(),
     // `as SneatApp`: the template's placeholder appId isn't in @sneat/core's
     // SneatApp union yet. Remove the cast once @sneat/core allows any string
     // (or once the renamed app's id is registered).

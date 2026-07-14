@@ -93,9 +93,8 @@
   },
   "release": {
     "projects": [
-      "ext-budgetus-contract",
-      "ext-budgetus-internal",
-      "ext-budgetus-shared"
+      "ext-budgetus",
+      "ext-budgetus-ui"
     ],
     "projectsRelationship": "independent",
     "docker": {

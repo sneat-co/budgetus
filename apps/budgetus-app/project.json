@@ -5,8 +5,8 @@
   "prefix": "budgetus",
   "sourceRoot": "apps/budgetus-app/src",
   "tags": [
-    "type:app",
-    "scope:budgetus"
+    "domain:budgetus",
+    "layer:app"
   ],
   "targets": {
     "build": {

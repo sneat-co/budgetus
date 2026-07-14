@@ -2,7 +2,7 @@ import { Route } from '@angular/router';
 import {
   budgetusRoutes,
   BudgetusSpaceMenuComponent,
-} from '@sneat/extension-budgetus-shared';
+} from '@sneat/extension-budgetus-ui';
 import { SpaceComponentBaseParams } from '@sneat/space-components';
 
 // Thin, budgetus-only space shell. It provides SpaceComponentBaseParams (which

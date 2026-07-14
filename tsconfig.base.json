@@ -15,14 +15,11 @@
     "skipDefaultLibCheck": true,
     "baseUrl": ".",
     "paths": {
-      "@sneat/extension-budgetus-contract": [
-        "./libs/extensions/budgetus/contract/src/index.ts"
+      "@sneat/extension-budgetus-ui": [
+        "./libs/extensions/budgetus/ui/src/index.ts"
       ],
-      "@sneat/extension-budgetus-shared": [
-        "./libs/extensions/budgetus/shared/src/index.ts"
-      ],
-      "@sneat/extension-budgetus-internal": [
-        "./libs/extensions/budgetus/internal/src/index.ts"
+      "@sneat/extension-budgetus": [
+        "./libs/extensions/budgetus/runtime/src/index.ts"
       ]
     }
   },
