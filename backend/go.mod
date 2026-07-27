@@ -3,9 +3,9 @@ module github.com/sneat-co/budgetus/backend
 go 1.26
 
 require (
-	github.com/crediterra/money v0.3.1
+	github.com/crediterra/money v0.3.5
 	github.com/sneat-co/sneat-go-core v0.60.0
-	github.com/strongo/validation v0.0.9
+	github.com/strongo/validation v0.0.10
 )
 
 require (
