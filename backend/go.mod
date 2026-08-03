@@ -4,7 +4,7 @@ go 1.26
 
 require (
 	github.com/crediterra/money v0.3.5
-	github.com/sneat-co/sneat-go-core v0.61.3
+	github.com/sneat-co/sneat-go-core v0.62.0
 	github.com/strongo/validation v0.0.10
 )
 
