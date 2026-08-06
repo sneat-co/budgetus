@@ -1,0 +1,32 @@
+name: CI
+
+# This repo had NO pull_request-triggered workflow at all: deploy-landings.yml
+# runs only on push to main. A "green" PR therefore never meant the code
+# built, linted, or passed its tests — nothing checked it before merge. Real
+# defects have reached main and sat there undetected because of this gap.
+#
+# This runs the same targets (lint, test, build) on the PR itself, before the
+# merge rather than after it, so a broken change fails on the PR instead of
+# on the deploy. Matches the sneat-co/sizeus pattern (PR #28) via the shared
+# sneat-co/cicd nx-ci.yml reusable workflow.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  nx:
+    name: lint · test · build
+    # The Nx workspace is the repository root here, not a frontend/ subdirectory.
+    uses: sneat-co/cicd/.github/workflows/nx-ci.yml@main
+    with:
+      working-directory: "."
+      targets: "lint test build"
