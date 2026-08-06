@@ -3,8 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "peerDependencies": {
-    "@angular/core": "^21.0.0",
-    "@angular/common": "^21.0.0",
+    "@angular/core": "^21.0.0 || ^22.0.0",
+    "@angular/common": "^21.0.0 || ^22.0.0",
     "@angular/fire": "^20.0.0",
     "rxjs": "^7.0.0",
     "@sneat/api": "^0.22.0 || ^0.24.0",
