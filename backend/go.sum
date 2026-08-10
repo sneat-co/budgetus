@@ -16,6 +16,8 @@ github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZb
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
 github.com/sneat-co/sneat-go-core v0.62.2 h1:xBMjb/p1lP56oz0Wl29C/DTS/Ixv+2719HFFGYHopE8=
 github.com/sneat-co/sneat-go-core v0.62.2/go.mod h1:Ym7UFBqFGk/1wG95DDldYN5aQ6i3n6/uHOklkxBg0Fk=
+github.com/sneat-co/sneat-go-core v0.63.0 h1:UrCigPRQmr1imn3IRfK6F61IyuL13hDypumO54PfoXQ=
+github.com/sneat-co/sneat-go-core v0.63.0/go.mod h1:Ym7UFBqFGk/1wG95DDldYN5aQ6i3n6/uHOklkxBg0Fk=
 github.com/stretchr/testify v1.11.1 h1:7s2iGBzp5EwR7/aIZr8ao5+dra3wiQyKjjFuvgVKu7U=
 github.com/stretchr/testify v1.11.1/go.mod h1:wZwfW3scLgRK+23gO65QZefKpKQRnfz6sD981Nm4B6U=
 github.com/strongo/analytics v0.2.5 h1:wNobPTa5C9hQUembtVYEXHIGGBWO29H0iUhTicR9CEo=
