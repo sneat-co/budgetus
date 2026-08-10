@@ -19,7 +19,7 @@
     "@sneat/extension-budgetus-contract": "^0.0.1 || ^0.1.0",
     "@sneat/extension-contactus-contract": "0.12.2",
     "@sneat/extension-contactus-internal": "0.12.3",
-    "@sneat/extension-calendarius-contract": "0.23.0",
+    "@sneat/extension-calendarius-contract": "0.23.2",
     "@sneat/extension-calendarius-shared": "0.24.0",
     "@sneat/extension-assetus-contract": "0.2.0",
     "vitest": "^4.0.9"
