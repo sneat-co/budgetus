@@ -1,6 +1,6 @@
 <ion-header>
   <ion-toolbar color="light">
-    <ion-title>{{ lineItem.title }}</ion-title>
+    <ion-title>{{ lineItem().title }}</ion-title>
     <ion-buttons slot="end">
       <ion-button (click)="cancel()" aria-label="Close">
         <ion-icon name="close-outline" />
@@ -33,7 +33,7 @@
       </ion-select>
     </ion-item>
 
-    @if (lineItem.source === 'gift') {
+    @if (lineItem().source === 'gift') {
       <ion-item lines="none">
         <ion-toggle
           [ngModel]="isSurprise"
