@@ -1,7 +1,6 @@
 {
   "name": "@sneat/extension-budgetus",
   "version": "0.1.0",
-  "private": true,
   "peerDependencies": {
     "@angular/core": ">=22.0.0 <23.0.0",
     "@angular/common": ">=22.0.0 <23.0.0",
