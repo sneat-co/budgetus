@@ -29,7 +29,7 @@ import {
   IonToolbar,
   ModalController,
   ToastController,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import {
   BUDGETUS_SERVICE,
   IBudgetLineItem,

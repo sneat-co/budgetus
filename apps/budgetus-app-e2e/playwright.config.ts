@@ -22,9 +22,14 @@ export default defineConfig({
     /* Collect trace when retrying the failed test. See https://playwright.dev/docs/trace-viewer */
     trace: 'on-first-retry',
   },
-  /* Run your local dev server before starting the tests */
+  /* Serve the production build (serve-static) rather than the Vite dev
+   * server: in a linked git worktree, the dev server's Vite prebundle cache
+   * resolves through the git commondir into the canonical clone's
+   * .angular/cache, causing JIT-compiler errors and e2e timeouts. Serving
+   * the already-built dist/ via @nx/web:file-server sidesteps that cache
+   * path entirely (verified empirically on this branch). */
   webServer: {
-    command: 'pnpm exec nx run budgetus-app:serve',
+    command: 'pnpm exec nx run budgetus-app:serve-static',
     url: 'http://localhost:4200',
     reuseExistingServer: true,
     cwd: workspaceRoot,

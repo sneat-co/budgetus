@@ -1,8 +1,8 @@
 import {
   ChangeDetectionStrategy,
   Component,
-  Input,
   OnInit,
+  input
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
@@ -21,7 +21,7 @@ import {
   IonTitle,
   IonToggle,
   IonToolbar,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import {
   IBudgetLineItem,
   IBudgetOverridePatch,
@@ -62,17 +62,18 @@ export class EditBudgetLineModalComponent
   extends SneatBaseModalComponent
   implements OnInit
 {
-  @Input() lineItem!: IBudgetLineItem;
+  readonly lineItem = input.required<IBudgetLineItem>();
 
   protected targetValue = 0;
   protected targetCurrency = 'EUR';
   protected isSurprise = false;
 
   ngOnInit(): void {
-    const seedAmount = this.lineItem.targetAmount ?? this.lineItem.amount;
+    const lineItem = this.lineItem();
+    const seedAmount = lineItem.targetAmount ?? lineItem.amount;
     this.targetValue = seedAmount?.value ?? 0;
     this.targetCurrency = seedAmount?.currency ?? 'EUR';
-    this.isSurprise = !!this.lineItem.isSurprise;
+    this.isSurprise = !!this.lineItem().isSurprise;
   }
 
   protected cancel(): void {

@@ -56,6 +56,10 @@
     "serve": {
       "continuous": true,
       "executor": "@angular/build:dev-server",
+      "options": {
+        "prebundle": false,
+        "port": 4287
+      },
       "configurations": {
         "production": {
           "buildTarget": "budgetus-app:build:production"

@@ -9,6 +9,7 @@ export default defineConfig({
     // specs. All assertions still pass; don't let these unhandled async errors
     // fail the run.
     dangerouslyIgnoreUnhandledErrors: true,
+    setupFiles: [new URL('./src/vitest.app-setup.ts', import.meta.url).pathname],
     server: { deps: { inline: [/@ionic/, /ionicons/, /@sneat/] } },
     deps: {
       optimizer: {
