@@ -1,15 +1,15 @@
 {
   "name": "@sneat/extension-budgetus",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "peerDependencies": {
     "@angular/core": ">=22.0.0 <23.0.0",
     "@angular/common": ">=22.0.0 <23.0.0",
-    "@angular/fire": "^20.0.0",
+    "firebase": "*",
     "rxjs": "^7.0.0",
-    "@sneat/api": "^0.26.1",
-    "@sneat/core": "^0.26.1",
-    "@sneat/space-models": "^0.26.1",
-    "@sneat/space-services": "^0.26.1",
+    "@sneat/api": "^0.27.0",
+    "@sneat/core": "^0.27.0",
+    "@sneat/space-models": "^0.27.0",
+    "@sneat/space-services": "^0.27.0",
     "@sneat/extension-budgetus-contract": "^0.1.0",
     "vitest": "^4.0.9"
   },
