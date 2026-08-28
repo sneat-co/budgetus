@@ -30,3 +30,15 @@ jobs:
     with:
       working-directory: "."
       targets: "lint test build"
+
+  frontend-app-lint:
+    name: Ionic application lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Setup pnpm + Node
+        uses: sneat-co/cicd/actions/setup-pnpm-node@main
+        with:
+          working-directory: "."
+      - name: Lint budgetus Ionic application
+        run: pnpm exec nx run budgetus-app:lint
