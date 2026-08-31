@@ -5,9 +5,9 @@ go 1.26.0
 toolchain go1.27.0
 
 require (
-	github.com/crediterra/money v0.3.6
+	github.com/crediterra/money v0.3.8
 	github.com/sneat-co/sneat-go-core v0.66.3
-	github.com/strongo/validation v0.0.10
+	github.com/strongo/validation v0.0.12
 )
 
 require (
