@@ -1,21 +1,45 @@
 import { Injectable } from '@angular/core';
 import { Observable, of } from 'rxjs';
+import { ISpaceContext } from '@sneat/space-models';
+import { IBudgetWindow } from '@sneat/extension-budgetus-contract';
 import {
   IAssetRenewalSourceItem,
   IHappeningSourceItem,
 } from './budgetus-source-types';
 
-// The seam between the Budget tab's projection logic (budget-projection.ts)
-// and wherever the source commitments actually live. An abstract class (not
-// an InjectionToken) so it doubles as its own DI token — see
-// provide-budgetus.ts, which binds it to DemoBudgetusDataSource for
-// this prototype.
+/**
+ * The seam between the budget projection and wherever the real commitments live.
+ *
+ * An abstract class rather than an InjectionToken so it doubles as its own DI
+ * token. `provideBudgetus()` binds it to {@link DemoBudgetusDataSource}; a host
+ * app that has assetus/calendarius services overrides the binding:
+ *
+ * ```ts
+ * { provide: BudgetusDataSource, useClass: SneatAppBudgetusDataSource }
+ * ```
+ *
+ * Implementations take the full {@link ISpaceContext} (calendarius's
+ * HappeningService needs the context, not a bare id) and the rollup window, so
+ * they can ask their backends only for the range being shown.
+ *
+ * Implementations must NEVER be mocked in shipped code — a data source that
+ * invents happenings would put fabricated money on a budget page. The demo
+ * source below is the one deliberate exception, and it is only ever bound in
+ * the standalone budgetus-app.
+ */
 export abstract class BudgetusDataSource {
   abstract getAssetRenewals(
-    spaceID: string,
+    space: ISpaceContext,
+    window: IBudgetWindow,
   ): Observable<IAssetRenewalSourceItem[]>;
-  abstract getUpcomingHappenings(
-    spaceID: string,
+
+  /**
+   * Happenings with at least one occurrence inside `window`, each carrying its
+   * real occurrence dates, its prices, and its participants.
+   */
+  abstract getHappenings(
+    space: ISpaceContext,
+    window: IBudgetWindow,
   ): Observable<IHappeningSourceItem[]>;
 }
 
@@ -25,10 +49,29 @@ function isoDateInDays(days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** Every weekly occurrence on `weekday` within the window, as ISO dates. */
+function weeklyOccurrences(weekday: number, window: IBudgetWindow): string[] {
+  const [year, month] = window.fromMonthISO.split('-').map(Number);
+  const cursor = new Date(year, month - 1, 1);
+  const end = new Date(year, month - 1 + window.months, 1);
+  while (cursor.getDay() !== weekday) {
+    cursor.setDate(cursor.getDate() + 1);
+  }
+  const dates: string[] = [];
+  while (cursor < end) {
+    dates.push(
+      `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}-${String(
+        cursor.getDate(),
+      ).padStart(2, '0')}`,
+    );
+    cursor.setDate(cursor.getDate() + 7);
+  }
+  return dates;
+}
+
 function nextYearlyOccurrenceISO(monthDay: string): string {
-  // monthDay is 'MM-DD'. Finds the next occurrence of that month/day (this
-  // year, or next year if it has already passed), so the demo fixtures always
-  // look "upcoming" instead of using a fixed year baked into source control.
+  // monthDay is 'MM-DD'. Finds the next occurrence of that month/day, so demo
+  // fixtures always look upcoming instead of baking a year into source control.
   const now = new Date();
   const [month, day] = monthDay.split('-').map(Number);
   let candidate = new Date(now.getFullYear(), month - 1, day);
@@ -38,24 +81,24 @@ function nextYearlyOccurrenceISO(monthDay: string): string {
   return candidate.toISOString().slice(0, 10);
 }
 
-// Fable: prototype demo data — realistic fixtures so the Budget tab renders
-// end-to-end without a live sneat-go backend or real Assetus/Calendarius
-// data. Swap for a real data source (see AssetusCalendariusDataSource below)
-// once this extension is wired into an app that has those services.
+/**
+ * Demo fixtures, so the budget page renders end-to-end in the standalone
+ * budgetus-app without a live backend.
+ *
+ * This is bound by `provideBudgetus()` and is NOT what sneat.app uses — the host
+ * overrides the binding with a real data source.
+ */
 @Injectable()
 export class DemoBudgetusDataSource extends BudgetusDataSource {
-  getAssetRenewals(
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    _spaceID: string,
-  ): Observable<IAssetRenewalSourceItem[]> {
+  getAssetRenewals(): Observable<IAssetRenewalSourceItem[]> {
     const renewals: IAssetRenewalSourceItem[] = [
       {
         assetID: 'car-1',
         assetName: 'Car',
         category: 'vehicle',
         kind: 'insurance',
-        dueOn: isoDateInDays(62), // ~2 months out
-        amount: { currency: 'EUR', value: 620 },
+        dueOn: isoDateInDays(62),
+        amount: { currency: 'EUR', value: 62000 },
       },
       {
         assetID: 'home-1',
@@ -63,87 +106,76 @@ export class DemoBudgetusDataSource extends BudgetusDataSource {
         category: 'property',
         kind: 'insurance',
         dueOn: isoDateInDays(120),
-        amount: { currency: 'EUR', value: 480 },
+        amount: { currency: 'EUR', value: 48000 },
       },
       {
+        // No amount recorded — renders as "set a target", never summed.
         assetID: 'car-1',
         assetName: 'Car',
         category: 'vehicle',
         kind: 'service',
         dueOn: isoDateInDays(45),
-        amount: { currency: 'EUR', value: 220 },
       },
     ];
     return of(renewals);
   }
 
-  getUpcomingHappenings(
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    _spaceID: string,
+  getHappenings(
+    space: ISpaceContext,
+    window: IBudgetWindow,
   ): Observable<IHappeningSourceItem[]> {
     const happenings: IHappeningSourceItem[] = [
       {
+        // A weekly club billed per session: costs more in a 5-session month.
+        happeningID: 'chess-club',
+        title: 'Chess club',
+        repeats: 'weekly',
+        occurrenceDatesISO: weeklyOccurrences(2, window),
+        memberIDs: ['sam'],
+        prices: [
+          {
+            priceID: 'single1',
+            term: { unit: 'single', length: 1 },
+            amountMinor: 1200,
+            currency: 'EUR',
+            expenseQuantity: 1,
+          },
+        ],
+      },
+      {
+        // A weekly slot billed per MONTH: the monthly price, once a month.
+        happeningID: 'swimming',
+        title: 'Swimming lessons',
+        repeats: 'weekly',
+        occurrenceDatesISO: weeklyOccurrences(4, window),
+        memberIDs: ['sam', 'alex'],
+        prices: [
+          {
+            priceID: 'month1',
+            term: { unit: 'month', length: 1 },
+            amountMinor: 6000,
+            currency: 'EUR',
+            expenseQuantity: 1,
+          },
+        ],
+      },
+      {
         happeningID: 'mum-birthday',
         title: "Mum's 60th birthday",
-        dateISO: nextYearlyOccurrenceISO('10-12'),
         repeats: 'yearly',
-        price: { currency: 'EUR', value: 150 },
+        occurrenceDatesISO: [nextYearlyOccurrenceISO('10-12')],
         isGift: true,
-      },
-      {
-        happeningID: 'sam-birthday',
-        title: "Sam's birthday",
-        dateISO: nextYearlyOccurrenceISO('08-03'),
-        repeats: 'yearly',
-        price: { currency: 'EUR', value: 100 },
-        isGift: true,
-      },
-      {
-        happeningID: 'wedding-anniversary',
-        title: 'Wedding anniversary',
-        dateISO: nextYearlyOccurrenceISO('06-21'),
-        repeats: 'yearly',
-        price: { currency: 'EUR', value: 200 },
-        isGift: true,
+        prices: [
+          {
+            priceID: 'single1',
+            term: { unit: 'single', length: 1 },
+            amountMinor: 15000,
+            currency: 'EUR',
+            expenseQuantity: 1,
+          },
+        ],
       },
     ];
     return of(happenings);
-  }
-}
-
-// Fable: swap DemoBudgetusDataSource for AssetusCalendariusDataSource when
-// wired to live services. Not implemented here — this standalone budgetus
-// repo prototype doesn't have the assetus/calendarius contract packages or
-// live Space data available (see budgetus-source-types.ts). When wiring this
-// extension into an app that has both:
-//   - inject ASSET_SERVICE (@sneat/extension-assetus-contract) and call
-//     `.getRenewals(spaceID)` -> map `IRenewalItem[]` to
-//     `IAssetRenewalSourceItem[]`.
-//   - inject Calendarius's `HappeningService` and call
-//     `.watchUpcomingSingles()` (+ the recurring/yearly happenings brief) ->
-//     map priced/yearly happenings to `IHappeningSourceItem[]`, setting
-//     `isGift` for birthday/anniversary happenings (see budget-tab-mvp.md
-//     Open Question 1 for how the recipient link should work).
-// Then bind BudgetusDataSource to this class instead of DemoBudgetusDataSource
-// in provide-budgetus.ts.
-export class AssetusCalendariusDataSource extends BudgetusDataSource {
-  getAssetRenewals(
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    _spaceID: string,
-  ): Observable<IAssetRenewalSourceItem[]> {
-    throw new Error(
-      'AssetusCalendariusDataSource.getAssetRenewals() is not implemented yet — ' +
-        'see the "Fable: swap DemoBudgetusDataSource" comment above this class.',
-    );
-  }
-
-  getUpcomingHappenings(
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    _spaceID: string,
-  ): Observable<IHappeningSourceItem[]> {
-    throw new Error(
-      'AssetusCalendariusDataSource.getUpcomingHappenings() is not implemented yet — ' +
-        'see the "Fable: swap DemoBudgetusDataSource" comment above this class.',
-    );
   }
 }

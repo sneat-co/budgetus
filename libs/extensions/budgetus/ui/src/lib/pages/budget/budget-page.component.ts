@@ -1,3 +1,4 @@
+import { CurrencyPipe } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -5,13 +6,17 @@ import {
   inject,
   signal,
 } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import {
+  IonAccordion,
+  IonAccordionGroup,
   IonBadge,
   IonButton,
   IonButtons,
   IonCard,
   IonCardContent,
   IonCardHeader,
+  IonCardSubtitle,
   IonCardTitle,
   IonContent,
   IonHeader,
@@ -30,14 +35,17 @@ import {
   ModalController,
   ToastController,
 } from '@ionic/angular';
+import { Decimal64p2Pipe } from '@sneat/components';
 import {
   BUDGETUS_SERVICE,
+  IBudgetCurrencyRollup,
   IBudgetLineItem,
   IBudgetOverridePatch,
   IBudgetRollup,
   IBudgetusService,
-  IMoney,
+  IMemberBudgetTotals,
   maskSurpriseLineItems,
+  SHARED_BUDGET_MEMBER_ID,
 } from '@sneat/extension-budgetus-contract';
 import {
   SpaceBaseComponent,
@@ -47,17 +55,21 @@ import { ClassName } from '@sneat/ui';
 import { Subscription } from 'rxjs';
 import { EditBudgetLineModalComponent } from './edit-budget-line-modal.component';
 
-// The Budget tab (budget-tab-mvp.md): a read-only rollup of derived budget
-// line items (asset renewals + happenings/gift budgets), grouped by month,
-// with a per-line edit affordance for the Surpriseless override (target
-// amount + surprise-hide). This is a top-level tab (reached from the space
-// menu, mirroring the existing "Lists" item) rather than a page nested under
-// another page, so — like ListsPageComponent's appId==='budgetus' branch —
-// it shows a menu button rather than a back button.
+// The Budget tab: a read-only rollup of derived budget lines (asset renewals +
+// priced happenings), segregated per currency, grouped by month, and broken down
+// per participant — with a per-line edit affordance for the target amount and
+// the surprise-hide flag.
+//
+// Money is rendered `value | decimal64p2 | currency` throughout: IMoney.value is
+// integer MINOR units, decimal64p2 divides by 100, CurrencyPipe formats. Never
+// print a raw `value` — it is 100x the real amount.
 @Component({
   selector: 'budgetus-budget-page',
   templateUrl: './budget-page.component.html',
   imports: [
+    CurrencyPipe,
+    Decimal64p2Pipe,
+    RouterLink,
     IonHeader,
     IonToolbar,
     IonTitle,
@@ -69,6 +81,7 @@ import { EditBudgetLineModalComponent } from './edit-budget-line-modal.component
     IonCard,
     IonCardHeader,
     IonCardTitle,
+    IonCardSubtitle,
     IonCardContent,
     IonText,
     IonSpinner,
@@ -79,6 +92,8 @@ import { EditBudgetLineModalComponent } from './edit-budget-line-modal.component
     IonLabel,
     IonNote,
     IonBadge,
+    IonAccordion,
+    IonAccordionGroup,
   ],
   providers: [
     { provide: ClassName, useValue: 'BudgetPageComponent' },
@@ -99,21 +114,33 @@ export class BudgetPageComponent extends SpaceBaseComponent {
     () => !!this.$spaceID() && this.$rollup() === undefined && !this.$error(),
   );
 
-  // Demo-only escape hatch for the surprise-hiding mechanic (see
-  // maskSurpriseLineItems doc comment) — lets a reviewer see the masked vs.
-  // unmasked view without a second signed-in user.
+  // Lets someone check the masked-vs-unmasked view without a second signed-in
+  // user (surprise lines are hidden from the person they are for).
   protected readonly $revealSurprises = signal(false);
 
-  protected readonly $displayMonths = computed(() => {
+  /** Per-currency rollups with surprise lines masked for display. */
+  protected readonly $currencies = computed<IBudgetCurrencyRollup[]>(() => {
     const rollup = this.$rollup();
     const reveal = this.$revealSurprises();
     if (!rollup) {
       return [];
     }
-    return rollup.byMonth.map((group) => ({
-      ...group,
-      items: maskSurpriseLineItems(group.items, { reveal }),
+    return rollup.byCurrency.map((currency) => ({
+      ...currency,
+      byMonth: currency.byMonth.map((group) => ({
+        ...group,
+        items: maskSurpriseLineItems(group.items, { reveal }),
+      })),
     }));
+  });
+
+  /** Lines shown but deliberately not summed. */
+  protected readonly $excludedItems = computed<IBudgetLineItem[]>(() => {
+    const rollup = this.$rollup();
+    const reveal = this.$revealSurprises();
+    return rollup
+      ? maskSurpriseLineItems(rollup.excludedItems, { reveal })
+      : [];
   });
 
   private budgetSub?: Subscription;
@@ -159,11 +186,29 @@ export class BudgetPageComponent extends SpaceBaseComponent {
     });
   }
 
-  protected formatMoney(money?: IMoney): string {
-    if (!money) {
-      return '';
+  protected memberTitle(member: IMemberBudgetTotals): string {
+    if (member.memberID === SHARED_BUDGET_MEMBER_ID) {
+      return 'Shared';
     }
-    return `${money.value} ${money.currency}`;
+    return member.title || member.memberID;
+  }
+
+  protected isSharedBucket(member: IMemberBudgetTotals): boolean {
+    return member.memberID === SHARED_BUDGET_MEMBER_ID;
+  }
+
+  /**
+   * Link to a contact's own expenses page. The host declares
+   * `member/:contactID/budget` as a sibling of this page's route.
+   */
+  protected memberBudgetUrl(member: IMemberBudgetTotals): string {
+    return this.spacePageUrl(`member/${member.memberID}/budget`);
+  }
+
+  protected excludedNote(item: IBudgetLineItem): string {
+    return item.excludedFromTotals === 'no-amount'
+      ? 'No amount recorded — set a target to count it'
+      : `Priced ${item.termLabel ?? 'per unit'} — not counted`;
   }
 
   protected iconFor(item: IBudgetLineItem): string {
@@ -179,13 +224,9 @@ export class BudgetPageComponent extends SpaceBaseComponent {
 
   protected async openEditLineItemModal(item: IBudgetLineItem): Promise<void> {
     if (item.isSurprise && !this.$revealSurprises()) {
-      // Masked lines can't be meaningfully edited without first revealing
-      // them — avoids an editor accidentally reading "🎁 Hidden surprise" as
-      // the real title while changing the target amount.
-      await this.presentToast(
-        'Reveal surprises first to edit this line',
-        false,
-      );
+      // Masked lines cannot be meaningfully edited without revealing them —
+      // avoids editing a line whose title currently reads "Hidden surprise".
+      await this.presentToast('Reveal surprises first to edit this line', false);
       return;
     }
     const modal = await this.modalCtrl.create({

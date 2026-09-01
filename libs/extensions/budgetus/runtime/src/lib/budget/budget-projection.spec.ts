@@ -1,258 +1,991 @@
-import { maskSurpriseLineItems } from '@sneat/extension-budgetus-contract';
+import {
+  IBudgetLineItem,
+  IBudgetWindow,
+  SHARED_BUDGET_MEMBER_ID,
+} from '@sneat/extension-budgetus-contract';
 import {
   applyOverrides,
   computeBudgetRollup,
+  defaultBudgetWindow,
+  isExpensePrice,
+  normalizeMemberID,
+  participantContactIDsFromRelated,
   projectAssetRenewalLineItem,
   projectBudgetLineItems,
-  projectHappeningLineItem,
+  projectHappeningLines,
+  projectHappeningPriceLines,
+  windowMonthsISO,
 } from './budget-projection';
 import {
-  IAssetRenewalSourceItem,
+  IHappeningPriceSourceItem,
   IHappeningSourceItem,
+  PriceTermUnit,
+  RepeatPeriod,
 } from './budgetus-source-types';
 
-const carInsurance: IAssetRenewalSourceItem = {
-  assetID: 'car-1',
-  assetName: 'Car',
-  kind: 'insurance',
-  dueOn: '2026-09-01',
-  amount: { currency: 'EUR', value: 620 },
-};
+// Every amount below is in MINOR UNITS. €12.00 is 1200.
 
-const homeInsurance: IAssetRenewalSourceItem = {
-  assetID: 'home-1',
-  assetName: 'Home',
-  kind: 'insurance',
-  dueOn: '2026-11-15',
-  amount: { currency: 'EUR', value: 480 },
-};
+const JAN: IBudgetWindow = { fromMonthISO: '2026-01', months: 1 };
+const YEAR: IBudgetWindow = { fromMonthISO: '2026-01', months: 12 };
 
-const carService: IAssetRenewalSourceItem = {
-  assetID: 'car-1',
-  assetName: 'Car',
-  kind: 'service',
-  dueOn: '2026-09-20',
-  amount: { currency: 'EUR', value: 220 },
-};
+function price(
+  unit: PriceTermUnit,
+  amountMinor: number,
+  overrides: Partial<IHappeningPriceSourceItem> = {},
+): IHappeningPriceSourceItem {
+  return {
+    priceID: `${unit}1`,
+    term: { unit, length: 1 },
+    amountMinor,
+    currency: 'EUR',
+    expenseQuantity: 1,
+    ...overrides,
+  };
+}
 
-const mumBirthday: IHappeningSourceItem = {
-  happeningID: 'mum-birthday',
-  title: "Mum's 60th birthday",
-  dateISO: '2026-10-12',
-  repeats: 'yearly',
-  price: { currency: 'EUR', value: 150 },
-  isGift: true,
-};
+function happening(
+  overrides: Partial<IHappeningSourceItem> = {},
+): IHappeningSourceItem {
+  return {
+    happeningID: 'hap1',
+    title: 'Chess club',
+    repeats: 'weekly',
+    occurrenceDatesISO: ['2026-01-06'],
+    ...overrides,
+  };
+}
 
-const samBirthday: IHappeningSourceItem = {
-  happeningID: 'sam-birthday',
-  title: "Sam's birthday",
-  dateISO: '2026-08-03',
-  repeats: 'yearly',
-  price: { currency: 'EUR', value: 100 },
-  isGift: true,
-};
+/** Every date in `monthISO` falling on `weekday` (0=Sun). */
+function weekdaysInMonth(monthISO: string, weekday: number): string[] {
+  const [year, month] = monthISO.split('-').map(Number);
+  const dates: string[] = [];
+  const d = new Date(year, month - 1, 1);
+  while (d.getMonth() === month - 1) {
+    if (d.getDay() === weekday) {
+      dates.push(
+        `${monthISO}-${String(d.getDate()).padStart(2, '0')}`,
+      );
+    }
+    d.setDate(d.getDate() + 1);
+  }
+  return dates;
+}
 
-const bookClub: IHappeningSourceItem = {
-  happeningID: 'book-club',
-  title: 'Book club subscription',
-  dateISO: '2026-09-05',
-  repeats: 'yearly',
-  price: { currency: 'EUR', value: 60 },
-  // not a gift — a plain yearly subscription
-};
-
-describe('projectAssetRenewalLineItem', () => {
-  it('maps an asset renewal to a budget line item', () => {
-    const item = projectAssetRenewalLineItem(carInsurance);
-    expect(item).toEqual({
-      id: 'asset-renewal:car-1:insurance:2026-09-01',
-      title: 'Car — insurance renewal',
-      dateISO: '2026-09-01',
-      amount: { currency: 'EUR', value: 620 },
-      source: 'asset-renewal',
-      sourceRef: 'car-1',
-    });
+describe('windowMonthsISO', () => {
+  it('lists every month of the window, ascending, across a year boundary', () => {
+    expect(windowMonthsISO({ fromMonthISO: '2026-11', months: 4 })).toEqual([
+      '2026-11',
+      '2026-12',
+      '2027-01',
+      '2027-02',
+    ]);
   });
 
-  it('defaults amount to 0 when the renewal has no premium (Open Question 3)', () => {
-    const item = projectAssetRenewalLineItem({
-      assetID: 'car-1',
-      assetName: 'Car',
-      kind: 'nct',
-      dueOn: '2026-09-01',
-    });
-    expect(item.amount).toEqual({ currency: 'EUR', value: 0 });
-  });
-
-  it('gives two renewals of the same asset distinct ids (no id collision)', () => {
-    const insurance = projectAssetRenewalLineItem(carInsurance);
-    const service = projectAssetRenewalLineItem(carService);
-    expect(insurance.id).not.toBe(service.id);
+  it('always yields at least one month', () => {
+    expect(windowMonthsISO({ fromMonthISO: '2026-05', months: 0 })).toEqual([
+      '2026-05',
+    ]);
   });
 });
 
-describe('projectHappeningLineItem', () => {
-  it('classifies a yearly happening tagged isGift as a gift line', () => {
-    const item = projectHappeningLineItem(mumBirthday);
-    expect(item.source).toBe('gift');
-    expect(item.title).toBe("Mum's 60th birthday");
+describe('defaultBudgetWindow', () => {
+  it('is 12 months starting at the current month', () => {
+    const w = defaultBudgetWindow(new Date(2026, 8, 15));
+    expect(w).toEqual({ fromMonthISO: '2026-09', months: 12 });
+  });
+});
+
+describe('isExpensePrice', () => {
+  it('flags prices with expenseQuantity >= 1 and ignores the rest', () => {
+    expect(isExpensePrice(price('month', 100, { expenseQuantity: 1 }))).toBe(
+      true,
+    );
+    expect(isExpensePrice(price('month', 100, { expenseQuantity: 2 }))).toBe(
+      true,
+    );
+    expect(isExpensePrice(price('month', 100, { expenseQuantity: 0 }))).toBe(
+      false,
+    );
+  });
+});
+
+// ── THE cost model table ────────────────────────────────────────────────────
+
+describe('cost model: term x cadence', () => {
+  // One occurrence per month for the whole year, so any cadence-driven
+  // multiplication would be visible as a wrong monthly figure.
+  function monthlyOccurrences(): string[] {
+    return windowMonthsISO(YEAR).map((m) => `${m}-15`);
+  }
+
+  const cases: {
+    term: PriceTermUnit;
+    cadence: RepeatPeriod;
+    amountMinor: number;
+    expectedMonthly: number;
+    why: string;
+  }[] = [
+    {
+      term: 'month',
+      cadence: 'weekly',
+      amountMinor: 6000,
+      expectedMonthly: 6000,
+      why: 'a monthly price on a weekly slot is charged once a month, NOT x4.33',
+    },
+    {
+      term: 'month',
+      cadence: 'monthly',
+      amountMinor: 6000,
+      expectedMonthly: 6000,
+      why: 'monthly term, monthly cadence',
+    },
+    {
+      term: 'week',
+      cadence: 'weekly',
+      amountMinor: 1000,
+      expectedMonthly: 4333,
+      why: 'a weekly price is 52/12 weeks per month',
+    },
+    {
+      term: 'week',
+      cadence: 'fortnightly',
+      amountMinor: 1000,
+      expectedMonthly: 4333,
+      why: 'cadence is IGNORED for a weekly term',
+    },
+    {
+      term: 'week',
+      cadence: 'monthly',
+      amountMinor: 1000,
+      expectedMonthly: 4333,
+      why: 'cadence is IGNORED for a weekly term',
+    },
+    {
+      term: 'quarter',
+      cadence: 'weekly',
+      amountMinor: 30000,
+      expectedMonthly: 10000,
+      why: 'a quarterly price is divided by 3',
+    },
+    {
+      term: 'year',
+      cadence: 'weekly',
+      amountMinor: 120000,
+      expectedMonthly: 10000,
+      why: 'a yearly price is divided by 12',
+    },
+    {
+      term: 'year',
+      cadence: 'yearly',
+      amountMinor: 120000,
+      expectedMonthly: 10000,
+      why: 'cadence is IGNORED for a yearly term',
+    },
+  ];
+
+  for (const c of cases) {
+    it(`term=${c.term} on a ${c.cadence} slot -> ${c.expectedMonthly}/month (${c.why})`, () => {
+      const lines = projectHappeningPriceLines(
+        happening({
+          repeats: c.cadence,
+          occurrenceDatesISO: monthlyOccurrences(),
+        }),
+        price(c.term, c.amountMinor),
+        YEAR,
+      );
+      expect(lines).toHaveLength(12);
+      // Every month but the last carries the nominal figure.
+      for (const line of lines.slice(0, 11)) {
+        expect(line.monthlyAmount?.value).toBe(c.expectedMonthly);
+      }
+    });
+  }
+
+  it('divides by term.length: EUR 300.00 per 3 months is EUR 100.00/month', () => {
+    const [line] = projectHappeningPriceLines(
+      happening({ occurrenceDatesISO: ['2026-01-06'] }),
+      price('month', 30000, { term: { unit: 'month', length: 3 } }),
+      JAN,
+    );
+    expect(line.monthlyAmount?.value).toBe(10000);
   });
 
-  it('classifies a non-gift yearly happening as a happening line', () => {
-    const item = projectHappeningLineItem(bookClub);
-    expect(item.source).toBe('happening');
+  it('treats expenseQuantity > 1 as a multiplier', () => {
+    const [line] = projectHappeningPriceLines(
+      happening({ occurrenceDatesISO: ['2026-01-06'] }),
+      price('month', 6000, { expenseQuantity: 2 }),
+      JAN,
+    );
+    expect(line.monthlyAmount?.value).toBe(12000);
+  });
+});
+
+describe('cost model: term=single counts real occurrences', () => {
+  // January 2026 has 4 Tuesdays; September 2026 has 5.
+  const jan = weekdaysInMonth('2026-01', 2);
+  const sep = weekdaysInMonth('2026-09', 2);
+
+  it('the fixture really does have a 4-week and a 5-week month', () => {
+    expect(jan).toHaveLength(4);
+    expect(sep).toHaveLength(5);
+  });
+
+  it('charges per session, so a 5-session month costs more than a 4-session one', () => {
+    const lines = projectHappeningPriceLines(
+      happening({ occurrenceDatesISO: [...jan, ...sep] }),
+      price('single', 1200),
+      { fromMonthISO: '2026-01', months: 12 },
+    );
+    const byMonth = new Map(
+      lines.map((l) => [l.occurrenceMonthISO, l.monthlyAmount?.value]),
+    );
+    expect(byMonth.get('2026-01')).toBe(4 * 1200);
+    expect(byMonth.get('2026-09')).toBe(5 * 1200);
+  });
+
+  it('ignores occurrences outside the window', () => {
+    const lines = projectHappeningPriceLines(
+      happening({ occurrenceDatesISO: [...jan, ...sep] }),
+      price('single', 1200),
+      JAN,
+    );
+    expect(lines).toHaveLength(1);
+    expect(lines[0].occurrenceMonthISO).toBe('2026-01');
+  });
+
+  it('produces no lines at all when nothing occurs in the window', () => {
+    expect(
+      projectHappeningPriceLines(
+        happening({ occurrenceDatesISO: ['2030-01-06'] }),
+        price('single', 1200),
+        JAN,
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe('cost model: unsupported terms', () => {
+  for (const unit of ['day', 'hour', 'minute', 'second'] as PriceTermUnit[]) {
+    it(`shows a ${unit} price but never sums it`, () => {
+      const [line] = projectHappeningPriceLines(
+        happening(),
+        price(unit, 900),
+        JAN,
+      );
+      expect(line.excludedFromTotals).toBe('unsupported-term');
+      expect(line.monthlyAmount).toBeUndefined();
+      // The real number stays visible, with its real term.
+      expect(line.amount.value).toBe(900);
+      expect(line.termLabel).toBe(`per ${unit}`);
+    });
+  }
+
+  it('labels a multi-unit term in the plural', () => {
+    const [line] = projectHappeningPriceLines(
+      happening(),
+      price('hour', 900, { term: { unit: 'hour', length: 2 } }),
+      JAN,
+    );
+    expect(line.termLabel).toBe('per 2 hours');
+  });
+});
+
+describe('rounding', () => {
+  it('rounds half-up to whole minor units', () => {
+    // 1000 * 52/12 = 4333.33 -> 4333
+    const [line] = projectHappeningPriceLines(
+      happening(),
+      price('week', 1000),
+      JAN,
+    );
+    expect(line.monthlyAmount?.value).toBe(4333);
+  });
+
+  it('keeps the remainder in the final month so months sum to the window total', () => {
+    // EUR 1000.00/year = 8333.33/month; 12 x 8333 = 99996, so the last month
+    // must absorb the missing 4 minor units.
+    const lines = projectHappeningPriceLines(
+      happening({
+        occurrenceDatesISO: windowMonthsISO(YEAR).map((m) => `${m}-15`),
+      }),
+      price('year', 100000),
+      YEAR,
+    );
+    const values = lines.map((l) => l.monthlyAmount?.value ?? 0);
+    expect(values.slice(0, 11)).toEqual(new Array(11).fill(8333));
+    expect(values[11]).toBe(100000 - 8333 * 11);
+    expect(values.reduce((a, b) => a + b, 0)).toBe(100000);
+  });
+});
+
+// ── Line identity ───────────────────────────────────────────────────────────
+
+describe('line identity', () => {
+  it('keys a line by happening, price and month', () => {
+    const [line] = projectHappeningPriceLines(
+      happening(),
+      price('single', 1200),
+      JAN,
+    );
+    expect(line.id).toBe('happening:hap1:single1:2026-01');
+    expect(line.happeningID).toBe('hap1');
+    expect(line.priceID).toBe('single1');
+    expect(line.occurrenceMonthISO).toBe('2026-01');
+  });
+
+  it('gives a happening with two flagged prices two distinct lines', () => {
+    const lines = projectHappeningLines(
+      happening({
+        prices: [price('single', 1200), price('month', 6000)],
+      }),
+      JAN,
+    );
+    expect(lines.map((l) => l.id)).toEqual([
+      'happening:hap1:single1:2026-01',
+      'happening:hap1:month1:2026-01',
+    ]);
+  });
+
+  it('ignores prices that are not flagged as an expense', () => {
+    const lines = projectHappeningLines(
+      happening({
+        prices: [
+          price('single', 1200, { expenseQuantity: 0 }),
+          price('month', 6000),
+        ],
+      }),
+      JAN,
+    );
+    expect(lines.map((l) => l.priceID)).toEqual(['month1']);
+  });
+
+  it('produces nothing for a happening with no prices', () => {
+    expect(projectHappeningLines(happening(), JAN)).toEqual([]);
+  });
+});
+
+// ── Members ─────────────────────────────────────────────────────────────────
+
+describe('normalizeMemberID', () => {
+  it('strips the @spaceID suffix of a long id', () => {
+    expect(normalizeMemberID('contact1@space1')).toBe('contact1');
+  });
+
+  it('leaves a short id alone', () => {
+    expect(normalizeMemberID('contact1')).toBe('contact1');
+  });
+
+  it('does not strip a leading @', () => {
+    expect(normalizeMemberID('@weird')).toBe('@weird');
+  });
+
+  it('puts the long and short forms of one contact in ONE bucket', () => {
+    const lines = projectHappeningPriceLines(
+      happening({ memberIDs: ['contact1@space1', 'contact1'] }),
+      price('month', 6000),
+      JAN,
+    );
+    expect(lines[0].memberIDs).toEqual(['contact1']);
+  });
+});
+
+describe('participantContactIDsFromRelated', () => {
+  it('reads contact ids out of a contactus related map', () => {
+    expect(
+      participantContactIDsFromRelated({
+        contactus: { contacts: { c2: {}, c1: {} } },
+      }),
+    ).toEqual(['c1', 'c2']);
+  });
+
+  it('normalizes long ids it finds there', () => {
+    expect(
+      participantContactIDsFromRelated({
+        contactus: { contacts: { 'c1@space2': {} } },
+      }),
+    ).toEqual(['c1']);
+  });
+
+  // The guard that matters: getRelatedItemIDs throws on these shapes.
+  it('returns [] for a related map with no contactus key', () => {
+    expect(
+      participantContactIDsFromRelated({ assetus: { assets: { a1: {} } } }),
+    ).toEqual([]);
+  });
+
+  it('returns [] for a contactus entry with no contacts collection', () => {
+    expect(
+      participantContactIDsFromRelated({ contactus: { groups: { g1: {} } } }),
+    ).toEqual([]);
+  });
+
+  it('returns [] for undefined, null and non-objects', () => {
+    expect(participantContactIDsFromRelated(undefined)).toEqual([]);
+    expect(participantContactIDsFromRelated(null)).toEqual([]);
+    expect(participantContactIDsFromRelated('nonsense')).toEqual([]);
+    expect(participantContactIDsFromRelated({ contactus: 'nope' })).toEqual([]);
+    expect(
+      participantContactIDsFromRelated({ contactus: { contacts: 7 } }),
+    ).toEqual([]);
+  });
+});
+
+describe('per-member rollup', () => {
+  it('splits a shared cost equally, and the parts sum back to the total', () => {
+    const lines = projectHappeningLines(
+      happening({
+        memberIDs: ['alex', 'sam'],
+        occurrenceDatesISO: ['2026-01-06'],
+        prices: [price('month', 6001)],
+      }),
+      JAN,
+    );
+    const rollup = computeBudgetRollup(lines, JAN);
+    const [eur] = rollup.byCurrency;
+    const byMember = new Map(
+      eur.byMember.map((m) => [m.memberID, m.windowTotal.value]),
+    );
+    // 6001 does not divide by 2; the odd unit goes to the first member by id.
+    expect(byMember.get('alex')).toBe(3001);
+    expect(byMember.get('sam')).toBe(3000);
+    expect(
+      eur.byMember.reduce((sum, m) => sum + m.windowTotal.value, 0),
+    ).toBe(eur.windowTotal.value);
+  });
+
+  it('buckets a cost with no participants as shared', () => {
+    const lines = projectHappeningLines(
+      happening({ prices: [price('month', 6000)] }),
+      JAN,
+    );
+    const [eur] = computeBudgetRollup(lines, JAN).byCurrency;
+    expect(eur.byMember).toHaveLength(1);
+    expect(eur.byMember[0].memberID).toBe(SHARED_BUDGET_MEMBER_ID);
+    expect(eur.byMember[0].windowTotal.value).toBe(6000);
+  });
+
+  it('orders members by spend, biggest first', () => {
+    const lines = [
+      ...projectHappeningLines(
+        happening({
+          happeningID: 'cheap',
+          memberIDs: ['sam'],
+          prices: [price('month', 1000)],
+        }),
+        JAN,
+      ),
+      ...projectHappeningLines(
+        happening({
+          happeningID: 'dear',
+          memberIDs: ['alex'],
+          prices: [price('month', 9000)],
+        }),
+        JAN,
+      ),
+    ];
+    const [eur] = computeBudgetRollup(lines, JAN).byCurrency;
+    expect(eur.byMember.map((m) => m.memberID)).toEqual(['alex', 'sam']);
+  });
+});
+
+// ── Currency segregation ────────────────────────────────────────────────────
+
+describe('currency segregation', () => {
+  it('never sums across currencies', () => {
+    const lines = [
+      ...projectHappeningLines(
+        happening({
+          happeningID: 'eur-hap',
+          prices: [price('month', 6000)],
+        }),
+        JAN,
+      ),
+      ...projectHappeningLines(
+        happening({
+          happeningID: 'usd-hap',
+          prices: [price('month', 5000, { currency: 'USD' })],
+        }),
+        JAN,
+      ),
+    ];
+    const rollup = computeBudgetRollup(lines, JAN);
+    expect(rollup.byCurrency.map((c) => c.currency)).toEqual(['EUR', 'USD']);
+    const [eur, usd] = rollup.byCurrency;
+    expect(eur.windowTotal).toEqual({ currency: 'EUR', value: 6000 });
+    expect(usd.windowTotal).toEqual({ currency: 'USD', value: 5000 });
+  });
+
+  it('keeps per-member totals per currency too', () => {
+    const lines = [
+      ...projectHappeningLines(
+        happening({
+          happeningID: 'eur-hap',
+          memberIDs: ['alex'],
+          prices: [price('month', 6000)],
+        }),
+        JAN,
+      ),
+      ...projectHappeningLines(
+        happening({
+          happeningID: 'usd-hap',
+          memberIDs: ['alex'],
+          prices: [price('month', 5000, { currency: 'USD' })],
+        }),
+        JAN,
+      ),
+    ];
+    const rollup = computeBudgetRollup(lines, JAN);
+    for (const c of rollup.byCurrency) {
+      expect(c.byMember).toHaveLength(1);
+      expect(c.byMember[0].windowTotal.currency).toBe(c.currency);
+    }
+    expect(rollup.byCurrency[0].byMember[0].windowTotal.value).toBe(6000);
+    expect(rollup.byCurrency[1].byMember[0].windowTotal.value).toBe(5000);
+  });
+});
+
+// ── Regular monthly headline ────────────────────────────────────────────────
+
+describe('regular monthly expenses headline', () => {
+  it('counts a recurring commitment once, at its monthly figure', () => {
+    const lines = projectHappeningLines(
+      happening({
+        occurrenceDatesISO: windowMonthsISO(YEAR).map((m) => `${m}-15`),
+        prices: [price('month', 6000)],
+      }),
+      YEAR,
+    );
+    const [eur] = computeBudgetRollup(lines, YEAR).byCurrency;
+    expect(eur.regularMonthlyTotal.value).toBe(6000);
+    // ...while the window total is the whole year of it.
+    expect(eur.windowTotal.value).toBe(72000);
+  });
+
+  it('excludes one-off happenings from the regular headline', () => {
+    const lines = projectHappeningLines(
+      happening({
+        repeats: 'once',
+        occurrenceDatesISO: ['2026-01-06'],
+        prices: [price('single', 15000)],
+      }),
+      JAN,
+    );
+    const [eur] = computeBudgetRollup(lines, JAN).byCurrency;
+    expect(eur.regularMonthlyTotal.value).toBe(0);
+    expect(eur.windowTotal.value).toBe(15000);
+  });
+
+  it('uses the average month for a per-session price, not whichever month is first', () => {
+    // 4 Tuesdays in Jan, 5 in Sep: the headline should sit between them.
+    const lines = projectHappeningPriceLines(
+      happening({
+        occurrenceDatesISO: [
+          ...weekdaysInMonth('2026-01', 2),
+          ...weekdaysInMonth('2026-09', 2),
+        ],
+      }),
+      price('single', 1000),
+      YEAR,
+    );
+    const [eur] = computeBudgetRollup(lines, YEAR).byCurrency;
+    // (4000 + 5000) / 2 = 4500
+    expect(eur.regularMonthlyTotal.value).toBe(4500);
+  });
+});
+
+// ── Asset renewals ──────────────────────────────────────────────────────────
+
+describe('asset renewals', () => {
+  it('keys a renewal by asset, kind and due date', () => {
+    const item = projectAssetRenewalLineItem({
+      assetID: 'car-1',
+      assetName: 'Car',
+      kind: 'insurance',
+      dueOn: '2026-03-01',
+      amount: { currency: 'EUR', value: 62000 },
+    });
+    expect(item.id).toBe('asset-renewal:car-1:insurance:2026-03-01');
+    expect(item.title).toBe('Car — insurance renewal');
+    expect(item.monthlyAmount?.value).toBe(62000);
+  });
+
+  it('excludes an amountless renewal from totals instead of summing a zero', () => {
+    const item = projectAssetRenewalLineItem({
+      assetID: 'car-1',
+      assetName: 'Car',
+      kind: 'service',
+      dueOn: '2026-03-01',
+    });
+    expect(item.excludedFromTotals).toBe('no-amount');
+    expect(item.monthlyAmount).toBeUndefined();
+
+    const rollup = computeBudgetRollup([item], {
+      fromMonthISO: '2026-03',
+      months: 1,
+    });
+    expect(rollup.byCurrency).toEqual([]);
+    expect(rollup.excludedItems).toHaveLength(1);
+  });
+
+  it('drops renewals falling outside the window', () => {
+    const items = projectBudgetLineItems(
+      [
+        {
+          assetID: 'car-1',
+          assetName: 'Car',
+          kind: 'tax',
+          dueOn: '2030-03-01',
+          amount: { currency: 'EUR', value: 100 },
+        },
+      ],
+      [],
+      JAN,
+    );
+    expect(items).toEqual([]);
   });
 });
 
 describe('projectBudgetLineItems', () => {
-  it('projects and sorts renewals + happenings by date', () => {
+  it('sorts by date and returns renewals and happenings together', () => {
     const items = projectBudgetLineItems(
-      [carInsurance, homeInsurance, carService],
-      [mumBirthday, samBirthday, bookClub],
+      [
+        {
+          assetID: 'car-1',
+          assetName: 'Car',
+          kind: 'insurance',
+          dueOn: '2026-01-20',
+          amount: { currency: 'EUR', value: 62000 },
+        },
+      ],
+      [happening({ prices: [price('single', 1200)] })],
+      JAN,
     );
-    expect(items.map((i) => i.dateISO)).toEqual([
-      '2026-08-03',
-      '2026-09-01',
-      '2026-09-05',
-      '2026-09-20',
-      '2026-10-12',
-      '2026-11-15',
-    ]);
-    expect(items).toHaveLength(6);
+    expect(items.map((i) => i.dateISO)).toEqual(['2026-01-06', '2026-01-20']);
   });
 });
+
+// ── Overrides ───────────────────────────────────────────────────────────────
 
 describe('applyOverrides', () => {
-  it('patches targetAmount and isSurprise onto the matching line item only', () => {
-    const items = projectBudgetLineItems([], [mumBirthday, samBirthday]);
-    const overridden = applyOverrides(items, {
-      'happening:mum-birthday': {
-        targetAmount: { currency: 'EUR', value: 200 },
-        isSurprise: true,
+  const renewal = projectAssetRenewalLineItem({
+    assetID: 'car-1',
+    assetName: 'Car',
+    kind: 'insurance',
+    dueOn: '2026-03-01',
+    amount: { currency: 'EUR', value: 62000 },
+  });
+
+  it('passes items through untouched when there is no override', () => {
+    expect(applyOverrides([renewal], {})).toEqual([renewal]);
+  });
+
+  it('applies a target amount and makes it the summed value', () => {
+    const [item] = applyOverrides([renewal], {
+      [renewal.id]: { targetAmount: { currency: 'EUR', value: 70000 } },
+    });
+    expect(item.targetAmount?.value).toBe(70000);
+    expect(item.monthlyAmount?.value).toBe(70000);
+  });
+
+  it('applies the surprise flag on its own without touching amounts', () => {
+    const [item] = applyOverrides([renewal], {
+      [renewal.id]: { isSurprise: true },
+    });
+    expect(item.isSurprise).toBe(true);
+    expect(item.monthlyAmount?.value).toBe(62000);
+  });
+
+  it('makes an amountless renewal countable once a target is set', () => {
+    const amountless = projectAssetRenewalLineItem({
+      assetID: 'car-1',
+      assetName: 'Car',
+      kind: 'service',
+      dueOn: '2026-03-01',
+    });
+    const [item] = applyOverrides([amountless], {
+      [amountless.id]: { targetAmount: { currency: 'EUR', value: 25000 } },
+    });
+    expect(item.excludedFromTotals).toBeUndefined();
+    expect(item.monthlyAmount?.value).toBe(25000);
+  });
+
+  it('leaves an unsupported-term line excluded even when a target is set', () => {
+    const [line] = projectHappeningPriceLines(
+      happening(),
+      price('hour', 900),
+      JAN,
+    );
+    const [item] = applyOverrides([line], {
+      [line.id]: { targetAmount: { currency: 'EUR', value: 5000 } },
+    });
+    // A target does not make an hourly price into a monthly one.
+    expect(item.excludedFromTotals).toBe('unsupported-term');
+  });
+
+  it('still honours a legacy asset-renewal override id', () => {
+    const [item] = applyOverrides([renewal], {
+      'asset-renewal:car-1': {
+        targetAmount: { currency: 'EUR', value: 55000 },
       },
     });
-    const mum = overridden.find((i) => i.id === 'happening:mum-birthday');
-    const sam = overridden.find((i) => i.id === 'happening:sam-birthday');
-    expect(mum?.targetAmount).toEqual({ currency: 'EUR', value: 200 });
-    expect(mum?.isSurprise).toBe(true);
-    expect(sam?.targetAmount).toBeUndefined();
-    expect(sam?.isSurprise).toBeUndefined();
+    expect(item.targetAmount?.value).toBe(55000);
   });
 
-  it('leaves items unchanged when there is no override for them', () => {
-    const items = projectBudgetLineItems([carInsurance], []);
-    expect(applyOverrides(items, {})).toEqual(items);
+  it('prefers the current id over the legacy one', () => {
+    const [item] = applyOverrides([renewal], {
+      'asset-renewal:car-1': {
+        targetAmount: { currency: 'EUR', value: 55000 },
+      },
+      [renewal.id]: { targetAmount: { currency: 'EUR', value: 70000 } },
+    });
+    expect(item.targetAmount?.value).toBe(70000);
   });
 
-  it('applies an override to only one of two renewals of the same asset', () => {
-    const items = projectBudgetLineItems([carInsurance, carService], []);
-    const insurance = projectAssetRenewalLineItem(carInsurance);
-    const overridden = applyOverrides(items, {
-      [insurance.id]: { targetAmount: { currency: 'EUR', value: 700 } },
+  it('does NOT fall back to a legacy id for happening lines', () => {
+    const [line] = projectHappeningPriceLines(
+      happening(),
+      price('single', 1200),
+      JAN,
+    );
+    const [item] = applyOverrides([line], {
+      'happening:hap1': { targetAmount: { currency: 'EUR', value: 9999 } },
     });
-    const overriddenInsurance = overridden.find((i) => i.id === insurance.id);
-    const service = overridden.find((i) => i.id !== insurance.id);
-    expect(overriddenInsurance?.targetAmount).toEqual({
-      currency: 'EUR',
-      value: 700,
-    });
-    expect(service?.targetAmount).toBeUndefined();
-  });
-
-  it('falls back to the legacy asset-renewal id shape for persisted overrides', () => {
-    const items = projectBudgetLineItems([carInsurance], []);
-    const overridden = applyOverrides(items, {
-      // Pre-2026-07 overrides were keyed `asset-renewal:${assetID}` only.
-      'asset-renewal:car-1': { targetAmount: { currency: 'EUR', value: 650 } },
-    });
-    expect(overridden[0].targetAmount).toEqual({
-      currency: 'EUR',
-      value: 650,
-    });
-  });
-
-  it('prefers a new-shape override over a legacy one for the same item', () => {
-    const items = projectBudgetLineItems([carInsurance], []);
-    const insurance = projectAssetRenewalLineItem(carInsurance);
-    const overridden = applyOverrides(items, {
-      'asset-renewal:car-1': { targetAmount: { currency: 'EUR', value: 650 } },
-      [insurance.id]: { targetAmount: { currency: 'EUR', value: 700 } },
-    });
-    expect(overridden[0].targetAmount).toEqual({
-      currency: 'EUR',
-      value: 700,
-    });
+    expect(item.targetAmount).toBeUndefined();
   });
 });
+
+// ── Rollup shape ────────────────────────────────────────────────────────────
 
 describe('computeBudgetRollup', () => {
-  it('groups line items by month and sums each month total', () => {
-    const items = projectBudgetLineItems(
-      [carInsurance, carService], // both due September 2026: 620 + 220
-      [mumBirthday], // October 2026: 150
-    );
-    const rollup = computeBudgetRollup(items);
-    const sept = rollup.byMonth.find((m) => m.monthISO === '2026-09');
-    const oct = rollup.byMonth.find((m) => m.monthISO === '2026-10');
-    expect(sept?.total.value).toBe(840);
-    expect(sept?.items).toHaveLength(2);
-    expect(oct?.total.value).toBe(150);
+  it('returns an empty rollup for no items', () => {
+    const rollup = computeBudgetRollup([], JAN);
+    expect(rollup.byCurrency).toEqual([]);
+    expect(rollup.excludedItems).toEqual([]);
+    expect(rollup.window).toEqual(JAN);
   });
 
-  it('computes the annual total across all months', () => {
-    const items = projectBudgetLineItems(
-      [carInsurance, homeInsurance],
-      [mumBirthday],
+  it('groups by month, ascending, and totals each month', () => {
+    const lines = projectHappeningPriceLines(
+      happening({
+        occurrenceDatesISO: ['2026-01-06', '2026-02-03', '2026-02-10'],
+      }),
+      price('single', 1000),
+      { fromMonthISO: '2026-01', months: 2 },
     );
-    const rollup = computeBudgetRollup(items);
-    expect(rollup.annualTotal).toEqual({ currency: 'EUR', value: 1250 });
+    const [eur] = computeBudgetRollup(lines, {
+      fromMonthISO: '2026-01',
+      months: 2,
+    }).byCurrency;
+    expect(eur.byMonth.map((m) => m.monthISO)).toEqual(['2026-01', '2026-02']);
+    expect(eur.byMonth.map((m) => m.total.value)).toEqual([1000, 2000]);
+    expect(eur.mostExpensiveMonthISO).toBe('2026-02');
   });
 
-  it('identifies the most expensive month', () => {
-    const items = projectBudgetLineItems(
-      [carInsurance, homeInsurance, carService], // Sept: 840, Nov: 480
-      [mumBirthday], // Oct: 150
+  it('months always sum to the window total', () => {
+    const lines = projectHappeningPriceLines(
+      happening({
+        occurrenceDatesISO: windowMonthsISO(YEAR).map((m) => `${m}-15`),
+      }),
+      price('year', 100000),
+      YEAR,
     );
-    const rollup = computeBudgetRollup(items);
-    expect(rollup.mostExpensiveMonthISO).toBe('2026-09');
+    const [eur] = computeBudgetRollup(lines, YEAR).byCurrency;
+    expect(eur.byMonth.reduce((s, m) => s + m.total.value, 0)).toBe(
+      eur.windowTotal.value,
+    );
   });
 
-  it('prefers targetAmount over the raw amount when summing', () => {
-    const items = applyOverrides(
-      projectBudgetLineItems([], [mumBirthday]),
-      {
-        'happening:mum-birthday': {
-          targetAmount: { currency: 'EUR', value: 300 },
-        },
-      },
+  it('keeps excluded items out of byCurrency but returns them to the caller', () => {
+    const unsupported = projectHappeningPriceLines(
+      happening(),
+      price('hour', 900),
+      JAN,
     );
-    const rollup = computeBudgetRollup(items);
-    expect(rollup.annualTotal.value).toBe(300);
+    const summable = projectHappeningPriceLines(
+      happening({ happeningID: 'hap2' }),
+      price('month', 6000),
+      JAN,
+    );
+    const rollup = computeBudgetRollup([...unsupported, ...summable], JAN);
+    expect(rollup.byCurrency[0].windowTotal.value).toBe(6000);
+    expect(rollup.excludedItems.map((i) => i.happeningID)).toEqual(['hap1']);
   });
 
-  it('returns an empty rollup for no line items', () => {
-    const rollup = computeBudgetRollup([]);
-    expect(rollup.byMonth).toEqual([]);
-    expect(rollup.annualTotal).toEqual({ currency: 'EUR', value: 0 });
-    expect(rollup.mostExpensiveMonthISO).toBe('');
+  it('falls back to the line date when a line has no occurrence month', () => {
+    const item: IBudgetLineItem = {
+      id: 'x',
+      title: 'x',
+      dateISO: '2026-04-09',
+      amount: { currency: 'EUR', value: 500 },
+      monthlyAmount: { currency: 'EUR', value: 500 },
+      source: 'happening',
+    };
+    const [eur] = computeBudgetRollup([item], JAN).byCurrency;
+    expect(eur.byMonth[0].monthISO).toBe('2026-04');
   });
 });
 
-describe('surprise-masking end-to-end over projected line items', () => {
-  it('masks a gift line item once isSurprise is set via an override', () => {
-    const items = applyOverrides(projectBudgetLineItems([], [mumBirthday]), {
-      'happening:mum-birthday': { isSurprise: true },
-    });
-    const masked = maskSurpriseLineItems(items);
-    expect(masked[0].title).toBe('🎁 Hidden surprise');
+describe('gift classification', () => {
+  it('marks a yearly gift happening as a gift line', () => {
+    const [line] = projectHappeningPriceLines(
+      happening({
+        repeats: 'yearly',
+        isGift: true,
+        occurrenceDatesISO: ['2026-01-12'],
+      }),
+      price('single', 15000),
+      JAN,
+    );
+    expect(line.source).toBe('gift');
   });
 
-  it('reveals the real title with the demo reveal escape hatch', () => {
-    const items = applyOverrides(projectBudgetLineItems([], [mumBirthday]), {
-      'happening:mum-birthday': { isSurprise: true },
+  it('does NOT mark a weekly happening as a gift even when flagged', () => {
+    // isGift only means "gift" for a yearly occasion; a weekly gift is a
+    // mislabelled recurring cost, and hiding it as a surprise would hide a
+    // regular expense from the budget.
+    const [line] = projectHappeningPriceLines(
+      happening({ repeats: 'weekly', isGift: true }),
+      price('single', 1200),
+      JAN,
+    );
+    expect(line.source).toBe('happening');
+  });
+
+  it('does not mark a yearly non-gift happening as a gift', () => {
+    const [line] = projectHappeningPriceLines(
+      happening({ repeats: 'yearly', occurrenceDatesISO: ['2026-01-12'] }),
+      price('single', 15000),
+      JAN,
+    );
+    expect(line.source).toBe('happening');
+  });
+});
+
+describe('defensive inputs', () => {
+  it('treats a term length below 1 as 1 rather than dividing by zero', () => {
+    const [line] = projectHappeningPriceLines(
+      happening(),
+      price('month', 6000, { term: { unit: 'month', length: 0 } }),
+      JAN,
+    );
+    expect(line.monthlyAmount?.value).toBe(6000);
+    expect(Number.isFinite(line.monthlyAmount?.value)).toBe(true);
+  });
+
+  it('drops empty member ids instead of creating a nameless bucket', () => {
+    const [line] = projectHappeningPriceLines(
+      happening({ memberIDs: ['', 'alex'] }),
+      price('month', 6000),
+      JAN,
+    );
+    expect(line.memberIDs).toEqual(['alex']);
+  });
+
+  it('shows a price with an unknown term unit instead of dropping it', () => {
+    // A newer backend can introduce a term unit this build has never heard of.
+    // Silently dropping the line would understate the budget.
+    const [line] = projectHappeningPriceLines(
+      happening(),
+      price('single', 900, {
+        term: { unit: 'fortnight' as PriceTermUnit, length: 1 },
+      }),
+      JAN,
+    );
+    expect(line.excludedFromTotals).toBe('unsupported-term');
+    expect(line.amount.value).toBe(900);
+  });
+
+  it('attributes an asset renewal to its members', () => {
+    const item = projectAssetRenewalLineItem({
+      assetID: 'car-1',
+      assetName: 'Car',
+      kind: 'insurance',
+      dueOn: '2026-01-05',
+      amount: { currency: 'EUR', value: 62000 },
+      memberIDs: ['alex@space1'],
     });
-    const revealed = maskSurpriseLineItems(items, { reveal: true });
-    expect(revealed[0].title).toBe("Mum's 60th birthday");
+    expect(item.memberIDs).toEqual(['alex']);
+  });
+
+  it('breaks a same-date ordering tie by id, so the order is stable', () => {
+    const items = projectBudgetLineItems(
+      [],
+      [
+        happening({
+          happeningID: 'zzz',
+          occurrenceDatesISO: ['2026-01-06'],
+          prices: [price('single', 100)],
+        }),
+        happening({
+          happeningID: 'aaa',
+          occurrenceDatesISO: ['2026-01-06'],
+          prices: [price('single', 100)],
+        }),
+      ],
+      JAN,
+    );
+    expect(items.map((i) => i.happeningID)).toEqual(['aaa', 'zzz']);
+  });
+
+  it('breaks a per-member spend tie by member id', () => {
+    const lines = projectHappeningLines(
+      happening({ memberIDs: ['zoe', 'adam'], prices: [price('month', 6000)] }),
+      JAN,
+    );
+    const [eur] = computeBudgetRollup(lines, JAN).byCurrency;
+    // Equal 3000/3000 split — ordering must still be deterministic.
+    expect(eur.byMember.map((m) => m.memberID)).toEqual(['adam', 'zoe']);
+  });
+});
+
+describe('a line with no monthlyAmount that was not flagged as excluded', () => {
+  // Defensive: such a line should not exist, but if one reaches the rollup it
+  // must count as zero and be grouped by its own currency — never crash, and
+  // never silently borrow another line's currency.
+  const malformed: IBudgetLineItem = {
+    id: 'happening:hap9:single1:2026-01',
+    title: 'Malformed',
+    dateISO: '2026-01-09',
+    occurrenceMonthISO: '2026-01',
+    amount: { currency: 'USD', value: 500 },
+    source: 'happening',
+    isRegular: true,
+    happeningID: 'hap9',
+    priceID: 'single1',
+    memberIDs: ['alex'],
+  };
+
+  it('groups it under its own currency and counts it as zero', () => {
+    const rollup = computeBudgetRollup([malformed], JAN);
+    expect(rollup.byCurrency).toHaveLength(1);
+    const [usd] = rollup.byCurrency;
+    expect(usd.currency).toBe('USD');
+    expect(usd.windowTotal.value).toBe(0);
+    expect(usd.regularMonthlyTotal.value).toBe(0);
+    expect(usd.byMember[0]).toEqual({
+      memberID: 'alex',
+      regularMonthlyTotal: { currency: 'USD', value: 0 },
+      windowTotal: { currency: 'USD', value: 0 },
+    });
+  });
+});
+
+describe('a regular line that is not a happening price', () => {
+  // Commitments are normally keyed happeningID:priceID. A regular line without
+  // them falls back to its own id, so it still contributes to the headline
+  // rather than being dropped or merged with an unrelated line.
+  it('keys the commitment by the line id', () => {
+    const item: IBudgetLineItem = {
+      id: 'custom-commitment',
+      title: 'Custom',
+      dateISO: '2026-01-09',
+      occurrenceMonthISO: '2026-01',
+      amount: { currency: 'EUR', value: 2500 },
+      monthlyAmount: { currency: 'EUR', value: 2500 },
+      source: 'happening',
+      isRegular: true,
+    };
+    const [eur] = computeBudgetRollup([item], JAN).byCurrency;
+    expect(eur.regularMonthlyTotal.value).toBe(2500);
   });
 });

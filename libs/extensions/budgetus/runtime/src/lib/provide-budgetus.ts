@@ -24,8 +24,10 @@ export function provideBudgetus(): Provider[] {
     ListService,
     BudgetusOverridesStore,
     BudgetusProjectionService,
-    // Fable: swap DemoBudgetusDataSource for AssetusCalendariusDataSource when
-    // wired to live services — see budgetus-data-source.ts.
+    // The demo source is the default so the standalone budgetus-app renders
+    // without a backend. A host with real assetus/calendarius services
+    // OVERRIDES this binding after calling provideBudgetus():
+    //   { provide: BudgetusDataSource, useClass: SneatAppBudgetusDataSource }
     { provide: BudgetusDataSource, useClass: DemoBudgetusDataSource },
     BudgetusService,
     { provide: BUDGETUS_SERVICE, useExisting: BudgetusService },

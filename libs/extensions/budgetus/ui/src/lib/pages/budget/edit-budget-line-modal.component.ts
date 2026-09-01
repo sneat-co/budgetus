@@ -64,6 +64,14 @@ export class EditBudgetLineModalComponent
 {
   readonly lineItem = input.required<IBudgetLineItem>();
 
+  /**
+   * The amount the user types, in MAJOR units (12.34).
+   *
+   * IMoney.value is integer MINOR units, so this is the one place the two
+   * representations meet: divide by 100 on the way in, multiply by 100 on the
+   * way out. Binding the raw minor-unit value to the input would show 1234 for
+   * €12.34 and silently save €1,234.00 the moment the user pressed Save.
+   */
   protected targetValue = 0;
   protected targetCurrency = 'EUR';
   protected isSurprise = false;
@@ -71,9 +79,9 @@ export class EditBudgetLineModalComponent
   ngOnInit(): void {
     const lineItem = this.lineItem();
     const seedAmount = lineItem.targetAmount ?? lineItem.amount;
-    this.targetValue = seedAmount?.value ?? 0;
+    this.targetValue = minorToMajor(seedAmount?.value ?? 0);
     this.targetCurrency = seedAmount?.currency ?? 'EUR';
-    this.isSurprise = !!this.lineItem().isSurprise;
+    this.isSurprise = !!lineItem.isSurprise;
   }
 
   protected cancel(): void {
@@ -82,9 +90,29 @@ export class EditBudgetLineModalComponent
 
   protected save(): void {
     const patch: IBudgetOverridePatch = {
-      targetAmount: { currency: this.targetCurrency, value: this.targetValue },
+      targetAmount: {
+        currency: this.targetCurrency,
+        value: majorToMinor(this.targetValue),
+      },
       isSurprise: this.isSurprise,
     };
     this.dismissModal(patch, 'save');
   }
+}
+
+/**
+ * Minor units to the major-unit number a person types: 1234 -> 12.34.
+ */
+export function minorToMajor(minorUnits: number): number {
+  return minorUnits / 100;
+}
+
+/**
+ * A typed major-unit amount back to integer minor units: 12.34 -> 1234.
+ *
+ * Rounds, because 12.34 * 100 is 1233.9999999999998 in binary floating point —
+ * truncating there would quietly lose a cent on a great many amounts.
+ */
+export function majorToMinor(majorUnits: number): number {
+  return Math.round(majorUnits * 100);
 }

@@ -1,0 +1,74 @@
+<!--
+  Renders nothing at all when budgetus is not enabled in the host app — a member
+  page must not sprout an empty card just because an extension is absent.
+-->
+@if (hasService) {
+  @if ($loading()) {
+    <ion-card>
+      <ion-card-content>
+        <ion-spinner name="lines" class="ion-margin-end" />
+        <ion-text color="medium">Loading expenses…</ion-text>
+      </ion-card-content>
+    </ion-card>
+  } @else if ($error()) {
+    <ion-card>
+      <ion-card-header color="danger">
+        <ion-card-title>Failed to load expenses</ion-card-title>
+      </ion-card-header>
+      <ion-card-content>
+        <ion-text color="danger">{{ $error()?.message }}</ion-text>
+      </ion-card-content>
+    </ion-card>
+  } @else {
+    @for (section of $sections(); track section.currency) {
+      <ion-card>
+        <ion-card-header>
+          <ion-card-title>
+            {{
+              section.regularMonthlyTotal.value
+                | decimal64p2
+                | currency: section.currency
+            }}/month
+          </ion-card-title>
+          <ion-card-subtitle>
+            {{ section.windowTotal.value | decimal64p2 | currency: section.currency }}
+            of expenses in the budget window
+          </ion-card-subtitle>
+        </ion-card-header>
+        <ion-list>
+          @for (group of section.byMonth; track group.monthISO) {
+            <ion-item-group>
+              <ion-item-divider color="light">
+                <ion-label style="font-weight: bold">{{
+                  formatMonth(group.monthISO)
+                }}</ion-label>
+                <ion-badge slot="end" color="light">{{
+                  group.total.value | decimal64p2 | currency: section.currency
+                }}</ion-badge>
+              </ion-item-divider>
+              @for (item of group.items; track item.id) {
+                <ion-item>
+                  <ion-label>
+                    {{ item.title }}
+                    <p>{{ item.dateISO }}</p>
+                  </ion-label>
+                  <ion-note slot="end">{{
+                    (item.monthlyAmount ?? item.amount).value
+                      | decimal64p2
+                      | currency: section.currency
+                  }}</ion-note>
+                </ion-item>
+              }
+            </ion-item-group>
+          }
+        </ion-list>
+      </ion-card>
+    } @empty {
+      <ion-card>
+        <ion-card-content>
+          <ion-text color="medium">No expenses for this member yet.</ion-text>
+        </ion-card-content>
+      </ion-card>
+    }
+  }
+}
