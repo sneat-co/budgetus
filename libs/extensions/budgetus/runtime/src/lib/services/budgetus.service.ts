@@ -2,7 +2,9 @@ import { Injectable, inject } from '@angular/core';
 import {
   IBudgetOverridePatch,
   IBudgetRollup,
+  IBudgetWindow,
 } from '@sneat/extension-budgetus-contract';
+import { ISpaceContext } from '@sneat/space-models';
 import { Observable } from 'rxjs';
 import { BudgetusProjectionService } from '../budget/budgetus-projection.service';
 import { ListService } from './list.service';
@@ -18,8 +20,23 @@ import { ListService } from './list.service';
 export class BudgetusService extends ListService {
   private readonly projection = inject(BudgetusProjectionService);
 
-  watchBudget(spaceID: string): Observable<IBudgetRollup> {
-    return this.projection.watchBudget(spaceID);
+  watchBudget(
+    spaceID: string,
+    window?: IBudgetWindow,
+  ): Observable<IBudgetRollup> {
+    // The contract's surface is id-keyed, but the data source seam takes a full
+    // space context (calendarius's HappeningService needs one). A bare id is a
+    // valid ISpaceContext, so callers that only have an id still work; callers
+    // that hold the real context should use watchBudgetForSpace instead, so the
+    // data source gets the brief/dbo it may already have loaded.
+    return this.watchBudgetForSpace({ id: spaceID }, window);
+  }
+
+  watchBudgetForSpace(
+    space: ISpaceContext,
+    window?: IBudgetWindow,
+  ): Observable<IBudgetRollup> {
+    return this.projection.watchBudget(space, window);
   }
 
   setOverride(

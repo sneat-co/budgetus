@@ -1,17 +1,15 @@
 import { IMoney } from '@sneat/extension-budgetus-contract';
 
-// Prototype-only source shapes. These stand in for the reused DTOs the plan
-// calls for (budget-tab-mvp.md Section 3 "Reused DTOs" + Section 4 reuse map):
-//   - IAssetRenewalSourceItem  ~ @sneat/extension-assetus-contract's
-//     `IRenewalItem { assetID, assetName?, category?, kind, dueOn, period }`
-//   - IHappeningSourceItem     ~ @sneat/extension-calendarius-contract's
-//     `IHappeningBrief`/`IHappeningSlot.repeats` + `IHappeningPrice`
+// The shapes a budgetus data source must produce.
 //
-// They are intentionally NOT the real contract types: this standalone
-// budgetus-repo prototype doesn't depend on the assetus/calendarius contract
-// packages (no live Space data available here). See budgetus-data-source.ts
-// for the seam where a real data source would map the real DTOs into these
-// shapes (or these shapes could be replaced outright by the real ones).
+// These are deliberately NOT the assetus/calendarius contract types: budgetus
+// does not depend on those packages (it would drag two extension trees into
+// every app that shows a budget). The host app owns the mapping — see
+// budgetus-data-source.ts for the seam it implements.
+//
+// Everything monetary here is in INTEGER MINOR UNITS, matching IMoney. A data
+// source that has major-unit values must convert before it gets here; there is
+// exactly one unit convention on this side of the seam.
 
 export type AssetRenewalKind =
   | 'insurance'
@@ -22,23 +20,98 @@ export type AssetRenewalKind =
   | 'other';
 
 export interface IAssetRenewalSourceItem {
-  assetID: string;
-  assetName: string;
-  category?: string;
-  kind: AssetRenewalKind;
-  dueOn: string; // ISO date (yyyy-mm-dd)
-  amount?: IMoney; // Assetus insurance docs currently have no premium field
-  // (budget-tab-mvp.md Open Question 3) — undefined until the user sets a
-  // target via a budgetus override.
+  readonly assetID: string;
+  readonly assetName: string;
+  readonly category?: string;
+  readonly kind: AssetRenewalKind;
+  /** ISO date (yyyy-mm-dd). */
+  readonly dueOn: string;
+  /**
+   * Absent when the source records no amount (assetus has no premium field on
+   * most renewal kinds). Such a line is rendered as a "set a target" affordance
+   * and excluded from totals — never summed as a fake zero.
+   */
+  readonly amount?: IMoney;
+  /** Contact ids this renewal is attributable to. Empty means shared. */
+  readonly memberIDs?: readonly string[];
+}
+
+/**
+ * How often a happening's slot repeats.
+ *
+ * This is the full calendarius RepeatPeriod, not the demo's `'once' | 'yearly'`.
+ * It is only ever used to describe the happening; the cost model reads actual
+ * occurrence dates rather than inferring counts from the cadence.
+ */
+export type RepeatPeriod =
+  | 'once'
+  | 'daily'
+  | 'weekly'
+  | 'fortnightly'
+  | 'monthly'
+  | 'quarterly'
+  | 'yearly';
+
+/** The unit a price's term is quoted in (calendarius TermUnit). */
+export type PriceTermUnit =
+  | 'single'
+  | 'second'
+  | 'minute'
+  | 'hour'
+  | 'day'
+  | 'week'
+  | 'month'
+  | 'quarter'
+  | 'year';
+
+export interface IPriceTerm {
+  readonly unit: PriceTermUnit;
+  /** How many units the price covers, e.g. `{unit:'month', length:3}`. >= 1. */
+  readonly length: number;
+}
+
+/**
+ * One price attached to a happening.
+ *
+ * A happening may carry several (a drop-in rate AND a monthly pass); each one
+ * the user flags as an expense becomes its own budget line, keyed by `priceID`.
+ */
+export interface IHappeningPriceSourceItem {
+  /** Backend-stable price id — the line-identity anchor. */
+  readonly priceID: string;
+  readonly term: IPriceTerm;
+  /** Integer minor units. */
+  readonly amountMinor: number;
+  readonly currency: string;
+  /**
+   * The expense flag, written by the backend as 0|1. Anything >= 1 means "this
+   * price is an expense"; a value > 1 is treated as a multiplier (e.g. two
+   * children on the same price) rather than being silently clamped.
+   */
+  readonly expenseQuantity: number;
 }
 
 export interface IHappeningSourceItem {
-  happeningID: string;
-  title: string;
-  dateISO: string; // ISO date (yyyy-mm-dd) of the next occurrence
-  repeats: 'once' | 'yearly';
-  price?: IMoney;
-  // Yearly happenings tagged as a birthday/anniversary become 'gift' budget
-  // lines (see projectHappeningLineItem in budget-projection.ts).
-  isGift?: boolean;
+  readonly happeningID: string;
+  readonly title: string;
+  readonly repeats: RepeatPeriod;
+  /**
+   * The ACTUAL dates this happening occurs on inside the requested window,
+   * ascending.
+   *
+   * Real dates, not a cadence to extrapolate from — this is what makes a
+   * 5-Tuesday month cost more than a 4-Tuesday one for a per-session price.
+   */
+  readonly occurrenceDatesISO: readonly string[];
+  /** Every price on the happening; unflagged ones are ignored by the rollup. */
+  readonly prices?: readonly IHappeningPriceSourceItem[];
+  /**
+   * Participants, as contact ids.
+   *
+   * May arrive in the long `contactID@spaceID` form; the projection normalizes
+   * them so one contact never lands in two buckets.
+   */
+  readonly memberIDs?: readonly string[];
+  /** Yearly gift-ish happenings render as 'gift' lines and can be hidden. */
+  readonly isGift?: boolean;
 }

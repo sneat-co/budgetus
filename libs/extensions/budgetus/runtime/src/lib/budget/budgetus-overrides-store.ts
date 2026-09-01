@@ -1,18 +1,26 @@
 import { Injectable } from '@angular/core';
 import { IBudgetOverridePatch } from '@sneat/extension-budgetus-contract';
 
-// Fable: prototype persistence — localStorage, keyed per space. The real
-// store (budget-tab-mvp.md Section 3) is Firestore at
-// `/spaces/{spaceID}/ext/budgetus/overrides/{lineItemId}`, written via the
-// standard space-item service (mirroring ListService's Firestore wiring in
-// ../services/list.service.ts) or a small budgetusd write route. Swap this
-// class's load()/save() bodies for that Firestore read/write when wiring to a
-// live app; BudgetusProjectionService's public surface does not need to
-// change.
+/**
+ * Per-space budget overrides (target amount / surprise flag), in localStorage.
+ *
+ * The key is versioned. v1 held demo-era overrides keyed by ids that predate
+ * per-price line identity (`happening:{happeningID}` with no price or month), so
+ * they cannot be mapped onto a specific price and are deliberately DISCARDED
+ * rather than silently reattached to the wrong line. Bumping the key is what
+ * makes that discard explicit instead of leaving stale money on the page.
+ *
+ * Prototype persistence: the real store is Firestore at
+ * `/spaces/{spaceID}/ext/budgetus/overrides/{lineItemId}`. Swapping the bodies
+ * of load()/save() for that does not change this class's surface.
+ */
 @Injectable()
 export class BudgetusOverridesStore {
+  /** Bump when a change to line ids invalidates previously saved overrides. */
+  static readonly STORAGE_VERSION = 'v2';
+
   private storageKey(spaceID: string): string {
-    return `budgetus:overrides:${spaceID}`;
+    return `budgetus:overrides:${BudgetusOverridesStore.STORAGE_VERSION}:${spaceID}`;
   }
 
   load(spaceID: string): Record<string, IBudgetOverridePatch> {
@@ -27,13 +35,14 @@ export class BudgetusOverridesStore {
     }
   }
 
-  save(
-    spaceID: string,
-    lineItemId: string,
-    patch: IBudgetOverridePatch,
-  ): void {
-    const all = this.load(spaceID);
-    all[lineItemId] = { ...all[lineItemId], ...patch };
-    localStorage.setItem(this.storageKey(spaceID), JSON.stringify(all));
+  save(spaceID: string, lineItemId: string, patch: IBudgetOverridePatch): void {
+    try {
+      const all = this.load(spaceID);
+      all[lineItemId] = { ...all[lineItemId], ...patch };
+      localStorage.setItem(this.storageKey(spaceID), JSON.stringify(all));
+    } catch (e) {
+      // A full or unavailable localStorage must not take the budget page down.
+      console.error('Failed to save budgetus override to localStorage', e);
+    }
   }
 }
