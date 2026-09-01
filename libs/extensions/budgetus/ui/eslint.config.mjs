@@ -11,7 +11,14 @@ export default [
       '@nx/dependency-checks': [
         'error',
         {
-          ignoredFiles: ['{projectRoot}/eslint.config.{js,cjs,mjs,ts,cts,mts}'],
+          // vitest.config.ts and the specs are build-time only. Without this
+          // the rule demands vitest as a peerDependency, which would make every
+          // consumer of a published package install a test runner.
+          ignoredFiles: [
+            '{projectRoot}/eslint.config.{js,cjs,mjs,ts,cts,mts}',
+            '{projectRoot}/vitest.config.{js,ts,mjs,mts}',
+            '{projectRoot}/**/*.spec.ts',
+          ],
         },
       ],
     },

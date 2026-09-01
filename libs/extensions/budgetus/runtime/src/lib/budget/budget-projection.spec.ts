@@ -1,6 +1,7 @@
 import {
   IBudgetLineItem,
   IBudgetWindow,
+  normalizeMemberID,
   SHARED_BUDGET_MEMBER_ID,
 } from '@sneat/extension-budgetus-contract';
 import {
@@ -8,7 +9,6 @@ import {
   computeBudgetRollup,
   defaultBudgetWindow,
   isExpensePrice,
-  normalizeMemberID,
   participantContactIDsFromRelated,
   projectAssetRenewalLineItem,
   projectBudgetLineItems,
@@ -53,6 +53,22 @@ function happening(
     occurrenceDatesISO: ['2026-01-06'],
     ...overrides,
   };
+}
+
+/** `count` dates starting at `startISO`, every `n` days — a real cadence. */
+function everyNDays(startISO: string, n: number, count: number): string[] {
+  const [y, m, d] = startISO.split('-').map(Number);
+  const cursor = new Date(y, m - 1, d);
+  const dates: string[] = [];
+  for (let i = 0; i < count; i++) {
+    dates.push(
+      `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}-${String(
+        cursor.getDate(),
+      ).padStart(2, '0')}`,
+    );
+    cursor.setDate(cursor.getDate() + n);
+  }
+  return dates;
 }
 
 /** Every date in `monthISO` falling on `weekday` (0=Sun). */
@@ -112,10 +128,27 @@ describe('isExpensePrice', () => {
 // ── THE cost model table ────────────────────────────────────────────────────
 
 describe('cost model: term x cadence', () => {
-  // One occurrence per month for the whole year, so any cadence-driven
-  // multiplication would be visible as a wrong monthly figure.
-  function monthlyOccurrences(): string[] {
-    return windowMonthsISO(YEAR).map((m) => `${m}-15`);
+  // Occurrence dates are DERIVED FROM THE CADENCE, one row at a time. Feeding
+  // the same twelve monthly dates to every row is what previously hid a 12x
+  // under-count: a yearly commitment really does occur once, and a term price
+  // must still bill every month it is in force.
+  function occurrencesFor(cadence: RepeatPeriod): string[] {
+    switch (cadence) {
+      case 'once':
+        return ['2026-01-15'];
+      case 'weekly':
+        return everyNDays('2026-01-06', 7, 52);
+      case 'fortnightly':
+        return everyNDays('2026-01-06', 14, 26);
+      case 'monthly':
+        return windowMonthsISO(YEAR).map((m) => `${m}-15`);
+      case 'quarterly':
+        return ['2026-01-15', '2026-04-15', '2026-07-15', '2026-10-15'];
+      case 'yearly':
+        return ['2026-10-12'];
+      default:
+        return windowMonthsISO(YEAR).map((m) => `${m}-15`);
+    }
   }
 
   const cases: {
@@ -123,6 +156,7 @@ describe('cost model: term x cadence', () => {
     cadence: RepeatPeriod;
     amountMinor: number;
     expectedMonthly: number;
+    expectedYearTotal: number;
     why: string;
   }[] = [
     {
@@ -130,13 +164,23 @@ describe('cost model: term x cadence', () => {
       cadence: 'weekly',
       amountMinor: 6000,
       expectedMonthly: 6000,
+      expectedYearTotal: 72000,
       why: 'a monthly price on a weekly slot is charged once a month, NOT x4.33',
+    },
+    {
+      term: 'month',
+      cadence: 'fortnightly',
+      amountMinor: 6000,
+      expectedMonthly: 6000,
+      expectedYearTotal: 72000,
+      why: 'cadence is IGNORED for a monthly term',
     },
     {
       term: 'month',
       cadence: 'monthly',
       amountMinor: 6000,
       expectedMonthly: 6000,
+      expectedYearTotal: 72000,
       why: 'monthly term, monthly cadence',
     },
     {
@@ -144,13 +188,15 @@ describe('cost model: term x cadence', () => {
       cadence: 'weekly',
       amountMinor: 1000,
       expectedMonthly: 4333,
-      why: 'a weekly price is 52/12 weeks per month',
+      expectedYearTotal: 52000,
+      why: 'a weekly price is 52/12 weeks per month, and 52 weeks a year',
     },
     {
       term: 'week',
       cadence: 'fortnightly',
       amountMinor: 1000,
       expectedMonthly: 4333,
+      expectedYearTotal: 52000,
       why: 'cadence is IGNORED for a weekly term',
     },
     {
@@ -158,48 +204,91 @@ describe('cost model: term x cadence', () => {
       cadence: 'monthly',
       amountMinor: 1000,
       expectedMonthly: 4333,
+      expectedYearTotal: 52000,
       why: 'cadence is IGNORED for a weekly term',
+    },
+    {
+      term: 'quarter',
+      cadence: 'quarterly',
+      amountMinor: 30000,
+      expectedMonthly: 10000,
+      expectedYearTotal: 120000,
+      why: 'a quarterly price is divided by 3 and billed all twelve months',
     },
     {
       term: 'quarter',
       cadence: 'weekly',
       amountMinor: 30000,
       expectedMonthly: 10000,
-      why: 'a quarterly price is divided by 3',
-    },
-    {
-      term: 'year',
-      cadence: 'weekly',
-      amountMinor: 120000,
-      expectedMonthly: 10000,
-      why: 'a yearly price is divided by 12',
+      expectedYearTotal: 120000,
+      why: 'cadence is IGNORED for a quarterly term',
     },
     {
       term: 'year',
       cadence: 'yearly',
       amountMinor: 120000,
       expectedMonthly: 10000,
+      expectedYearTotal: 120000,
+      why: 'an annual membership occurs once but is billed every month',
+    },
+    {
+      term: 'year',
+      cadence: 'weekly',
+      amountMinor: 120000,
+      expectedMonthly: 10000,
+      expectedYearTotal: 120000,
       why: 'cadence is IGNORED for a yearly term',
     },
   ];
 
   for (const c of cases) {
-    it(`term=${c.term} on a ${c.cadence} slot -> ${c.expectedMonthly}/month (${c.why})`, () => {
+    it(`term=${c.term} on a ${c.cadence} slot -> ${c.expectedMonthly}/month, ${c.expectedYearTotal}/year (${c.why})`, () => {
       const lines = projectHappeningPriceLines(
         happening({
           repeats: c.cadence,
-          occurrenceDatesISO: monthlyOccurrences(),
+          occurrenceDatesISO: occurrencesFor(c.cadence),
         }),
         price(c.term, c.amountMinor),
         YEAR,
       );
+      // A standing commitment bills every month of the window, whatever its
+      // cadence.
       expect(lines).toHaveLength(12);
-      // Every month but the last carries the nominal figure.
       for (const line of lines.slice(0, 11)) {
         expect(line.monthlyAmount?.value).toBe(c.expectedMonthly);
       }
+      const [rollup] = computeBudgetRollup(lines, YEAR).byCurrency;
+      expect(rollup.windowTotal.value).toBe(c.expectedYearTotal);
+      expect(rollup.regularMonthlyTotal.value).toBe(c.expectedMonthly);
     });
   }
+
+  it('bills a one-off happening with a term price only in its own month', () => {
+    const lines = projectHappeningPriceLines(
+      happening({ repeats: 'once', occurrenceDatesISO: ['2026-03-15'] }),
+      price('month', 6000),
+      YEAR,
+    );
+    expect(lines).toHaveLength(1);
+    expect(lines[0].occurrenceMonthISO).toBe('2026-03');
+  });
+
+  it('bills a monthly commitment charged on the 31st in all twelve months', () => {
+    // Only seven months have a 31st. Billing only months-with-occurrences would
+    // charge 7/12 of the real cost.
+    const on31 = [
+      '2026-01-31', '2026-03-31', '2026-05-31', '2026-07-31',
+      '2026-08-31', '2026-10-31', '2026-12-31',
+    ];
+    const lines = projectHappeningPriceLines(
+      happening({ repeats: 'monthly', occurrenceDatesISO: on31 }),
+      price('month', 6000),
+      YEAR,
+    );
+    expect(lines).toHaveLength(12);
+    const [rollup] = computeBudgetRollup(lines, YEAR).byCurrency;
+    expect(rollup.windowTotal.value).toBe(72000);
+  });
 
   it('divides by term.length: EUR 300.00 per 3 months is EUR 100.00/month', () => {
     const [line] = projectHappeningPriceLines(
@@ -217,6 +306,16 @@ describe('cost model: term x cadence', () => {
       JAN,
     );
     expect(line.monthlyAmount?.value).toBe(12000);
+  });
+
+  it('produces no lines for a term price when nothing occurs in the window', () => {
+    expect(
+      projectHappeningPriceLines(
+        happening({ occurrenceDatesISO: ['2030-01-06'] }),
+        price('month', 6000),
+        JAN,
+      ),
+    ).toEqual([]);
   });
 });
 
@@ -722,23 +821,15 @@ describe('applyOverrides', () => {
     expect(item.excludedFromTotals).toBe('unsupported-term');
   });
 
-  it('still honours a legacy asset-renewal override id', () => {
+  it('ignores a pre-2026-07 asset-renewal override id', () => {
+    // Those overrides live in the v1 storage key, which is no longer read. A
+    // fallback here would be dead code dressed as a compatibility path.
     const [item] = applyOverrides([renewal], {
       'asset-renewal:car-1': {
         targetAmount: { currency: 'EUR', value: 55000 },
       },
     });
-    expect(item.targetAmount?.value).toBe(55000);
-  });
-
-  it('prefers the current id over the legacy one', () => {
-    const [item] = applyOverrides([renewal], {
-      'asset-renewal:car-1': {
-        targetAmount: { currency: 'EUR', value: 55000 },
-      },
-      [renewal.id]: { targetAmount: { currency: 'EUR', value: 70000 } },
-    });
-    expect(item.targetAmount?.value).toBe(70000);
+    expect(item.targetAmount).toBeUndefined();
   });
 
   it('does NOT fall back to a legacy id for happening lines', () => {
@@ -987,5 +1078,119 @@ describe('a regular line that is not a happening price', () => {
     };
     const [eur] = computeBudgetRollup([item], JAN).byCurrency;
     expect(eur.regularMonthlyTotal.value).toBe(2500);
+  });
+});
+
+describe('commitment active range', () => {
+  // (a) The case the whole-window fallback exists for.
+  it('bills a yearly cadence + year term for the FULL annual amount over 12 months', () => {
+    const lines = projectHappeningPriceLines(
+      happening({ repeats: 'yearly', occurrenceDatesISO: ['2026-10-12'] }),
+      price('year', 120000),
+      YEAR,
+    );
+    expect(lines).toHaveLength(12);
+    const [eur] = computeBudgetRollup(lines, YEAR).byCurrency;
+    expect(eur.windowTotal.value).toBe(120000);
+    expect(eur.regularMonthlyTotal.value).toBe(10000);
+  });
+
+  // (b) A commitment that ends must stop being billed.
+  it('stops billing a term price after the commitment ends', () => {
+    const lines = projectHappeningPriceLines(
+      happening({
+        repeats: 'weekly',
+        occurrenceDatesISO: everyNDays('2026-01-06', 7, 12),
+        activeToISO: '2026-03-31',
+      }),
+      price('month', 6000),
+      YEAR,
+    );
+    expect(lines.map((l) => l.occurrenceMonthISO)).toEqual([
+      '2026-01',
+      '2026-02',
+      '2026-03',
+    ]);
+    const [eur] = computeBudgetRollup(lines, YEAR).byCurrency;
+    expect(eur.windowTotal.value).toBe(18000);
+  });
+
+  it('does not bill a term price before the commitment starts', () => {
+    const lines = projectHappeningPriceLines(
+      happening({
+        repeats: 'monthly',
+        occurrenceDatesISO: windowMonthsISO(YEAR).map((m) => `${m}-15`),
+        activeFromISO: '2026-10-01',
+      }),
+      price('month', 6000),
+      YEAR,
+    );
+    expect(lines.map((l) => l.occurrenceMonthISO)).toEqual([
+      '2026-10',
+      '2026-11',
+      '2026-12',
+    ]);
+  });
+
+  it('clips to both ends of the active range', () => {
+    const lines = projectHappeningPriceLines(
+      happening({
+        repeats: 'weekly',
+        occurrenceDatesISO: everyNDays('2026-01-06', 7, 52),
+        activeFromISO: '2026-02-10',
+        activeToISO: '2026-09-30',
+      }),
+      price('month', 6000),
+      YEAR,
+    );
+    expect(lines).toHaveLength(8); // Feb..Sep inclusive
+    const [eur] = computeBudgetRollup(lines, YEAR).byCurrency;
+    expect(eur.windowTotal.value).toBe(48000);
+  });
+
+  it('still spreads an annual amount evenly across a clipped range', () => {
+    // EUR 1200/yr over Feb..Sep is 8 months at EUR 100.
+    const lines = projectHappeningPriceLines(
+      happening({
+        repeats: 'yearly',
+        occurrenceDatesISO: ['2026-03-01'],
+        activeFromISO: '2026-02-01',
+        activeToISO: '2026-09-30',
+      }),
+      price('year', 120000),
+      YEAR,
+    );
+    expect(lines).toHaveLength(8);
+    const [eur] = computeBudgetRollup(lines, YEAR).byCurrency;
+    expect(eur.windowTotal.value).toBe(80000);
+  });
+
+  it('produces no lines when the active range misses the window entirely', () => {
+    expect(
+      projectHappeningPriceLines(
+        happening({
+          repeats: 'weekly',
+          occurrenceDatesISO: ['2026-01-06'],
+          activeToISO: '2025-12-31',
+        }),
+        price('month', 6000),
+        JAN,
+      ),
+    ).toEqual([]);
+  });
+
+  it('leaves single-term pricing driven by occurrences, not the range', () => {
+    // A per-session price already bills only when sessions happen.
+    const lines = projectHappeningPriceLines(
+      happening({
+        repeats: 'weekly',
+        occurrenceDatesISO: ['2026-01-06', '2026-01-13'],
+        activeToISO: '2026-12-31',
+      }),
+      price('single', 1200),
+      YEAR,
+    );
+    expect(lines).toHaveLength(1);
+    expect(lines[0].monthlyAmount?.value).toBe(2400);
   });
 });

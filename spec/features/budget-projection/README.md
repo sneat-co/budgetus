@@ -64,8 +64,31 @@ Occurrence counts come from **real occurrence dates** supplied by the data
 source, not from extrapolating the cadence — that is what makes a five-session
 month cost more than a four-session one.
 
-A line is produced for each month of the requested window in which the happening
-actually occurs. A happening that stops occurring stops costing.
+**Which months a price bills in depends on its term**, and the two rules are not
+the same:
+
+- `single` bills only in the months the happening **actually occurs** in — that
+  is what makes a five-session month cost more than a four-session one.
+- Every other term is a **standing commitment**: you pay per unit of time, so it
+  bills in every month of the window it is in force, whatever the cadence.
+
+Which months a standing commitment is in force comes from its **active range**
+(`activeFromISO`..`activeToISO` on the source item), clipped to the window — so a
+membership that starts in March or ends in September bills exactly those months.
+A one-off bills only in its own month.
+
+When the host supplies no range, the commitment is treated as in force for the
+whole window. The fallback cannot instead be "first to last occurrence month":
+a yearly commitment has exactly ONE occurrence in a twelve-month window, so that
+rule would bill 1/12 of its real cost — the very error this rule exists to
+prevent. The trade-off is that without a range a commitment that has quietly
+ended keeps being billed, so a host that knows the end date should always send
+it.
+
+Billing a term price only in months-with-occurrences understates the budget by
+exactly the sparseness of the cadence — an annual membership would show 1/12 of
+its cost, a quarterly one 4/12, and a monthly one billed on the 31st would skip
+the five months that have no 31st.
 
 ### Rounding
 
@@ -89,12 +112,14 @@ rather than whichever month the window happens to start in.
 one stable line per price per month. Overrides are keyed by this id.
 
 Asset renewals use `asset-renewal:{assetID}:{kind}:{dueOn}` — kind and due date
-included so two renewals of the same asset never share an id. The pre-2026-07
-`asset-renewal:{assetID}` shape is still honoured when looking up an override.
-Demo-era **happening** overrides are deliberately dropped: their ids predate
-per-price identity and cannot be mapped onto a specific price. The localStorage
-key is versioned (`budgetus:overrides:v2:{spaceID}`) to make that discard
-explicit rather than silently reattaching money to the wrong line.
+included so two renewals of the same asset never share an id.
+
+Overrides saved before this scheme are **not** carried over. The localStorage key
+is versioned (`budgetus:overrides:v2:{spaceID}`) and the v1 key is never read, so
+there is nothing for a legacy-id lookup to find; the projection deliberately has
+no such fallback rather than dead code that reads like a compatibility path.
+Demo-era happening overrides in particular predate per-price identity and cannot
+be mapped onto a specific price.
 
 ### Units
 
@@ -132,7 +157,16 @@ rollup so no total can accidentally include them.
 
 - **ac:term-cadence-table** — every row of the cost-model table above holds,
   including `term=month` on a weekly slot (charged once a month) and a
-  fortnightly cadence with a weekly term (cadence ignored).
+  fortnightly cadence with a weekly term (cadence ignored). Each row is driven by
+  occurrence dates DERIVED FROM ITS OWN CADENCE; feeding every row the same dense
+  set of dates hides exactly the bug this table exists to catch.
+- **ac:standing-commitment-bills-every-month** — a yearly membership, a quarterly
+  subscription and a monthly fee charged on the 31st each total their full annual
+  cost over a 12-month window.
+- **ac:active-range-clips-billing** — a commitment with `activeToISO` in March
+  stops being billed after March, and one with `activeFromISO` in October is not
+  billed before October; an annual amount is spread evenly across the clipped
+  range.
 - **ac:real-occurrences** — a per-session price costs more in a five-occurrence
   month than a four-occurrence month, counted from real dates.
 - **ac:months-sum-to-total** — for any commitment and window, the per-month
@@ -161,6 +195,9 @@ the projection module) and `edit-budget-line-modal.component.spec.ts`.
 - Per-member attribution splits a shared cost equally. A household may want
   weighted shares (one child attends twice as often); that needs per-occurrence
   attendance, which the source does not carry today.
+- A standing commitment whose host supplies no `activeFromISO`/`activeToISO`
+  keeps being billed to the end of the window even if it has ended. The channel
+  now exists; filling it depends on each host knowing the dates.
 
 ---
 *This document follows the https://specscore.md/feature-specification*

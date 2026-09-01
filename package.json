@@ -30,7 +30,7 @@
     "@sneat/datagrid": "0.27.0",
     "@sneat/dto": "0.27.0",
     "@sneat/extension-calendarius-contract": "0.27.0",
-    "@sneat/extension-budgetus-contract": "^0.2.2",
+    "@sneat/extension-budgetus-contract": "^0.2.4",
     "@sneat/extension-contactus-contract": "0.12.2",
     "@sneat/grid": "0.27.0",
     "@sneat/logging": "0.27.0",
