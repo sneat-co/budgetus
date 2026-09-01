@@ -22,8 +22,8 @@
     "@sneat/ui": "^0.27.0",
     "@sneat/extension-budgetus-contract": ">=0.1.0 <0.3.0",
     "vitest": "^4.0.9",
-    "@sneat/extension-contactus": "0.14.0",
-    "@sneat/extension-contactus-ui": "0.14.0"
+    "@sneat/extension-contactus": "0.14.6",
+    "@sneat/extension-contactus-ui": "0.14.6"
   },
   "sideEffects": false
 }
