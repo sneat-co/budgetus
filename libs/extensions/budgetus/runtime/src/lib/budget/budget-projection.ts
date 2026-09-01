@@ -11,7 +11,9 @@ import {
   IMemberBudgetTotals,
   IMoney,
   monthISOOf,
+  normalizeMemberID,
   SHARED_BUDGET_MEMBER_ID,
+  splitMinorUnitsAcrossMembers,
 } from '@sneat/extension-budgetus-contract';
 import {
   AssetRenewalKind,
@@ -50,7 +52,14 @@ import {
 // that reads occurrence dates (and so charges more in a 5-Tuesday month than a
 // 4-Tuesday one).
 
-const RENEWAL_KIND_LABEL: Record<AssetRenewalKind, string> = {
+/**
+ * Last-resort English labels, used only when a data source supplies no `title`.
+ *
+ * budgetus is locale-neutral; a host that shows renewals to real users should
+ * supply its own titles rather than rely on these. 'nct' in particular names an
+ * Irish vehicle test.
+ */
+const FALLBACK_RENEWAL_KIND_LABEL: Record<AssetRenewalKind, string> = {
   insurance: 'insurance renewal',
   service: 'service',
   tax: 'tax',
@@ -60,10 +69,11 @@ const RENEWAL_KIND_LABEL: Record<AssetRenewalKind, string> = {
 };
 
 /**
- * Currency used to render a line that carries no amount at all. Such lines are
- * excluded from every total, so this only affects the "set a target" affordance.
+ * Last-resort currency for a line that carries no amount, used only when the
+ * data source supplies none. Such lines are excluded from every total, so this
+ * affects nothing but the "set a target" affordance.
  */
-const NO_AMOUNT_CURRENCY = 'EUR';
+const FALLBACK_NO_AMOUNT_CURRENCY = 'EUR';
 
 /** Half-up rounding to whole minor units. */
 function halfUp(value: number): number {
@@ -97,17 +107,6 @@ export function windowMonthsISO(window: IBudgetWindow): string[] {
 }
 
 // ── Member helpers ──────────────────────────────────────────────────────────
-
-/**
- * Strips the `@spaceID` suffix from a contact id.
- *
- * Related items belonging to another space are keyed `contactID@spaceID`. Left
- * as-is, the same person shows up as two members with half the cost each.
- */
-export function normalizeMemberID(memberID: string): string {
-  const at = memberID.indexOf('@');
-  return at > 0 ? memberID.slice(0, at) : memberID;
-}
 
 /** Distinct, normalized, non-empty member ids, in a stable order. */
 function normalizeMemberIDs(memberIDs?: readonly string[]): string[] {
@@ -274,18 +273,18 @@ export function projectHappeningPriceLines(
     ...(memberIDs.length ? { memberIDs } : {}),
   };
 
-  const monthList = Array.from(months.entries());
-  const lineBase = (monthISO: string, firstDateISO: string) => ({
+  const lineBase = (monthISO: string, dateISO: string) => ({
     ...base,
     id: happeningBudgetLineID(happening.happeningID, price.priceID, monthISO),
-    dateISO: firstDateISO,
+    dateISO,
     occurrenceMonthISO: monthISO,
     termLabel: termLabelOf(price.term),
   });
 
-  // `single`: the cost IS the number of times it happened this month.
+  // `single`: the cost IS the number of times it happened this month, so this is
+  // the one term that bills only in months the happening actually occurs in.
   if (price.term.unit === 'single') {
-    return monthList.map(([monthISO, occurrences]) => ({
+    return Array.from(months.entries()).map(([monthISO, occurrences]) => ({
       ...lineBase(monthISO, occurrences.firstDateISO),
       monthlyAmount: {
         currency: price.currency,
@@ -294,27 +293,91 @@ export function projectHappeningPriceLines(
     }));
   }
 
-  // Everything else is a term-based commitment: cadence is irrelevant to cost.
-  const perMonth = termsPerMonth(price.term);
+  // Every other term is a standing commitment: you pay per unit of TIME, not per
+  // occurrence. It therefore bills in every month it is in force — NOT only in
+  // the months the activity happens to fall in.
+  //
+  // Billing a term price only in months-with-occurrences understates the budget
+  // by exactly the sparseness of the cadence: an annual membership billed on one
+  // date would show 1/12 of its cost, a quarterly one 4/12, and a monthly one
+  // billed on the 31st would skip the five months that have no 31st.
+  const billedMonths = commitmentMonthsIn(happening, window, months);
 
   // No honest monthly figure exists — a per-day/hour/minute/second price (or a
   // term unit a newer backend introduced that this build does not know). Show
   // the real amount with its real term rather than guessing one, or dropping the
   // line and understating the budget.
+  const perMonth = termsPerMonth(price.term);
   if (perMonth === null) {
-    return monthList.map(([monthISO, occurrences]) => ({
-      ...lineBase(monthISO, occurrences.firstDateISO),
+    return billedMonths.map(({ monthISO, dateISO }) => ({
+      ...lineBase(monthISO, dateISO),
       excludedFromTotals: 'unsupported-term' as BudgetLineExclusionReason,
     }));
   }
 
   const exactMonthly = price.amountMinor * quantity * perMonth;
-  const allocated = allocateEvenly(exactMonthly, monthList.length);
+  const allocated = allocateEvenly(exactMonthly, billedMonths.length);
 
-  return monthList.map(([monthISO, occurrences], i) => ({
-    ...lineBase(monthISO, occurrences.firstDateISO),
+  return billedMonths.map(({ monthISO, dateISO }, i) => ({
+    ...lineBase(monthISO, dateISO),
     monthlyAmount: { currency: price.currency, value: allocated[i] },
   }));
+}
+
+interface IBilledMonth {
+  readonly monthISO: string;
+  readonly dateISO: string;
+}
+
+/**
+ * The months a standing (non-`single`) commitment is in force within the window.
+ *
+ * A one-off happening bills only in the month it happens.
+ *
+ * Otherwise the months are the window clipped to the commitment's ACTIVE RANGE
+ * (`activeFromISO`..`activeToISO`), so a membership that starts in March or ends
+ * in September is billed for exactly those months.
+ *
+ * When the host supplies no range, the commitment is treated as in force for the
+ * whole window. That is what amortises an annual membership into twelve equal
+ * months instead of parking its cost on its single renewal date — and it is why
+ * the fallback cannot instead be "first to last occurrence month": a yearly
+ * commitment has exactly ONE occurrence in a twelve-month window, so that rule
+ * would bill 1/12 of its real cost. The trade-off is that without a range a
+ * commitment that has quietly ended keeps being billed; hosts that know the end
+ * date should always send it.
+ */
+function commitmentMonthsIn(
+  happening: IHappeningSourceItem,
+  window: IBudgetWindow,
+  occurrenceMonths: ReadonlyMap<string, IMonthOccurrences>,
+): IBilledMonth[] {
+  if (happening.repeats === 'once') {
+    return Array.from(occurrenceMonths.entries()).map(
+      ([monthISO, occurrences]) => ({
+        monthISO,
+        dateISO: occurrences.firstDateISO,
+      }),
+    );
+  }
+  const activeFrom = happening.activeFromISO
+    ? monthISOOf(happening.activeFromISO)
+    : undefined;
+  const activeTo = happening.activeToISO
+    ? monthISOOf(happening.activeToISO)
+    : undefined;
+  return windowMonthsISO(window)
+    .filter(
+      (monthISO) =>
+        (!activeFrom || monthISO >= activeFrom) &&
+        (!activeTo || monthISO <= activeTo),
+    )
+    .map((monthISO) => ({
+      monthISO,
+      // Months the activity does not fall in are still billed; date them to the
+      // start of the month so the line still sorts sensibly.
+      dateISO: occurrenceMonths.get(monthISO)?.firstDateISO ?? `${monthISO}-01`,
+    }));
 }
 
 /** Every budget line a happening produces across its expense-flagged prices. */
@@ -337,9 +400,14 @@ export function projectAssetRenewalLineItem(
   // saving an override on one silently rewrite the other.
   const item: IBudgetLineItem = {
     id: `asset-renewal:${renewal.assetID}:${renewal.kind}:${renewal.dueOn}`,
-    title: `${renewal.assetName} — ${RENEWAL_KIND_LABEL[renewal.kind]}`,
+    title:
+      renewal.title ??
+      `${renewal.assetName} — ${FALLBACK_RENEWAL_KIND_LABEL[renewal.kind]}`,
     dateISO: renewal.dueOn,
-    amount: renewal.amount ?? { currency: NO_AMOUNT_CURRENCY, value: 0 },
+    amount: renewal.amount ?? {
+      currency: renewal.currency ?? FALLBACK_NO_AMOUNT_CURRENCY,
+      value: 0,
+    },
     source: 'asset-renewal',
     sourceRef: renewal.assetID,
     occurrenceMonthISO: monthISOOf(renewal.dueOn),
@@ -373,28 +441,20 @@ export function projectBudgetLineItems(
 // ── Overrides ───────────────────────────────────────────────────────────────
 
 /**
- * The pre-2026-07 id shape for an asset-renewal line (`asset-renewal:{assetID}`,
- * no kind/due-date suffix), so overrides saved under the old ambiguous id keep
- * applying.
+ * Applies saved overrides onto the matching lines, keyed by line id.
  *
- * Only renewals keep a legacy fallback. Demo-era happening-line overrides are
- * deliberately dropped: their ids predate per-price identity and cannot be
- * mapped onto a specific price.
+ * There is deliberately NO fallback to the pre-2026-07 `asset-renewal:{assetID}`
+ * id shape. Overrides saved under those ids live in the v1 localStorage key,
+ * which the versioned store no longer reads at all, so a fallback here could
+ * only ever match an id that is not in the map it is handed — dead code that
+ * reads like a working compatibility path.
  */
-function legacyAssetRenewalLineItemId(item: IBudgetLineItem): string {
-  return `asset-renewal:${item.sourceRef}`;
-}
-
 export function applyOverrides(
   items: readonly IBudgetLineItem[],
   overridesByLineItemId: Readonly<Record<string, IBudgetOverridePatch>>,
 ): IBudgetLineItem[] {
   return items.map((item) => {
-    const override =
-      overridesByLineItemId[item.id] ??
-      (item.source === 'asset-renewal'
-        ? overridesByLineItemId[legacyAssetRenewalLineItemId(item)]
-        : undefined);
+    const override = overridesByLineItemId[item.id];
     if (!override) {
       return item;
     }
@@ -427,31 +487,6 @@ function commitmentKeyOf(item: IBudgetLineItem): string {
   return item.happeningID && item.priceID
     ? `${item.happeningID}:${item.priceID}`
     : item.id;
-}
-
-/**
- * Splits a value across members so the parts sum EXACTLY back to it.
- *
- * A shared cost belongs to its participants equally; the odd minor units go to
- * the first members by id so the split is deterministic rather than arbitrary.
- */
-function splitAcrossMembers(
-  value: number,
-  memberIDs: readonly string[],
-): Map<string, number> {
-  const shares = new Map<string, number>();
-  if (memberIDs.length === 0) {
-    shares.set(SHARED_BUDGET_MEMBER_ID, value);
-    return shares;
-  }
-  const base = Math.trunc(value / memberIDs.length);
-  let remainder = value - base * memberIDs.length;
-  for (const memberID of memberIDs) {
-    const extra = remainder > 0 ? 1 : 0;
-    remainder -= extra;
-    shares.set(memberID, base + extra);
-  }
-  return shares;
 }
 
 function summableValueOf(item: IBudgetLineItem): number {
@@ -576,7 +611,7 @@ function rollupByMember(
 ): IMemberBudgetTotals[] {
   const windowByMember = new Map<string, number>();
   for (const item of items) {
-    const shares = splitAcrossMembers(
+    const shares = splitMinorUnitsAcrossMembers(
       summableValueOf(item),
       item.memberIDs ?? [],
     );
@@ -602,7 +637,7 @@ function rollupByMember(
       continue;
     }
     seenCommitments.add(key);
-    const shares = splitAcrossMembers(
+    const shares = splitMinorUnitsAcrossMembers(
       nominalByCommitment.get(key) ?? 0,
       item.memberIDs ?? [],
     );

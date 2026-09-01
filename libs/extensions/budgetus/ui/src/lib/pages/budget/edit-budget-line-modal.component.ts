@@ -2,7 +2,6 @@ import {
   ChangeDetectionStrategy,
   Component,
   OnInit,
-  input
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
@@ -62,7 +61,18 @@ export class EditBudgetLineModalComponent
   extends SneatBaseModalComponent
   implements OnInit
 {
-  readonly lineItem = input.required<IBudgetLineItem>();
+  /**
+   * A PLAIN public field, deliberately not `input()`.
+   *
+   * Ionic hands `componentProps` to the component through AngularDelegate, which
+   * only uses `componentRef.setInput` when the app opted into
+   * `useSetInputAPI` — and that config defaults to FALSE. Otherwise it does
+   * `Object.assign(instance, params)`, which overwrites the property itself. An
+   * `InputSignal` assigned that way stops being a function, so the first
+   * `this.lineItem()` throws a TypeError before any of this component's logic
+   * runs — i.e. the modal never opens.
+   */
+  lineItem?: IBudgetLineItem;
 
   /**
    * The amount the user types, in MAJOR units (12.34).
@@ -76,12 +86,16 @@ export class EditBudgetLineModalComponent
   protected targetCurrency = 'EUR';
   protected isSurprise = false;
 
+  /** The value seeded into the field, to detect "the user did not touch it". */
+  private seededValue = 0;
+
   ngOnInit(): void {
-    const lineItem = this.lineItem();
-    const seedAmount = lineItem.targetAmount ?? lineItem.amount;
+    const lineItem = this.lineItem;
+    const seedAmount = lineItem?.targetAmount ?? lineItem?.amount;
     this.targetValue = minorToMajor(seedAmount?.value ?? 0);
     this.targetCurrency = seedAmount?.currency ?? 'EUR';
-    this.isSurprise = !!lineItem.isSurprise;
+    this.isSurprise = !!lineItem?.isSurprise;
+    this.seededValue = this.targetValue;
   }
 
   protected cancel(): void {
@@ -89,11 +103,23 @@ export class EditBudgetLineModalComponent
   }
 
   protected save(): void {
+    const minorUnits = majorToMinor(this.targetValue);
+    // Only send a target the user actually expressed. An amountless renewal
+    // seeds the field at 0; emitting {value: 0} for it would turn a "no amount
+    // recorded" line into a line that counts as 0.00 in the totals — exactly the
+    // fake zero the projection refuses to produce.
+    const hasTarget = minorUnits > 0 && this.targetValue !== this.seededValue;
+    const keepsExistingTarget =
+      minorUnits > 0 && !!this.lineItem?.targetAmount;
     const patch: IBudgetOverridePatch = {
-      targetAmount: {
-        currency: this.targetCurrency,
-        value: majorToMinor(this.targetValue),
-      },
+      ...(hasTarget || keepsExistingTarget
+        ? {
+            targetAmount: {
+              currency: this.targetCurrency,
+              value: minorUnits,
+            },
+          }
+        : {}),
       isSurprise: this.isSurprise,
     };
     this.dismissModal(patch, 'save');

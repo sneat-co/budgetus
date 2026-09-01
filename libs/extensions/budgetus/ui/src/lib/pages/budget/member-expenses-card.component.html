@@ -32,7 +32,7 @@
           </ion-card-title>
           <ion-card-subtitle>
             {{ section.windowTotal.value | decimal64p2 | currency: section.currency }}
-            of expenses in the budget window
+            over {{ $rollup()?.window?.months }} months — this member's share
           </ion-card-subtitle>
         </ion-card-header>
         <ion-list>
@@ -46,16 +46,19 @@
                   group.total.value | decimal64p2 | currency: section.currency
                 }}</ion-badge>
               </ion-item-divider>
-              @for (item of group.items; track item.id) {
+              @for (line of group.items; track line.item.id) {
                 <ion-item>
                   <ion-label>
-                    {{ item.title }}
-                    <p>{{ item.dateISO }}</p>
+                    {{ line.item.title }}
+                    <p>
+                      {{ line.item.dateISO }}
+                      @if (line.isShared) {
+                        · shared
+                      }
+                    </p>
                   </ion-label>
                   <ion-note slot="end">{{
-                    (item.monthlyAmount ?? item.amount).value
-                      | decimal64p2
-                      | currency: section.currency
+                    line.shareMinor | decimal64p2 | currency: section.currency
                   }}</ion-note>
                 </ion-item>
               }

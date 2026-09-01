@@ -8,6 +8,11 @@ import {
   input,
   signal,
 } from '@angular/core';
+import { ISpaceContext } from '@sneat/space-models';
+import {
+  memberShareOfLine,
+  normalizeMemberID,
+} from '@sneat/extension-budgetus-contract';
 import {
   IonBadge,
   IonCard,
@@ -34,6 +39,14 @@ import {
 } from '@sneat/extension-budgetus-contract';
 import { Subscription } from 'rxjs';
 
+/** A line plus THIS member's share of it, in minor units. */
+interface IMemberLine {
+  readonly item: IBudgetLineItem;
+  readonly shareMinor: number;
+  /** True when the cost is split with other participants. */
+  readonly isShared: boolean;
+}
+
 interface IMemberCurrencySection {
   readonly currency: string;
   readonly regularMonthlyTotal: IMoney;
@@ -41,7 +54,7 @@ interface IMemberCurrencySection {
   readonly byMonth: readonly {
     readonly monthISO: string;
     readonly total: IMoney;
-    readonly items: readonly IBudgetLineItem[];
+    readonly items: readonly IMemberLine[];
   }[];
 }
 
@@ -80,8 +93,27 @@ interface IMemberCurrencySection {
 export class MemberExpensesCardComponent {
   /** The contact whose expenses to show. */
   readonly contactID = input.required<string>();
+
+  /**
+   * The contact id as the projection buckets it.
+   *
+   * A route param can carry the long `contactID@spaceID` form; the projection
+   * normalizes member ids, so comparing the raw param would match nothing.
+   */
+  protected readonly $memberID = computed(() =>
+    normalizeMemberID(this.contactID()),
+  );
+
   /** The space the contact belongs to. */
   readonly spaceID = input.required<string>();
+
+  /**
+   * The full space context, when the host page has one.
+   *
+   * Preferred over spaceID alone: a real data source may need the brief/dbo the
+   * host already loaded rather than a bare id.
+   */
+  readonly space = input<ISpaceContext | undefined>(undefined);
 
   // Optional on purpose — see the class doc comment.
   private readonly budgetusService = inject<IBudgetusService | null>(
@@ -102,14 +134,14 @@ export class MemberExpensesCardComponent {
   /**
    * The lines attributable to this contact, per currency.
    *
-   * A line shared by several participants shows its FULL amount here — the
-   * per-member split lives on the budget page's breakdown. What this card
-   * answers is "what is this person signed up for", not "what fraction of the
-   * household total do they represent".
+   * Every figure on this card is this member's SHARE of the cost, using exactly
+   * the split the rollup uses (memberShareOfLine). Mixing the two — a split
+   * monthly headline over an unsplit window total — made a card read
+   * "EUR 30/month" above "EUR 720 over 12 months".
    */
   protected readonly $sections = computed<IMemberCurrencySection[]>(() => {
     const rollup = this.$rollup();
-    const contactID = this.contactID();
+    const contactID = this.$memberID();
     if (!rollup) {
       return [];
     }
@@ -118,7 +150,13 @@ export class MemberExpensesCardComponent {
       const byMonth = currency.byMonth
         .map((group) => ({
           monthISO: group.monthISO,
-          items: group.items.filter((i) => i.memberIDs?.includes(contactID)),
+          items: group.items
+            .filter((i) => i.memberIDs?.includes(contactID))
+            .map<IMemberLine>((item) => ({
+              item,
+              shareMinor: memberShareOfLine(item, contactID),
+              isShared: (item.memberIDs?.length ?? 0) > 1,
+            })),
         }))
         .filter((group) => group.items.length > 0)
         .map((group) => ({
@@ -126,10 +164,7 @@ export class MemberExpensesCardComponent {
           items: group.items,
           total: {
             currency: currency.currency,
-            value: group.items.reduce(
-              (sum, i) => sum + (i.monthlyAmount?.value ?? 0),
-              0,
-            ),
+            value: group.items.reduce((sum, l) => sum + l.shareMinor, 0),
           },
         }));
       if (!byMonth.length) {
@@ -152,24 +187,29 @@ export class MemberExpensesCardComponent {
     return sections;
   });
 
-  private sub?: Subscription;
-
   constructor() {
-    effect(() => {
+    effect((onCleanup) => {
       const spaceID = this.spaceID();
-      // Re-read contactID so the effect re-runs when the route param changes.
-      this.contactID();
-      this.sub?.unsubscribe();
+      // Re-read the member id so the effect re-runs when the route param changes.
+      this.$memberID();
       this.$rollup.set(undefined);
       this.$error.set(undefined);
       if (!this.budgetusService || !spaceID) {
         return;
       }
-      this.sub = this.budgetusService.watchBudget(spaceID).subscribe({
-        next: (rollup) => this.$rollup.set(rollup),
-        error: (err: unknown) =>
-          this.$error.set(err instanceof Error ? err : new Error(String(err))),
-      });
+      const space = this.space() ?? { id: spaceID };
+      const watch$ = this.budgetusService.watchBudgetForSpace
+        ? this.budgetusService.watchBudgetForSpace(space)
+        : this.budgetusService.watchBudget(spaceID);
+      const sub: Subscription = watch$
+        .subscribe({
+          next: (rollup) => this.$rollup.set(rollup),
+          error: (err: unknown) =>
+            this.$error.set(err instanceof Error ? err : new Error(String(err))),
+        });
+      // Without this the previous subscription outlives every re-run and the
+      // component's destruction — one live budget watch leaked per navigation.
+      onCleanup(() => sub.unsubscribe());
     });
   }
 

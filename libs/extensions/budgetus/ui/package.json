@@ -1,6 +1,6 @@
 {
   "name": "@sneat/extension-budgetus-ui",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "peerDependencies": {
     "@angular/common": ">=22.0.0 <23.0.0",
     "@angular/core": ">=22.0.0 <23.0.0",
@@ -20,8 +20,7 @@
     "@sneat/space-models": "^0.27.0",
     "@sneat/space-services": "^0.27.0",
     "@sneat/ui": "^0.27.0",
-    "@sneat/extension-budgetus-contract": ">=0.1.0 <0.3.0",
-    "vitest": "^4.0.9",
+    "@sneat/extension-budgetus-contract": ">=0.2.4 <0.3.0",
     "@sneat/extension-contactus": "0.14.6",
     "@sneat/extension-contactus-ui": "0.14.6"
   },

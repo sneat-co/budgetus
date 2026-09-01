@@ -22,6 +22,15 @@ export type AssetRenewalKind =
 export interface IAssetRenewalSourceItem {
   readonly assetID: string;
   readonly assetName: string;
+  /**
+   * The line's display title, supplied by the host.
+   *
+   * Prefer this over letting the projection compose one: budgetus is
+   * locale-neutral and has no business naming a renewal kind (`nct` is an Irish
+   * vehicle test, not a universal concept). The composed fallback exists only so
+   * a data source that has not been localized still renders something.
+   */
+  readonly title?: string;
   readonly category?: string;
   readonly kind: AssetRenewalKind;
   /** ISO date (yyyy-mm-dd). */
@@ -32,6 +41,12 @@ export interface IAssetRenewalSourceItem {
    * and excluded from totals — never summed as a fake zero.
    */
   readonly amount?: IMoney;
+  /**
+   * The currency to show a "set a target" affordance in when {@link amount} is
+   * absent. Supplied by the host, which knows the space's currency; budgetus
+   * must not assume one.
+   */
+  readonly currency?: string;
   /** Contact ids this renewal is attributable to. Empty means shared. */
   readonly memberIDs?: readonly string[];
 }
@@ -103,6 +118,22 @@ export interface IHappeningSourceItem {
    * 5-Tuesday month cost more than a 4-Tuesday one for a per-session price.
    */
   readonly occurrenceDatesISO: readonly string[];
+  /**
+   * When the happening's COMMITMENT starts, as an ISO date (inclusive).
+   *
+   * Occurrence dates say when the activity happens; they cannot say when a
+   * standing commitment begins or ends. A term price (per week/month/quarter/
+   * year) is billed for every month it is in force, so without this the
+   * projection has to assume "in force for the whole window" — which overcharges
+   * a commitment that started late or has already ended.
+   *
+   * Supply both ends whenever the host knows them.
+   */
+  readonly activeFromISO?: string;
+
+  /** When the commitment stops being in force, as an ISO date (inclusive). */
+  readonly activeToISO?: string;
+
   /** Every price on the happening; unflagged ones are ignored by the rollup. */
   readonly prices?: readonly IHappeningPriceSourceItem[];
   /**

@@ -159,8 +159,14 @@ export class BudgetPageComponent extends SpaceBaseComponent {
     if (!spaceID) {
       return;
     }
-    this.budgetSub = this.budgetusService
-      .watchBudget(spaceID)
+    // Pass the FULL space context when the service accepts one: this page has
+    // already loaded the space brief/dbo, and a real data source may need more
+    // than an id (calendarius's HappeningService takes a context). Falling back
+    // to watchBudget(spaceID) keeps older service implementations working.
+    const watch$ = this.budgetusService.watchBudgetForSpace
+      ? this.budgetusService.watchBudgetForSpace(this.space)
+      : this.budgetusService.watchBudget(spaceID);
+    this.budgetSub = watch$
       .pipe(this.takeUntilDestroyed())
       .subscribe({
         next: (rollup) => this.$rollup.set(rollup),

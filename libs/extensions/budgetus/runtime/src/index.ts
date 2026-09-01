@@ -26,7 +26,6 @@ export type {
 // contactus key.
 export {
   defaultBudgetWindow,
-  normalizeMemberID,
   participantContactIDsFromRelated,
   windowMonthsISO,
 } from './lib/budget/budget-projection';
