@@ -42,3 +42,101 @@ jobs:
           working-directory: "."
       - name: Lint budgetus Ionic application
         run: pnpm exec nx run budgetus-app:lint
+
+  # ---------------------------------------------------------------------------
+  # Go backend
+  # ---------------------------------------------------------------------------
+  #
+  # The nx job above covers the TypeScript workspace only. `backend/` — its own
+  # Go module, `github.com/sneat-co/budgetus/backend` — had NO CI job of any
+  # kind: nothing ran gofmt, go vet, golangci-lint, or `go test` on it, on a PR
+  # or on main. The same gap the header comment describes for the frontend, one
+  # directory over.
+
+  # Money-adjacent packages carry a standing 100% statement-coverage gate: the
+  # whole-module floor below is an average and would happily let a facade that
+  # decides what a member's budget target IS ship half-tested behind a
+  # well-covered health handler. This job measures those packages on their own.
+  #
+  # Add a package here when it starts carrying money or the authorization that
+  # protects it. The list is deliberately explicit rather than a glob: a new
+  # package should have to opt IN consciously, so nobody discovers at review
+  # time that the gate silently started (or stopped) covering their code.
+  backend-money-coverage:
+    name: Go money packages · 100% coverage
+    runs-on: ubuntu-latest
+    env:
+      MONEY_PACKAGES: "./dbo4budgetus"
+      MIN_MONEY_COVERAGE: "100.0"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+      # backend/ depends on private sneat-co modules, which a bare `go test`
+      # cannot fetch (`git ls-remote ...: exit status 128`). The shared workflow
+      # below owns this rewrite for its own jobs; this standalone job needs its
+      # own copy. Skipped when the token is absent (e.g. a fork PR) so a public
+      # dependency graph still resolves instead of failing on an empty token.
+      - name: Set GitHub access token for GOPRIVATE
+        env:
+          PRIVATE_GIT_TOKEN: ${{ secrets.SNEAT_CI_READWRITE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PRIVATE_GIT_TOKEN}" ]; then
+            echo "::warning title=No private-module token::SNEAT_CI_READWRITE_TOKEN is unset; private sneat-co modules will not resolve."
+            exit 0
+          fi
+          git config --global "url.https://${PRIVATE_GIT_TOKEN}:x-oauth-basic@github.com/sneat-co/.insteadOf" "https://github.com/sneat-co/"
+      - name: Enforce 100% coverage of money-adjacent packages
+        working-directory: backend
+        env:
+          GOPRIVATE: github.com/sneat-co
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2086
+          go test $MONEY_PACKAGES -coverprofile=money-coverage.out
+          actual="$(go tool cover -func=money-coverage.out | awk '/^total:/{gsub("%", "", $3); print $3}')"
+          awk -v actual="$actual" -v minimum="$MIN_MONEY_COVERAGE" -v pkgs="$MONEY_PACKAGES" 'BEGIN {
+            if (actual + 0 < minimum + 0) {
+              printf "Money-package coverage %s%% is below the required %s%% (packages: %s)\n", actual, minimum, pkgs
+              exit 1
+            }
+            printf "Money-package coverage %s%% meets the required %s%% (packages: %s)\n", actual, minimum, pkgs
+          }'
+
+  # The fleet's shared Go workflow (gofmt · go vet · golangci-lint · go test ·
+  # coverage floor · auto-tag), called the way calendarius and bookius call it.
+  #
+  # Version bumping is deliberately ON (the input is simply not disabled). Only
+  # `backend/v0.0.1` exists today — cut by hand and never moved — so nothing
+  # downstream can pin a real budgetus backend: sneat-go does not even list this
+  # module. Merging this turns the next push to main into `backend/v0.0.2` and
+  # every merge after into the next patch, which is what lets the host add a
+  # normal versioned `require` instead of a `replace`. The repos that disable
+  # bumping (chatwright, gametable) each wrote down a reason to — hand-cut tags
+  # that auto-tagging would surprise, or a deliberate "not yet" on versioning.
+  # Neither applies here: budgetus has no release process to surprise, and the
+  # tag is the point.
+  #
+  # Trade-off, stated rather than hidden: with the workflow's default
+  # `default_bump: patch`, a frontend-only merge also cuts a backend patch tag
+  # that contains no backend change. That is the fleet default (no consumer sets
+  # `default_bump`) and the failure mode is a redundant tag, not a missing one.
+  backend:
+    name: Go lint · test · coverage · tag
+    needs: backend-money-coverage
+    uses: strongo/cicd/.github/workflows/workflow.yml@main
+    permissions:
+      contents: write
+    secrets:
+      GH_TOKEN: ${{ secrets.SNEAT_CI_READWRITE_TOKEN }}
+    with:
+      working_directory: backend
+      GOPRIVATE: github.com/sneat-co
+      goprivate_git_host: github.com/sneat-co
+      tag_prefix: backend/v
+      # Measured on this commit: 50.0% (cmd/budgetusd/main.go is the only
+      # uncovered code). A real floor, set just below the measurement so it does
+      # not fail on rounding — not a placeholder. It may only increase.
+      min_test_coverage_percent: 49
