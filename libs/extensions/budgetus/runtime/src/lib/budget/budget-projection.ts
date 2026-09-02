@@ -12,9 +12,9 @@ import {
   IMoney,
   monthISOOf,
   normalizeMemberID,
-  SHARED_BUDGET_MEMBER_ID,
   splitMinorUnitsAcrossMembers,
 } from '@sneat/extension-budgetus-contract';
+import { overrideKeyForLineID } from './budget-override-keys';
 import {
   AssetRenewalKind,
   IAssetRenewalSourceItem,
@@ -441,7 +441,21 @@ export function projectBudgetLineItems(
 // ── Overrides ───────────────────────────────────────────────────────────────
 
 /**
- * Applies saved overrides onto the matching lines, keyed by line id.
+ * Applies saved overrides onto the matching lines.
+ *
+ * Two keys can match one line, and they are tried in this order:
+ *
+ * 1. **The line's own id.** Asset renewals are keyed this way — an id already
+ *    naming one event that happens once. So are overrides saved before the move
+ *    to series keys, which were written under the full per-month happening id.
+ * 2. **The line's series key** (`overrideKeyForLineID`), which for a happening
+ *    drops the month. This is what makes ONE target cover every month a weekly
+ *    class bills in, instead of a member re-setting the same number twelve
+ *    times and watching it lapse in the thirteenth.
+ *
+ * Exact wins because it is the more specific statement: a member who once set a
+ * target for January alone still gets that number in January, while the series
+ * target covers every other month. The two never silently blend.
  *
  * There is deliberately NO fallback to the pre-2026-07 `asset-renewal:{assetID}`
  * id shape. Overrides saved under those ids live in the v1 localStorage key,
@@ -451,10 +465,11 @@ export function projectBudgetLineItems(
  */
 export function applyOverrides(
   items: readonly IBudgetLineItem[],
-  overridesByLineItemId: Readonly<Record<string, IBudgetOverridePatch>>,
+  overridesByKey: Readonly<Record<string, IBudgetOverridePatch>>,
 ): IBudgetLineItem[] {
   return items.map((item) => {
-    const override = overridesByLineItemId[item.id];
+    const override =
+      overridesByKey[item.id] ?? overridesByKey[overrideKeyForLineID(item.id)];
     if (!override) {
       return item;
     }

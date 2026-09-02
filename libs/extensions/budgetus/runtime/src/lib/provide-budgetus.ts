@@ -5,6 +5,7 @@ import {
   BudgetusOverridesStore,
   BudgetusProjectionService,
   DemoBudgetusDataSource,
+  LocalBudgetusOverridesStore,
 } from './budget';
 import { BudgetusService, ListService } from './services';
 
@@ -22,8 +23,14 @@ import { BudgetusService, ListService } from './services';
 export function provideBudgetus(): Provider[] {
   return [
     ListService,
-    BudgetusOverridesStore,
     BudgetusProjectionService,
+    // Per-device localStorage is the default, and the honest one: nothing here
+    // reaches a server, so nothing here can fail on a route a host has not
+    // mounted. A host whose API serves /v0/budgetus/overrides_* OVERRIDES this
+    // binding after calling provideBudgetus(), which is what makes targets
+    // follow a member across devices and become visible to the space:
+    //   { provide: BudgetusOverridesStore, useClass: FirestoreHttpOverridesStore }
+    { provide: BudgetusOverridesStore, useClass: LocalBudgetusOverridesStore },
     // The demo source is the default so the standalone budgetus-app renders
     // without a backend. A host with real assetus/calendarius services
     // OVERRIDES this binding after calling provideBudgetus():
