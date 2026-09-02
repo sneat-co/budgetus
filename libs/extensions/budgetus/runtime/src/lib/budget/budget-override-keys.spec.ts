@@ -1,7 +1,9 @@
 import { happeningBudgetLineID } from '@sneat/extension-budgetus-contract';
 import {
+  assertStorableOverrideKey,
   happeningSeriesOverrideKey,
   overrideKeyForLineID,
+  overrideKeyProblem,
 } from './budget-override-keys';
 
 describe('happeningSeriesOverrideKey', () => {
@@ -71,5 +73,51 @@ describe('overrideKeyForLineID', () => {
 
   it('does not treat a merely happening-ish prefix as a happening', () => {
     expect(overrideKeyForLineID('happenings:a:b:c')).toBe('happenings:a:b:c');
+  });
+});
+
+describe('overrideKeyProblem', () => {
+  it('accepts the key shapes both stores actually write', () => {
+    for (const key of [
+      'happening:hap1:month1',
+      'asset-renewal:car-1:insurance:2026-03-01',
+      'subscription:netflix',
+    ]) {
+      expect(overrideKeyProblem(key)).toBeUndefined();
+    }
+  });
+
+  it('rejects a happening id or price id containing the separator', () => {
+    // ":" is the separator, so such a key is ambiguous: overrideKeyForLineID
+    // cannot find the month boundary. Left unchecked it degrades to a per-month
+    // override against localStorage and to an opaque 400 against the backend —
+    // two different wrong behaviours for one cause, neither explained.
+    const problem = overrideKeyProblem('happening:hap:1:month1');
+    expect(problem).toBeDefined();
+    expect(problem).toContain('contains a ":"');
+  });
+
+  it('rejects a key that cannot be a document id', () => {
+    expect(overrideKeyProblem('asset-renewal:a/b:insurance:2026-03-01')).toContain(
+      '"/"',
+    );
+  });
+
+  it('rejects an empty key', () => {
+    expect(overrideKeyProblem('')).toBeDefined();
+  });
+});
+
+describe('assertStorableOverrideKey', () => {
+  it('says nothing for a storable key', () => {
+    expect(() =>
+      assertStorableOverrideKey('happening:hap1:month1'),
+    ).not.toThrow();
+  });
+
+  it('throws a message naming the real cause', () => {
+    expect(() => assertStorableOverrideKey('happening:hap:1:month1')).toThrow(
+      /contains a ":"/,
+    );
   });
 });

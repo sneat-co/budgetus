@@ -134,10 +134,26 @@ not a housekeeping detail that can be done on their behalf.
 
 - The prompt copy **must** say that targets become visible to space members. It
   lives beside the code that acts on the answer, not in a template.
-- **Newest `UpdatedAt` wins.** A target already in the space came through the
-  backend, which stamps it; a local copy has been sitting unstamped on one
-  device since before the space had a store. The space's is the newer edit, so a
-  local target is imported only where the space holds none.
+- **Newest `updatedAt` wins**, which is what the prompt promises, so both sides
+  carry one: local writes are stamped when they are made, and the shared
+  document's backend stamp is surfaced through the store's read. A local edit
+  made this morning therefore beats a target somebody set in the space last
+  week, instead of being discarded for the crime of being local.
+
+  One case cannot be decided by comparison: a target written before stamping
+  existed has no timestamp and none can be invented for it. **There the space
+  wins** — its copy was written deliberately through the backend and other
+  members may already be planning against it, while the unstamped local one is
+  of unknown age and visible to nobody. The result reports each skip and its
+  reason, so a genuinely newer local edit is re-enterable rather than lost
+  without trace.
+
+- **Only against a shared store.** Both entry points refuse unless the bound
+  store reports `isShared`. Run against the default per-device store, an import
+  reads its own output: it finds every local target already present, imports
+  nothing, reports a clean run, and burns the one-shot marker — after which the
+  real migration can never be offered, because the marker says this device was
+  already asked.
 - A **one-shot marker per space and device** records that the question was
   asked, on both a completed import and an explicit decline.
 - **Local surprise flags are not migrated.** They are the only copy of a
@@ -146,10 +162,24 @@ not a housekeeping detail that can be done on their behalf.
 
 ### Rollout state
 
-Nothing user-visible changes when this lands, and that is intended. The default
-binding is still the per-device store: nothing in it reaches a server, so nothing
-in it can fail on a route a host has not mounted. A host opts into the shared
-store — and mounts the backend extension — separately.
+The default binding stays the per-device store, so **no target leaves anyone's
+device** until a host opts into the shared store and mounts the backend
+extension. Nothing becomes visible to a space at this point.
+
+What does change for existing users, at the moment a host bumps its pin, is
+month-row behaviour — and it is worth saying plainly rather than filing under
+"no user-visible change":
+
+- A target set from now on is saved under the **series key**, so it applies to
+  every month of that series instead of only the month it was set in. That is
+  the fix, and it is a behaviour change.
+- Targets **already saved** were written under per-month line ids. They keep
+  working, for their own month only, because exact-id matching is tried first.
+  So a member who had set twelve monthly targets sees no change, while their
+  next edit covers the whole series.
+- The edit modal now seeds the **monthly** figure rather than the raw per-term
+  amount, so a yearly commitment no longer offers its annual price as a monthly
+  target.
 
 ## Acceptance Criteria
 
@@ -175,7 +205,20 @@ store — and mounts the backend extension — separately.
   stream emits, including for a change this tab did not make.
 - **ac:migration-is-explicit** — nothing is imported without an explicit yes;
   the prompt states that targets become visible to space members; surprise flags
-  survive locally and are not imported; the space's existing target wins.
+  survive locally and are not imported.
+- **ac:migration-newest-wins** — a local target stamped after the space's is
+  imported and replaces it; one stamped before it is kept out and reported as
+  skipped; an unstamped local target loses to a stamped shared one; instants are
+  compared as instants, not as strings.
+- **ac:migration-refuses-local-store** — against the default per-device store,
+  the import is never offered, an attempted import or dismiss throws, and the
+  one-shot marker is NOT written, so the real migration stays offerable once a
+  shared store is bound.
+- **ac:ambiguous-key-refused** — an override key whose happening id or price id
+  contains `:` is refused by both stores with a message naming that cause,
+  before anything is stored or posted.
+- **ac:monthly-seed** — the edit modal seeds a yearly commitment's monthly cost,
+  not its annual price.
 
 Covered by `budget-override-keys.spec.ts`, the series-key precedence block in
 `budget-projection.spec.ts`, the two overrides-store specs, the projection
@@ -194,6 +237,21 @@ packages `api4budgetus`, `dal4budgetus`, `dbo4budgetus`, `dto4budgetus` and
 - The import prompt component is not mounted anywhere. The workspace's module
   boundaries stop a `layer:ui` library from reaching the migration service in
   `layer:runtime`, so the host — the only layer that may see both — wires it.
+- **No cardinality cap.** Nothing limits how many override documents a space can
+  hold, so a client looping over lines could write one per line per month and
+  the member's own budget page pays for reading them all back. The write path is
+  member-gated, so this is a self-inflicted cost rather than an attack surface,
+  but a per-space ceiling enforced at `overrides_set` is the obvious guard and
+  does not exist yet.
+- `ValidateOverrideID`'s document-id rules (printable ASCII, no `/`, not `.` or
+  `..`, not the reserved `__*__` form) are properties of a Firestore document
+  id, not of budgetus. They belong in `sneat-go-core` where every extension
+  writing a keyed sub-collection document can reach them.
+- `LocalOverridesStorage`, the migration service and the import card are
+  product-neutral — nothing in them is about budgets. They are the general
+  "per-device store, then offer to share it with the space" pattern, and belong
+  in `sneat-libs` behind an injected key-prefix token once a second consumer
+  appears.
 
 ---
 *This document follows the https://specscore.md/feature-specification*

@@ -1,7 +1,11 @@
 import { Injectable, inject } from '@angular/core';
 import { IBudgetOverridePatch } from '@sneat/extension-budgetus-contract';
 import { Observable } from 'rxjs';
-import { BudgetusOverridesStore } from './budgetus-overrides-store';
+import { assertStorableOverrideKey } from './budget-override-keys';
+import {
+  BudgetusOverridesStore,
+  IBudgetOverrideEntry,
+} from './budgetus-overrides-store';
 import { LocalOverridesStorage } from './budgetus-local-overrides-storage';
 
 /**
@@ -20,7 +24,7 @@ import { LocalOverridesStorage } from './budgetus-local-overrides-storage';
 export class LocalBudgetusOverridesStore extends BudgetusOverridesStore {
   private readonly storage = inject(LocalOverridesStorage);
 
-  load(spaceID: string): Observable<Record<string, IBudgetOverridePatch>> {
+  load(spaceID: string): Observable<Record<string, IBudgetOverrideEntry>> {
     return this.storage.watchAll(spaceID);
   }
 
@@ -29,11 +33,24 @@ export class LocalBudgetusOverridesStore extends BudgetusOverridesStore {
     overrideKey: string,
     patch: IBudgetOverridePatch,
   ): Promise<void> {
+    try {
+      // Refused here rather than stored: an ambiguous key saves cleanly to
+      // localStorage and then applies to one month instead of the series, which
+      // looks to the member exactly like the bug the series key removed.
+      assertStorableOverrideKey(overrideKey);
+    } catch (e) {
+      return Promise.reject(e);
+    }
     this.storage.merge(spaceID, overrideKey, patch);
     return Promise.resolve();
   }
 
   delete(spaceID: string, overrideKey: string): Promise<void> {
+    try {
+      assertStorableOverrideKey(overrideKey);
+    } catch (e) {
+      return Promise.reject(e);
+    }
     this.storage.remove(spaceID, overrideKey);
     return Promise.resolve();
   }

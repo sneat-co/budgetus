@@ -47,10 +47,25 @@ describe('LocalBudgetusOverridesStore', () => {
     });
 
     const overrides = await firstValueFrom(store.load(SPACE));
-    expect(overrides[KEY]).toEqual({
-      isSurprise: true,
+    expect(overrides[KEY].isSurprise).toBe(true);
+    expect(overrides[KEY].targetAmount).toEqual({
+      currency: 'EUR',
+      value: 7000,
+    });
+  });
+
+  it('stamps every write, so the migration can compare edits', async () => {
+    // The migration promises "the most recently edited target is kept". An
+    // unstamped write makes that promise uncheckable.
+    const store = createStore();
+    await store.save(SPACE, KEY, {
       targetAmount: { currency: 'EUR', value: 7000 },
     });
+
+    const overrides = await firstValueFrom(store.load(SPACE));
+    const updatedAt = overrides[KEY].updatedAt;
+    expect(updatedAt).toBeDefined();
+    expect(Number.isNaN(Date.parse(updatedAt as string))).toBe(false);
   });
 
   it('re-emits after a save, so an open budget page re-derives', async () => {
@@ -108,5 +123,32 @@ describe('LocalBudgetusOverridesStore', () => {
     );
 
     expect(await firstValueFrom(store.load(SPACE))).toEqual({});
+  });
+});
+
+describe('LocalBudgetusOverridesStore key validation', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    TestBed.resetTestingModule();
+  });
+
+  it('refuses an ambiguous key instead of silently saving a per-month one', async () => {
+    // Stored as-is this would apply to one month and look, to the member,
+    // exactly like the bug the series key removed.
+    const store = createStore();
+    await expect(
+      store.save(SPACE, 'happening:hap:1:month1', {
+        targetAmount: { currency: 'EUR', value: 7000 },
+      }),
+    ).rejects.toThrow(/contains a ":"/);
+
+    expect(await firstValueFrom(store.load(SPACE))).toEqual({});
+  });
+
+  it('refuses an ambiguous key on delete too', async () => {
+    const store = createStore();
+    await expect(
+      store.delete(SPACE, 'happening:hap:1:month1'),
+    ).rejects.toThrow(/contains a ":"/);
   });
 });

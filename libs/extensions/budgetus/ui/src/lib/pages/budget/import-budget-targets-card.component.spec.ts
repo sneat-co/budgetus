@@ -76,3 +76,27 @@ describe('ImportBudgetTargetsCardComponent', () => {
     expect(fixture.nativeElement.querySelector('ion-spinner')).not.toBeNull();
   });
 });
+
+describe('ImportBudgetTargetsCardComponent accessibility', () => {
+  beforeEach(() => TestBed.resetTestingModule());
+
+  it('marks the confirm button busy for assistive technology', () => {
+    const fixture = createCard(true);
+    const confirm = fixture.nativeElement.querySelectorAll('ion-button')[0];
+    expect(confirm.getAttribute('aria-busy')).toBe('true');
+  });
+
+  it('is not busy when idle', () => {
+    const fixture = createCard(false);
+    const confirm = fixture.nativeElement.querySelectorAll('ion-button')[0];
+    expect(confirm.getAttribute('aria-busy')).toBe('false');
+  });
+
+  it('hides the decorative spinner from assistive technology', () => {
+    // The button keeps its own label and aria-busy carries the state, so
+    // announcing the spinner too would only add noise.
+    const fixture = createCard(true);
+    const spinner = fixture.nativeElement.querySelector('ion-spinner');
+    expect(spinner?.getAttribute('aria-hidden')).toBe('true');
+  });
+});

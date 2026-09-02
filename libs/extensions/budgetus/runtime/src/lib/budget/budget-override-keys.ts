@@ -57,3 +57,49 @@ export function overrideKeyForLineID(lineID: string): string {
     ? segments.slice(0, HAPPENING_SERIES_SEGMENTS).join(SEPARATOR)
     : lineID;
 }
+
+/**
+ * Why `key` cannot be stored, or `undefined` if it can.
+ *
+ * `:` is the separator, so a happening id or price id that contains one makes
+ * the key ambiguous and `overrideKeyForLineID` cannot find the month boundary.
+ * Left unchecked this fails in two different ways depending on which store is
+ * bound — silently per-month against localStorage, and as an opaque 400 from
+ * the backend's series-level check against the shared store. Neither tells the
+ * member anything. Both stores call this first so the failure is one message,
+ * the same message, and about the actual cause.
+ *
+ * A `/` cannot be a Firestore document id at all, so it is refused for every
+ * key kind rather than just happenings.
+ */
+export function overrideKeyProblem(key: string): string | undefined {
+  if (!key) {
+    return 'an override key must not be empty';
+  }
+  if (key.includes('/')) {
+    return `an override key must not contain "/" (key: ${key})`;
+  }
+  if (!key.startsWith(HAPPENING_LINE_PREFIX + SEPARATOR)) {
+    return undefined;
+  }
+  if (key.split(SEPARATOR).length !== HAPPENING_SERIES_SEGMENTS) {
+    return (
+      'a happening override key must be exactly ' +
+      `"${HAPPENING_LINE_PREFIX}:{happeningID}:{priceID}" — ` +
+      `"${key}" is not, which usually means the happening id or price id ` +
+      'contains a ":"'
+    );
+  }
+  return undefined;
+}
+
+/**
+ * Throws if `key` cannot be stored. Called by every store before a write, so a
+ * bad key is rejected here rather than degrading differently per backend.
+ */
+export function assertStorableOverrideKey(key: string): void {
+  const problem = overrideKeyProblem(key);
+  if (problem) {
+    throw new Error(`budgetus: ${problem}`);
+  }
+}

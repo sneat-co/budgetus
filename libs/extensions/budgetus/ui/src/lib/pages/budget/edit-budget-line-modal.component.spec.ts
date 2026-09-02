@@ -175,3 +175,95 @@ describe('EditBudgetLineModalComponent presented through Ionic', () => {
     });
   });
 });
+
+/**
+ * The field is a MONTHLY target, and with series-level override keys it now
+ * applies to every month the series bills in. Seeding it with the raw per-term
+ * amount therefore multiplies: a €1,200/year membership seeded €1,200 into a
+ * monthly field, and a member who opened the modal and pressed Save without
+ * typing anything committed to €14,400 across a twelve-month window.
+ */
+describe('EditBudgetLineModalComponent seeds a MONTHLY figure', () => {
+  /** A yearly membership: €1,200/year, which is €100/month. */
+  const yearly: IBudgetLineItem = {
+    id: 'happening:gym:year1:2026-01',
+    title: 'Gym membership',
+    dateISO: '2026-01-01',
+    amount: { currency: 'EUR', value: 120000 },
+    monthlyAmount: { currency: 'EUR', value: 10000 },
+    source: 'happening',
+    isRegular: true,
+  };
+
+  /** Priced per hour: shown with its real term, never given a monthly figure. */
+  const unsupportedTerm: IBudgetLineItem = {
+    id: 'happening:tutor:hour1:2026-01',
+    title: 'Tutoring',
+    dateISO: '2026-01-05',
+    amount: { currency: 'EUR', value: 4500 },
+    source: 'happening',
+    excludedFromTotals: 'unsupported-term',
+  };
+
+  beforeEach(() => {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        provideIonicAngular(),
+        { provide: ErrorLogger, useValue: { logError: () => undefined } },
+        { provide: ClassName, useValue: 'EditBudgetLineModalComponent' },
+      ],
+    });
+  });
+
+  function seededValueOf(item: IBudgetLineItem): number {
+    const fixture = TestBed.createComponent(EditBudgetLineModalComponent);
+    Object.assign(fixture.componentInstance, { lineItem: item });
+    fixture.detectChanges();
+    return (
+      fixture.componentInstance as unknown as { targetValue: number }
+    ).targetValue;
+  }
+
+  it('seeds the MONTHLY amount for a yearly commitment, not the yearly one', () => {
+    expect(seededValueOf(yearly)).toBe(100);
+  });
+
+  it('prefers an existing target over the monthly amount', () => {
+    expect(
+      seededValueOf({
+        ...yearly,
+        targetAmount: { currency: 'EUR', value: 12000 },
+      }),
+    ).toBe(120);
+  });
+
+  it('falls back to the raw amount only when there is no monthly figure', () => {
+    // An unsupported-term line has no monthly amount to offer, so its real
+    // per-term amount is the only number there is.
+    expect(seededValueOf(unsupportedTerm)).toBe(45);
+  });
+
+  it('still seeds zero for an amountless renewal', () => {
+    expect(
+      seededValueOf({
+        id: 'asset-renewal:car-1:service:2026-03-01',
+        title: 'Car — service',
+        dateISO: '2026-03-01',
+        amount: { currency: 'EUR', value: 0 },
+        source: 'asset-renewal',
+        excludedFromTotals: 'no-amount',
+      }),
+    ).toBe(0);
+  });
+
+  it('labels the field as a monthly target', () => {
+    const fixture = TestBed.createComponent(EditBudgetLineModalComponent);
+    Object.assign(fixture.componentInstance, { lineItem: yearly });
+    fixture.detectChanges();
+    const input = (fixture.nativeElement as HTMLElement).querySelector(
+      'ion-input',
+    );
+    expect(input?.getAttribute('label')).toBe('Target amount per month');
+  });
+});
