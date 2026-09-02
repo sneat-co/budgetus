@@ -1,7 +1,8 @@
 import { Injectable } from '@angular/core';
 import { IBudgetOverridePatch } from '@sneat/extension-budgetus-contract';
 import { BehaviorSubject, Observable } from 'rxjs';
-import { map } from 'rxjs/operators';
+import { filter, map } from 'rxjs/operators';
+import { IBudgetOverrideEntry } from './budgetus-overrides-store';
 
 /**
  * Raw per-device override storage in `localStorage`, shared by both stores.
@@ -25,22 +26,28 @@ export class LocalOverridesStorage {
   /** Bump when a change to override keys invalidates previously saved data. */
   static readonly STORAGE_VERSION = 'v2';
 
-  // One tick per write, so a store built on this can re-emit. Scoped to this
-  // service instance rather than to a caller, so a save made anywhere refreshes
-  // every open budget view. It carries no payload: reads go back to
+  // One tick per write, carrying the space that changed, so a store built on
+  // this can re-emit. It carries no override data: reads go back to
   // localStorage, which is the only writer.
-  private readonly changed$ = new BehaviorSubject<void>(undefined);
+  //
+  // The space id is on the tick because a write to one space used to wake every
+  // open budget view in every other space, each re-deriving a whole rollup to
+  // arrive at exactly what it was already showing. `undefined` is the initial
+  // tick and means "everyone reads once".
+  private readonly changed$ = new BehaviorSubject<string | undefined>(
+    undefined,
+  );
 
   storageKey(spaceID: string): string {
     return `budgetus:overrides:${LocalOverridesStorage.STORAGE_VERSION}:${spaceID}`;
   }
 
   /** Everything stored for this space right now. */
-  readAll(spaceID: string): Record<string, IBudgetOverridePatch> {
+  readAll(spaceID: string): Record<string, IBudgetOverrideEntry> {
     try {
       const raw = localStorage.getItem(this.storageKey(spaceID));
       return raw
-        ? (JSON.parse(raw) as Record<string, IBudgetOverridePatch>)
+        ? (JSON.parse(raw) as Record<string, IBudgetOverrideEntry>)
         : {};
     } catch (e) {
       console.error('Failed to parse budgetus overrides from localStorage', e);
@@ -48,19 +55,44 @@ export class LocalOverridesStorage {
     }
   }
 
-  /** Everything stored for this space, re-emitted after every write. */
-  watchAll(spaceID: string): Observable<Record<string, IBudgetOverridePatch>> {
-    return this.changed$.pipe(map(() => this.readAll(spaceID)));
+  /** Everything stored for this space, re-emitted after every write to it. */
+  watchAll(spaceID: string): Observable<Record<string, IBudgetOverrideEntry>> {
+    return this.changed$.pipe(
+      // `index === 0` is the value the BehaviorSubject replays to this
+      // subscriber the moment it subscribes. It must always pass, whatever
+      // space happened to be written to last, or a view opened after an
+      // unrelated space's write would sit empty forever waiting for a tick of
+      // its own. After that first read, only this space's writes wake it —
+      // which is the point: a write to one space used to re-derive a whole
+      // rollup in every other open space to arrive at what it already showed.
+      filter(
+        (changed, index) =>
+          index === 0 || changed === undefined || changed === spaceID,
+      ),
+      map(() => this.readAll(spaceID)),
+    );
   }
 
-  /** Merges `patch` into the entry under `overrideKey`. */
+  /**
+   * Merges `patch` into the entry under `overrideKey`, stamping the write.
+   *
+   * The stamp is what lets the migration honour "the most recently edited
+   * target is kept" instead of merely claiming to. Entries written before
+   * stamping existed keep no timestamp, and the migration decides that case
+   * explicitly rather than inventing one here.
+   */
   merge(
     spaceID: string,
     overrideKey: string,
     patch: IBudgetOverridePatch,
+    now: () => Date = () => new Date(),
   ): void {
     this.writeAll(spaceID, (all) => {
-      all[overrideKey] = { ...all[overrideKey], ...patch };
+      all[overrideKey] = {
+        ...all[overrideKey],
+        ...patch,
+        updatedAt: now().toISOString(),
+      };
     });
   }
 
@@ -87,7 +119,10 @@ export class LocalOverridesStorage {
         delete all[overrideKey];
         return;
       }
-      all[overrideKey] = { isSurprise: entry.isSurprise };
+      all[overrideKey] = {
+        isSurprise: entry.isSurprise,
+        ...(entry.updatedAt ? { updatedAt: entry.updatedAt } : {}),
+      };
     });
   }
 
@@ -115,7 +150,7 @@ export class LocalOverridesStorage {
 
   private writeAll(
     spaceID: string,
-    mutate: (all: Record<string, IBudgetOverridePatch>) => void,
+    mutate: (all: Record<string, IBudgetOverrideEntry>) => void,
   ): void {
     try {
       const all = this.readAll(spaceID);
@@ -127,6 +162,6 @@ export class LocalOverridesStorage {
     }
     // Tick even on failure: the in-memory view should re-read and show what is
     // actually stored, rather than keep displaying a value that did not save.
-    this.changed$.next();
+    this.changed$.next(spaceID);
   }
 }

@@ -6,9 +6,21 @@
   <ion-card-content>
     <ion-note>{{ prompt().detail }}</ion-note>
     <div class="ion-margin-top">
-      <ion-button size="small" [disabled]="busy()" (click)="confirmed.emit()">
+      <ion-button
+        size="small"
+        [disabled]="busy()"
+        [attr.aria-busy]="busy()"
+        (click)="confirmed.emit()"
+      >
         @if (busy()) {
-          <ion-spinner name="dots" slot="start"></ion-spinner>
+          <!-- Decorative: the button keeps its own label, and aria-busy above
+               is what tells a screen reader the action is in flight. Announcing
+               a spinner as well would just add noise. -->
+          <ion-spinner
+            name="dots"
+            slot="start"
+            aria-hidden="true"
+          ></ion-spinner>
         }
         {{ prompt().confirm }}
       </ion-button>

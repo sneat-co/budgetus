@@ -91,7 +91,18 @@ export class EditBudgetLineModalComponent
 
   ngOnInit(): void {
     const lineItem = this.lineItem;
-    const seedAmount = lineItem?.targetAmount ?? lineItem?.amount;
+    // The field is a MONTHLY target, so it must be seeded with a monthly
+    // figure. `amount` is the raw per-term price — for a yearly membership that
+    // is the whole year's cost, and seeding it here turned €1,200/year into a
+    // €1,200/month target: €14,400 across the window, from a member who only
+    // opened the modal and pressed Save. `monthlyAmount` is the number the list
+    // row beside it already shows.
+    //
+    // `amount` remains the last resort for lines that have no monthly figure at
+    // all — an amountless renewal (which seeds 0) and an unsupported-term line,
+    // where the real per-term amount is the only number there is.
+    const seedAmount =
+      lineItem?.targetAmount ?? lineItem?.monthlyAmount ?? lineItem?.amount;
     this.targetValue = minorToMajor(seedAmount?.value ?? 0);
     this.targetCurrency = seedAmount?.currency ?? 'EUR';
     this.isSurprise = !!lineItem?.isSurprise;

@@ -187,7 +187,8 @@ describe('FirestoreHttpOverridesStore', () => {
       await store.save(SPACE, KEY, { isSurprise: true });
 
       expect(api.posts).toEqual([]);
-      expect(storage.readAll(SPACE)[KEY]).toEqual({ isSurprise: true });
+      expect(storage.readAll(SPACE)[KEY].isSurprise).toBe(true);
+      expect(storage.readAll(SPACE)[KEY].targetAmount).toBeUndefined();
     });
 
     it('splits a patch carrying both: target to the space, flag to the device', async () => {
@@ -204,7 +205,8 @@ describe('FirestoreHttpOverridesStore', () => {
         targetAmountMinor: 7000,
         currency: 'EUR',
       });
-      expect(storage.readAll(SPACE)[KEY]).toEqual({ isSurprise: true });
+      expect(storage.readAll(SPACE)[KEY].isSurprise).toBe(true);
+      expect(storage.readAll(SPACE)[KEY].targetAmount).toBeUndefined();
     });
 
     it('surfaces a failed write instead of reporting success', async () => {
@@ -243,7 +245,79 @@ describe('FirestoreHttpOverridesStore', () => {
       await expect(store.delete(SPACE, KEY)).rejects.toThrow(
         'route not mounted',
       );
-      expect(storage.readAll(SPACE)[KEY]).toEqual({ isSurprise: true });
+      expect(storage.readAll(SPACE)[KEY].isSurprise).toBe(true);
     });
+  });
+});
+
+describe('FirestoreHttpOverridesStore key validation', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    TestBed.resetTestingModule();
+  });
+
+  it('refuses an ambiguous key before posting an opaque 400', async () => {
+    // The backend would reject it with "must be series level", which reaches
+    // the member as a failed save with no explanation of the actual cause.
+    const { store, api } = createStore();
+    await expect(
+      store.save(SPACE, 'happening:hap:1:month1', {
+        targetAmount: { currency: 'EUR', value: 7000 },
+      }),
+    ).rejects.toThrow(/contains a ":"/);
+
+    expect(api.posts).toEqual([]);
+  });
+
+  it('refuses an ambiguous key on delete too', async () => {
+    const { store, api } = createStore();
+    await expect(
+      store.delete(SPACE, 'happening:hap:1:month1'),
+    ).rejects.toThrow(/contains a ":"/);
+    expect(api.posts).toEqual([]);
+  });
+
+  it('declares itself shared, so the migration will run against it', () => {
+    expect(createStore().store.isShared).toBe(true);
+  });
+
+  it('carries the shared updatedAt through, whatever shape Firestore gives it', async () => {
+    // The Go record types this as time.Time, which arrives as a Timestamp
+    // object rather than a string. Dropping it would disable the migration's
+    // newest-wins comparison without any test noticing.
+    const { store } = createStore();
+    const iso = '2026-09-01T10:00:00.000Z';
+    store.shared$.next([
+      sharedDoc('a', { targetAmountMinor: 1, updatedAt: iso }),
+      sharedDoc('b', {
+        targetAmountMinor: 2,
+        updatedAt: { toDate: () => new Date(iso) },
+      }),
+      sharedDoc('c', { targetAmountMinor: 3, updatedAt: new Date(iso) }),
+      sharedDoc('d', { targetAmountMinor: 4 }),
+    ]);
+
+    const overrides = await firstValueFrom(store.load(SPACE));
+    expect(overrides['a'].updatedAt).toBe(iso);
+    expect(overrides['b'].updatedAt).toBe(iso);
+    expect(overrides['c'].updatedAt).toBe(iso);
+    expect(overrides['d'].updatedAt).toBeUndefined();
+  });
+
+  it('posts the shared target BEFORE storing the local flag', async () => {
+    // A flag stored against a target that then failed to save leaves this
+    // device masking an amount the space never agreed to.
+    const api = new FakeApi();
+    api.failWith = new Error('route not mounted');
+    const { store, storage } = createStore(api);
+
+    await expect(
+      store.save(SPACE, KEY, {
+        targetAmount: { currency: 'EUR', value: 7000 },
+        isSurprise: true,
+      }),
+    ).rejects.toThrow('route not mounted');
+
+    expect(storage.readAll(SPACE)[KEY]).toBeUndefined();
   });
 });

@@ -6,7 +6,11 @@ import { IBudgetOverridePatch } from '@sneat/extension-budgetus-contract';
 import { ModuleSpaceItemService } from '@sneat/space-services';
 import { Observable, combineLatest, firstValueFrom } from 'rxjs';
 import { map } from 'rxjs/operators';
-import { BudgetusOverridesStore } from './budgetus-overrides-store';
+import { assertStorableOverrideKey } from './budget-override-keys';
+import {
+  BudgetusOverridesStore,
+  IBudgetOverrideEntry,
+} from './budgetus-overrides-store';
 import { LocalOverridesStorage } from './budgetus-local-overrides-storage';
 
 /**
@@ -20,8 +24,36 @@ import { LocalOverridesStorage } from './budgetus-local-overrides-storage';
 export interface IBudgetOverrideDbo {
   readonly targetAmountMinor: number;
   readonly currency: string;
-  readonly updatedAt?: string;
+  /**
+   * When the backend last wrote this override.
+   *
+   * The Go record types it as `time.Time`, which the Firestore client hands back
+   * as a `Timestamp` object rather than a string — so this accepts both shapes
+   * and {@link toISOString} narrows them. Typing it as `string` alone compiled
+   * fine and would have produced `undefined` at runtime for every real
+   * document, quietly disabling the comparison the migration depends on.
+   */
+  readonly updatedAt?: string | Date | { toDate(): Date };
   readonly updatedBy?: string;
+}
+
+/** A Firestore `updatedAt` in any of its shapes, as an ISO string. */
+export function toISOString(
+  value: string | Date | { toDate(): Date } | undefined,
+): string | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (typeof value === 'string') {
+    return value;
+  }
+  if (value instanceof Date) {
+    return value.toISOString();
+  }
+  if (typeof value.toDate === 'function') {
+    return value.toDate().toISOString();
+  }
+  return undefined;
 }
 
 /** Request body of POST /v0/budgetus/overrides_set. */
@@ -82,6 +114,11 @@ export class FirestoreHttpOverridesStore extends BudgetusOverridesStore {
 
   private items?: ModuleSpaceItemService<IBudgetOverrideDbo, IBudgetOverrideDbo>;
 
+  /** Targets written here are readable by every member of the space. */
+  override get isShared(): boolean {
+    return true;
+  }
+
   /**
    * The shared half of the read: every override document in this space.
    *
@@ -108,13 +145,13 @@ export class FirestoreHttpOverridesStore extends BudgetusOverridesStore {
     return this.items.watchModuleSpaceItems<IBudgetOverrideDbo>(spaceID);
   }
 
-  load(spaceID: string): Observable<Record<string, IBudgetOverridePatch>> {
+  load(spaceID: string): Observable<Record<string, IBudgetOverrideEntry>> {
     return combineLatest([
       this.watchSharedOverrides(spaceID),
       this.local.watchAll(spaceID),
     ]).pipe(
       map(([shared, localOnly]) => {
-        const merged: Record<string, IBudgetOverridePatch> = {};
+        const merged: Record<string, IBudgetOverrideEntry> = {};
         for (const item of shared) {
           const dbo = item.dbo;
           if (!dbo || typeof dbo.targetAmountMinor !== 'number') {
@@ -122,11 +159,15 @@ export class FirestoreHttpOverridesStore extends BudgetusOverridesStore {
             // shows the projected figure, which is at least true.
             continue;
           }
+          const updatedAt = toISOString(dbo.updatedAt);
           merged[item.id] = {
             targetAmount: {
               currency: dbo.currency,
               value: dbo.targetAmountMinor,
             },
+            // Carried through, not dropped: the migration compares it to decide
+            // which of two competing targets survives.
+            ...(updatedAt ? { updatedAt } : {}),
           };
         }
         // Local flags go over the top, never under: the local copy is the only
@@ -150,26 +191,32 @@ export class FirestoreHttpOverridesStore extends BudgetusOverridesStore {
     overrideKey: string,
     patch: IBudgetOverridePatch,
   ): Promise<void> {
+    assertStorableOverrideKey(overrideKey);
+    // The shared write goes FIRST, for the same reason delete removes the local
+    // flag last: a flag stored against a target that then failed to save leaves
+    // this device masking an amount the space never agreed to. Ordering the two
+    // writes so the failure path leaves nothing behind costs nothing when they
+    // both succeed.
+    if (patch.targetAmount !== undefined) {
+      const request: ISetOverrideRequest = {
+        spaceID,
+        overrideID: overrideKey,
+        targetAmountMinor: patch.targetAmount.value,
+        currency: patch.targetAmount.currency,
+      };
+      await firstValueFrom(
+        this.api.post<void>('budgetus/overrides_set', request),
+      );
+    }
     if (patch.isSurprise !== undefined) {
       this.local.merge(spaceID, overrideKey, {
         isSurprise: patch.isSurprise,
       });
     }
-    if (patch.targetAmount === undefined) {
-      return;
-    }
-    const request: ISetOverrideRequest = {
-      spaceID,
-      overrideID: overrideKey,
-      targetAmountMinor: patch.targetAmount.value,
-      currency: patch.targetAmount.currency,
-    };
-    await firstValueFrom(
-      this.api.post<void>('budgetus/overrides_set', request),
-    );
   }
 
   async delete(spaceID: string, overrideKey: string): Promise<void> {
+    assertStorableOverrideKey(overrideKey);
     const request: IDeleteOverrideRequest = { spaceID, overrideID: overrideKey };
     await firstValueFrom(
       this.api.post<void>('budgetus/overrides_delete', request),

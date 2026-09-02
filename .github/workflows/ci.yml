@@ -119,10 +119,12 @@ jobs:
   # Neither applies here: budgetus has no release process to surprise, and the
   # tag is the point.
   #
-  # Trade-off, stated rather than hidden: with the workflow's default
-  # `default_bump: patch`, a frontend-only merge also cuts a backend patch tag
-  # that contains no backend change. That is the fleet default (no consumer sets
-  # `default_bump`) and the failure mode is a redundant tag, not a missing one.
+  # Correction to an earlier version of this comment, which claimed every merge
+  # cuts a patch tag. It does not: the bump is driven by the conventional-commit
+  # subjects since the last tag. The first two tags falsified the claim on the
+  # way past — `ci:` cut backend/v0.1.0 and `feat!:` cut backend/v0.2.0, neither
+  # of them a patch. So a docs-only or chore-only merge may cut no tag at all,
+  # and the squash subject decides the bump. Write it deliberately.
   backend:
     name: Go lint · test · coverage · tag
     needs: backend-money-coverage

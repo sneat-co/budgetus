@@ -215,9 +215,11 @@ func TestHttpPostSetOverride_surfacesAFacadeFailure(t *testing.T) {
 	}
 }
 
-func TestHttpPostSetOverride_reportsARefusalRatherThanSuccess(t *testing.T) {
-	// A non-member's write is refused by the facade. The route must not report
-	// a stored target that was never stored.
+func TestHttpPostSetOverride_returns401ForARefusedWrite(t *testing.T) {
+	// A non-member's write is refused by the facade. apicore maps
+	// facade.ErrUnauthorized to 401, and the exact code is what a client
+	// branches on — asserting merely "not 200" would pass for a 500, which is
+	// what a refusal must never be reported as.
 	authAsUser(t)
 	old := setOverride
 	t.Cleanup(func() { setOverride = old })
@@ -228,8 +230,24 @@ func TestHttpPostSetOverride_reportsARefusalRatherThanSuccess(t *testing.T) {
 	w := httptest.NewRecorder()
 	httpPostSetOverride(w, newPostRequest("/v0/budgetus/overrides_set", validSetJSON))
 
-	if w.Code == http.StatusOK {
-		t.Fatalf("status = 200 for a refused write; body=%s", w.Body.String())
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401 for a refused write; body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestHttpPostDeleteOverride_returns401ForARefusedDelete(t *testing.T) {
+	authAsUser(t)
+	old := deleteOverride
+	t.Cleanup(func() { deleteOverride = old })
+	deleteOverride = func(facade.ContextWithUser, dto4budgetus.DeleteOverrideRequest) error {
+		return facade.ErrUnauthorized
+	}
+
+	w := httptest.NewRecorder()
+	httpPostDeleteOverride(w, newPostRequest("/v0/budgetus/overrides_delete", validDeleteJSON))
+
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401 for a refused delete; body=%s", w.Code, w.Body.String())
 	}
 }
 

@@ -10,4 +10,7 @@ export { MemberExpensesCardComponent } from './lib/pages/budget/member-expenses-
 // The import prompt for moving per-device budget targets into the space. NOT
 // mounted anywhere yet: a host places it once it has opted into the shared
 // overrides store, since until then there is nothing to import into.
-export { ImportBudgetTargetsCardComponent } from './lib/pages/budget/import-budget-targets-card.component';
+export {
+  ImportBudgetTargetsCardComponent,
+  type IImportBudgetTargetsPrompt,
+} from './lib/pages/budget/import-budget-targets-card.component';
