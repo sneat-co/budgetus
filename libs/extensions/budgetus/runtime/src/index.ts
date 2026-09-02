@@ -16,16 +16,38 @@ export type {
   IHappeningPriceSourceItem,
   IHappeningSourceItem,
   IPriceTerm,
+  IUnrecognizedRoleLink,
   PriceTermUnit,
   RepeatPeriod,
 } from './lib/budget/budgetus-source-types';
 
 // Guarded helpers a host needs when mapping real records into source items.
-// participantContactIDsFromRelated in particular must be used instead of the
-// platform's getRelatedItemIDs, which throws on a related map that has no
-// contactus key.
 export {
   defaultBudgetWindow,
-  participantContactIDsFromRelated,
   windowMonthsISO,
 } from './lib/budget/budget-projection';
+export type { IProjectedBudgetLineItem } from './lib/budget/budget-projection';
+
+// WHO PAYS. A host maps records into source items; it does NOT get to decide
+// who a cost belongs to, so the payer rule ships here and hosts read
+// participants through it — never through the platform's getRelatedItemIDs,
+// which throws on a related map that has no contactus key.
+//
+// This replaces `participantContactIDsFromRelated`, whose every-linked-contact
+// reading became wrong the moment calendarius let a school link the TEACHER of
+// a lesson: it billed them a share of the lesson they teach. The old name is
+// gone rather than aliased — a function called "participants" that quietly
+// returns payers is the same trap one layer down.
+export {
+  budgetPayerContactIDsFromRelated,
+  BUDGET_PAYER_ROLE,
+  happeningPayersFromRelated,
+  hasLinkedContacts,
+  isKnownHappeningRole,
+  NON_PAYER_HAPPENING_ROLES,
+  payerVerdictOfRoles,
+} from './lib/budget/happening-payers';
+export type {
+  IHappeningPayers,
+  PayerVerdict,
+} from './lib/budget/happening-payers';

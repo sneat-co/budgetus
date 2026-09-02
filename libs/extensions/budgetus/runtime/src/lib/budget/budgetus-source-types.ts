@@ -12,12 +12,7 @@ import { IMoney } from '@sneat/extension-budgetus-contract';
 // exactly one unit convention on this side of the seam.
 
 export type AssetRenewalKind =
-  | 'insurance'
-  | 'service'
-  | 'tax'
-  | 'nct'
-  | 'warranty'
-  | 'other';
+  'insurance' | 'service' | 'tax' | 'nct' | 'warranty' | 'other';
 
 export interface IAssetRenewalSourceItem {
   readonly assetID: string;
@@ -137,12 +132,41 @@ export interface IHappeningSourceItem {
   /** Every price on the happening; unflagged ones are ignored by the rollup. */
   readonly prices?: readonly IHappeningPriceSourceItem[];
   /**
-   * Participants, as contact ids.
+   * The contacts this cost is split across — its PAYERS, not everyone linked
+   * to the happening.
+   *
+   * A host must build this with `budgetPayerContactIDsFromRelated`, which
+   * applies the payer rule (see `happening-payers.ts`): a teacher, organizer or
+   * assistant is linked to a lesson without owing anything for it, and handing
+   * them in here would charge them a share of it.
    *
    * May arrive in the long `contactID@spaceID` form; the projection normalizes
-   * them so one contact never lands in two buckets.
+   * them so one contact never lands in two buckets. Empty means the cost is
+   * shared rather than attributable — it is never split across non-payers.
    */
   readonly memberIDs?: readonly string[];
+  /**
+   * Contacts left OUT of {@link memberIDs} because their role on the happening
+   * is not one this build understands.
+   *
+   * Reported on every line the happening produces so an incomplete split is
+   * visible rather than silent — see `happening-payers.ts` for why an
+   * unrecognised role is never guessed at.
+   */
+  readonly unrecognizedRoleLinks?: readonly IUnrecognizedRoleLink[];
   /** Yearly gift-ish happenings render as 'gift' lines and can be hidden. */
   readonly isGift?: boolean;
+}
+
+/**
+ * One contact whose role on a happening budgetus could not interpret, and the
+ * role names that could not be interpreted.
+ *
+ * `contactID` is always the short form. `roles` lists only the UNKNOWN roles —
+ * a contact linked as `teacher` and `coach` reports `['coach']`, because the
+ * teacher half is understood perfectly well.
+ */
+export interface IUnrecognizedRoleLink {
+  readonly contactID: string;
+  readonly roles: readonly string[];
 }

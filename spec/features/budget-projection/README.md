@@ -143,11 +143,51 @@ There is exactly one convention. Conversion happens only at the edges:
 Rollups are segregated **per currency**; amounts are never summed across
 currencies.
 
-Costs are attributed to the participants on the happening. Contact ids arriving
-in the long `contactID@spaceID` form are normalized, so one person never lands in
-two buckets. A cost shared by several participants is split equally, with the odd
-minor units going to the first members by id so the parts sum exactly back to the
-total. A cost with no participants goes to a **Shared** bucket.
+Costs are attributed to the happening's **payers** (see below). Contact ids
+arriving in the long `contactID@spaceID` form are normalized, so one person never
+lands in two buckets. A cost shared by several payers is split equally, with the
+odd minor units going to the first members by id so the parts sum exactly back to
+the total. A cost with no payers goes to a **Shared** bucket.
+
+### Who pays
+
+Being linked to a happening is **not** the same as owing money for it.
+calendarius records why each contact is linked — `rolesOfItem` carries a role
+from its closed vocabulary: `participant` (the default), `teacher`, `organizer`,
+`assistant`.
+
+> A €40 guitar lesson with one child **and their teacher** linked to it costs
+> that child €40. Splitting it evenly across everyone linked shows €20 each and
+> bills the teacher for the lesson they teach.
+
+The rule, implemented in
+`libs/extensions/budgetus/runtime/src/lib/budget/happening-payers.ts` and applied
+by hosts through `budgetPayerContactIDsFromRelated`:
+
+| roles on the link | pays? |
+|---|---|
+| none at all | **yes** — every happening written before the vocabulary existed |
+| includes `participant` | **yes** |
+| all of them in {`teacher`, `organizer`, `assistant`} | no |
+| anything else (an unknown role, a blank one) | no, **and reported** |
+
+Excluding a contact does **not** reduce the total — it re-splits the same money
+across fewer people. So a wrong exclusion overcharges the others just as a wrong
+inclusion undercharges them, and the rule never guesses: a role this build cannot
+interpret makes its holder a non-payer *and* is reported on every line the
+happening produces (`IProjectedBudgetLineItem.unrecognizedRoleLinks`), so the
+split is visibly incomplete rather than quietly wrong. `participant` beside an
+unknown role still pays — an uninterpretable extra role cannot revoke an explicit
+statement that this person owes a share.
+
+Matching is exact and case-sensitive. The backend stores these lower-case
+literals and refuses anything else, so `Participant` is not a participant with
+unusual capitalisation; it is data no calendarius client wrote.
+
+The rule lives in the projection, never in a host: two implementations of "who
+pays" are two chances for the budget page and the member page to charge different
+people. A host maps records into source items; it does not decide who a cost
+belongs to.
 
 ### Lines that are shown but not summed
 
@@ -187,11 +227,22 @@ rollup so no total can accidentally include them.
   rollups; no total mixes them.
 - **ac:guarded-related** — reading participants from a `related` map that has no
   `contactus` key returns no members instead of throwing.
+- **ac:teacher-does-not-pay** — a €40 lesson linked to one child and their
+  teacher charges the child €40; add a second child and it is €20 each, teacher
+  or not. A lesson linked only to its teacher shows its full €40 in the
+  **Shared** bucket, split across nobody.
+- **ac:legacy-links-still-pay** — a happening whose contacts carry no
+  `rolesOfItem` at all attributes exactly as it did before roles existed.
+- **ac:unknown-role-never-splits** — a contact holding a role outside the
+  vocabulary is excluded from the split and reported on every line the happening
+  produces; a contact holding `participant` beside an unknown role still pays.
 - **ac:excluded-not-summed** — amountless and unsupported-term lines are visible
   and absent from every total.
 
 Covered by `budget-projection.spec.ts` (100% statement/line/function coverage of
-the projection module) and `edit-budget-line-modal.component.spec.ts`.
+the projection module), `happening-payers.spec.ts` (100% statement, branch,
+function and line coverage of the payer rule) and
+`edit-budget-line-modal.component.spec.ts`.
 
 ## Open Questions
 

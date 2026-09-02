@@ -11,7 +11,6 @@ import {
   IMemberBudgetTotals,
   IMoney,
   monthISOOf,
-  normalizeMemberID,
   splitMinorUnitsAcrossMembers,
 } from '@sneat/extension-budgetus-contract';
 import { overrideKeyForLineID } from './budget-override-keys';
@@ -21,7 +20,9 @@ import {
   IHappeningPriceSourceItem,
   IHappeningSourceItem,
   IPriceTerm,
+  IUnrecognizedRoleLink,
 } from './budgetus-source-types';
+import { normalizeMemberIDs } from './happening-payers';
 
 // The read-model projection: turns source items (asset renewals + priced
 // happenings) into budget lines, then rolls them up per currency, per month and
@@ -106,47 +107,25 @@ export function windowMonthsISO(window: IBudgetWindow): string[] {
   return months;
 }
 
-// ── Member helpers ──────────────────────────────────────────────────────────
-
-/** Distinct, normalized, non-empty member ids, in a stable order. */
-function normalizeMemberIDs(memberIDs?: readonly string[]): string[] {
-  if (!memberIDs?.length) {
-    return [];
-  }
-  const seen = new Set<string>();
-  for (const id of memberIDs) {
-    const normalized = normalizeMemberID(id);
-    if (normalized) {
-      seen.add(normalized);
-    }
-  }
-  return Array.from(seen).sort((a, b) => a.localeCompare(b));
-}
+// ── Diagnostics ─────────────────────────────────────────────────────────────
 
 /**
- * Participant contact ids out of a happening's `related` map — guarded.
+ * A budget line, plus what the projection needs to say about how it was built.
  *
- * `related` is keyed `{module}/{collection}/{itemID}`, and a happening can carry
- * related items with no `contactus` key at all. The platform's own
- * `getRelatedItemIDs` throws on that shape, so hosts should read participants
- * through here instead of calling it directly.
- *
- * Returns `[]` for anything unexpected — a budget must never fail to render
- * because a happening has an unusual relationship map.
+ * The extra field is deliberately NOT on the contract's `IBudgetLineItem`: it
+ * reports on budgetus' own payer rule, which is a property of this projection
+ * rather than of the read model every consumer shares. Promote it to the
+ * contract when a second producer needs to emit one, not before.
  */
-export function participantContactIDsFromRelated(related: unknown): string[] {
-  if (!related || typeof related !== 'object') {
-    return [];
-  }
-  const contactus = (related as Record<string, unknown>)['contactus'];
-  if (!contactus || typeof contactus !== 'object') {
-    return [];
-  }
-  const contacts = (contactus as Record<string, unknown>)['contacts'];
-  if (!contacts || typeof contacts !== 'object') {
-    return [];
-  }
-  return normalizeMemberIDs(Object.keys(contacts as Record<string, unknown>));
+export interface IProjectedBudgetLineItem extends IBudgetLineItem {
+  /**
+   * Contacts left out of this line's cost split because their role on the
+   * happening could not be interpreted — see `happening-payers.ts`.
+   *
+   * Absent when every role was understood, which is every happening in the
+   * data today. Its presence means the split shown is incomplete on purpose.
+   */
+  readonly unrecognizedRoleLinks?: readonly IUnrecognizedRoleLink[];
 }
 
 // ── Cost model ──────────────────────────────────────────────────────────────
@@ -244,7 +223,7 @@ export function projectHappeningPriceLines(
   happening: IHappeningSourceItem,
   price: IHappeningPriceSourceItem,
   window: IBudgetWindow,
-): IBudgetLineItem[] {
+): IProjectedBudgetLineItem[] {
   const months = occurrenceMonthsIn(
     happening,
     new Set(windowMonthsISO(window)),
@@ -271,6 +250,11 @@ export function projectHappeningPriceLines(
     priceID: price.priceID,
     isRegular,
     ...(memberIDs.length ? { memberIDs } : {}),
+    // Carried onto every line the happening produces, so a member looking at
+    // one month sees the same caveat as one looking at the year.
+    ...(happening.unrecognizedRoleLinks?.length
+      ? { unrecognizedRoleLinks: happening.unrecognizedRoleLinks }
+      : {}),
   };
 
   const lineBase = (monthISO: string, dateISO: string) => ({
@@ -384,7 +368,7 @@ function commitmentMonthsIn(
 export function projectHappeningLines(
   happening: IHappeningSourceItem,
   window: IBudgetWindow,
-): IBudgetLineItem[] {
+): IProjectedBudgetLineItem[] {
   const prices = (happening.prices ?? []).filter(isExpensePrice);
   return prices.flatMap((price) =>
     projectHappeningPriceLines(happening, price, window),
@@ -425,7 +409,7 @@ export function projectBudgetLineItems(
   renewals: readonly IAssetRenewalSourceItem[],
   happenings: readonly IHappeningSourceItem[],
   window: IBudgetWindow,
-): IBudgetLineItem[] {
+): IProjectedBudgetLineItem[] {
   const windowMonths = new Set(windowMonthsISO(window));
   const items = [
     ...renewals
@@ -463,17 +447,17 @@ export function projectBudgetLineItems(
  * only ever match an id that is not in the map it is handed — dead code that
  * reads like a working compatibility path.
  */
-export function applyOverrides(
-  items: readonly IBudgetLineItem[],
+export function applyOverrides<T extends IBudgetLineItem>(
+  items: readonly T[],
   overridesByKey: Readonly<Record<string, IBudgetOverridePatch>>,
-): IBudgetLineItem[] {
+): T[] {
   return items.map((item) => {
     const override =
       overridesByKey[item.id] ?? overridesByKey[overrideKeyForLineID(item.id)];
     if (!override) {
       return item;
     }
-    const patched: IBudgetLineItem = {
+    const patched: T = {
       ...item,
       ...(override.targetAmount !== undefined
         ? { targetAmount: override.targetAmount }
@@ -491,7 +475,9 @@ export function applyOverrides(
     const { excludedFromTotals, ...rest } = patched;
     return excludedFromTotals === 'unsupported-term'
       ? { ...patched, monthlyAmount: override.targetAmount }
-      : { ...rest, monthlyAmount: override.targetAmount };
+      : // `rest` is `T` minus one OPTIONAL property, which is still a T at
+        // runtime; TypeScript cannot see that through a generic spread.
+        ({ ...rest, monthlyAmount: override.targetAmount } as T);
   });
 }
 
@@ -631,10 +617,7 @@ function rollupByMember(
       item.memberIDs ?? [],
     );
     for (const [memberID, share] of shares) {
-      windowByMember.set(
-        memberID,
-        (windowByMember.get(memberID) ?? 0) + share,
-      );
+      windowByMember.set(memberID, (windowByMember.get(memberID) ?? 0) + share);
     }
   }
 
@@ -657,7 +640,10 @@ function rollupByMember(
       item.memberIDs ?? [],
     );
     for (const [memberID, share] of shares) {
-      regularByMember.set(memberID, (regularByMember.get(memberID) ?? 0) + share);
+      regularByMember.set(
+        memberID,
+        (regularByMember.get(memberID) ?? 0) + share,
+      );
     }
   }
 
