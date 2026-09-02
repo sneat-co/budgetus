@@ -109,7 +109,13 @@ rather than whichever month the window happens to start in.
 `happeningBudgetLineID()` in the contract.
 
 `priceID` is backend-stable, so a happening with several flagged prices yields
-one stable line per price per month. Overrides are keyed by this id.
+one stable line per price per month.
+
+Overrides are **not** keyed by this id. An override key drops the month
+(`happening:{happeningID}:{priceID}`) so one target covers every month a series
+bills in; see [budget-overrides](../budget-overrides/README.md). A line id
+still matches an override exactly, which is how renewals — and overrides saved
+before that decision — keep working.
 
 Asset renewals use `asset-renewal:{assetID}:{kind}:{dueOn}` — kind and due date
 included so two renewals of the same asset never share an id.
@@ -189,9 +195,13 @@ the projection module) and `edit-budget-line-modal.component.spec.ts`.
 
 ## Open Questions
 
-- Overrides live in `localStorage`; the intended store is Firestore at
-  `/spaces/{spaceID}/ext/budgetus/overrides/{lineItemId}`. The projection surface
-  does not change when that is swapped in.
+- ~~Overrides live in `localStorage`; the intended store is Firestore.~~
+  **Settled** — see [budget-overrides](../budget-overrides/README.md).
+  Overrides are stored per space at
+  `/spaces/{spaceID}/ext/budgetus/overrides/{overrideID}`, written over HTTP and
+  read via member-gated client Firestore. The projection surface did not change;
+  `applyOverrides` gained series-key matching, and the store became an
+  Observable seam so a change made by another member reaches an open page.
 - Per-member attribution splits a shared cost equally. A household may want
   weighted shares (one child attends twice as often); that needs per-occurrence
   attendance, which the source does not carry today.

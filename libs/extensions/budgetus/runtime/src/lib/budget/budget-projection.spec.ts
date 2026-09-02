@@ -1194,3 +1194,173 @@ describe('commitment active range', () => {
     expect(lines[0].monthlyAmount?.value).toBe(2400);
   });
 });
+
+// ── Series-key precedence ───────────────────────────────────────────────────
+//
+// A happening budget line's id ends in the month it falls in, but its override
+// is keyed WITHOUT the month, so one target covers every month the series bills
+// in. These are the rules that keep that from over- or under-reaching.
+
+describe('applyOverrides series-key precedence', () => {
+  const YEAR12: IBudgetWindow = { fromMonthISO: '2026-01', months: 12 };
+
+  /** Twelve monthly lines for one price of one weekly happening. */
+  function monthlyLines(
+    happeningID = 'hap1',
+    priceID = 'month1',
+  ): IBudgetLineItem[] {
+    return projectHappeningPriceLines(
+      happening({
+        happeningID,
+        occurrenceDatesISO: everyNDays('2026-01-06', 7, 52),
+      }),
+      price('month', 6000, { priceID }),
+      YEAR12,
+    );
+  }
+
+  const target = (value: number) => ({
+    targetAmount: { currency: 'EUR', value },
+  });
+
+  it('lets ONE series key cover every month of a happening series', () => {
+    // The bug this fixes: a target saved in January applied to January alone,
+    // so the member re-set the same number every month and it lapsed in the
+    // thirteenth.
+    const lines = monthlyLines();
+    expect(lines.length).toBe(12);
+
+    const patched = applyOverrides(lines, {
+      'happening:hap1:month1': target(7000),
+    });
+
+    expect(patched).toHaveLength(12);
+    for (const item of patched) {
+      expect(item.targetAmount?.value).toBe(7000);
+      expect(item.monthlyAmount?.value).toBe(7000);
+    }
+  });
+
+  it('does not let a series key reach another price on the same happening', () => {
+    const single = monthlyLines('hap1', 'month1');
+    const other = monthlyLines('hap1', 'single1');
+
+    const patched = applyOverrides([...single, ...other], {
+      'happening:hap1:month1': target(7000),
+    });
+
+    for (const item of patched) {
+      expect(item.targetAmount?.value).toBe(
+        item.priceID === 'month1' ? 7000 : undefined,
+      );
+    }
+  });
+
+  it('does not let a series key reach another happening', () => {
+    const mine = monthlyLines('hap1', 'month1');
+    const theirs = monthlyLines('hap2', 'month1');
+
+    const patched = applyOverrides([...mine, ...theirs], {
+      'happening:hap1:month1': target(7000),
+    });
+
+    for (const item of patched) {
+      expect(item.targetAmount?.value).toBe(
+        item.happeningID === 'hap1' ? 7000 : undefined,
+      );
+    }
+  });
+
+  it('still matches a renewal on its exact line id', () => {
+    // Renewals are not happenings: their ids are already series level and must
+    // keep matching exactly, unshortened.
+    const renewal = projectAssetRenewalLineItem({
+      assetID: 'car-1',
+      assetName: 'Car',
+      kind: 'insurance',
+      dueOn: '2026-03-01',
+      amount: { currency: 'EUR', value: 62000 },
+    });
+
+    const [item] = applyOverrides([renewal], {
+      [renewal.id]: target(70000),
+    });
+
+    expect(item.targetAmount?.value).toBe(70000);
+  });
+
+  it('keeps two renewals of one asset apart', () => {
+    const insurance = projectAssetRenewalLineItem({
+      assetID: 'car-1',
+      assetName: 'Car',
+      kind: 'insurance',
+      dueOn: '2026-03-01',
+      amount: { currency: 'EUR', value: 62000 },
+    });
+    const service = projectAssetRenewalLineItem({
+      assetID: 'car-1',
+      assetName: 'Car',
+      kind: 'service',
+      dueOn: '2026-03-01',
+    });
+
+    const patched = applyOverrides([insurance, service], {
+      [insurance.id]: target(70000),
+    });
+
+    expect(patched[0].targetAmount?.value).toBe(70000);
+    expect(patched[1].targetAmount).toBeUndefined();
+  });
+
+  it('lets an exact per-month key win over the series key for that month', () => {
+    // A target saved before the move to series keys was written under the full
+    // per-month line id. The more specific statement wins for its own month;
+    // the series target covers the rest. The two never blend.
+    const lines = monthlyLines();
+
+    const patched = applyOverrides(lines, {
+      'happening:hap1:month1': target(7000),
+      'happening:hap1:month1:2026-03': target(9900),
+    });
+
+    for (const item of patched) {
+      expect(item.targetAmount?.value).toBe(
+        item.occurrenceMonthISO === '2026-03' ? 9900 : 7000,
+      );
+    }
+  });
+
+  it('applies a legacy per-month key on its own, to its own month only', () => {
+    const lines = monthlyLines();
+
+    const patched = applyOverrides(lines, {
+      'happening:hap1:month1:2026-03': target(9900),
+    });
+
+    for (const item of patched) {
+      expect(item.targetAmount?.value).toBe(
+        item.occurrenceMonthISO === '2026-03' ? 9900 : undefined,
+      );
+    }
+  });
+
+  it('carries a series-level surprise flag onto every month', () => {
+    const patched = applyOverrides(monthlyLines(), {
+      'happening:hap1:month1': { isSurprise: true },
+    });
+
+    expect(patched.every((item) => item.isSurprise === true)).toBe(true);
+    // A flag alone must not change any amount.
+    expect(patched.every((item) => item.monthlyAmount?.value === 6000)).toBe(
+      true,
+    );
+  });
+
+  it('does not resurrect the pre-2026-07 happening id shape', () => {
+    const patched = applyOverrides(monthlyLines(), {
+      'happening:hap1': target(9999),
+    });
+
+    expect(patched.every((item) => item.targetAmount === undefined)).toBe(true);
+  });
+});

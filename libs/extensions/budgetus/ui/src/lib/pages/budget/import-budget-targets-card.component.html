@@ -1,0 +1,25 @@
+<ion-card>
+  <ion-card-header>
+    <ion-card-title>{{ prompt().title }}</ion-card-title>
+    <ion-card-subtitle>{{ prompt().body }}</ion-card-subtitle>
+  </ion-card-header>
+  <ion-card-content>
+    <ion-note>{{ prompt().detail }}</ion-note>
+    <div class="ion-margin-top">
+      <ion-button size="small" [disabled]="busy()" (click)="confirmed.emit()">
+        @if (busy()) {
+          <ion-spinner name="dots" slot="start"></ion-spinner>
+        }
+        {{ prompt().confirm }}
+      </ion-button>
+      <ion-button
+        size="small"
+        fill="clear"
+        [disabled]="busy()"
+        (click)="dismissed.emit()"
+      >
+        {{ prompt().dismiss }}
+      </ion-button>
+    </div>
+  </ion-card-content>
+</ion-card>

@@ -1,48 +1,65 @@
-import { Injectable } from '@angular/core';
+import { Observable } from 'rxjs';
 import { IBudgetOverridePatch } from '@sneat/extension-budgetus-contract';
 
 /**
- * Per-space budget overrides (target amount / surprise flag), in localStorage.
+ * The seam between the budget projection and wherever overrides are kept.
  *
- * The key is versioned. v1 held demo-era overrides keyed by ids that predate
- * per-price line identity (`happening:{happeningID}` with no price or month), so
- * they cannot be mapped onto a specific price and are deliberately DISCARDED
- * rather than silently reattached to the wrong line. Bumping the key is what
- * makes that discard explicit instead of leaving stale money on the page.
+ * An abstract class rather than an InjectionToken so it doubles as its own DI
+ * token, mirroring {@link BudgetusDataSource}. `provideBudgetus()` binds it to
+ * {@link LocalBudgetusOverridesStore}; a host whose backend route is live
+ * overrides the binding:
  *
- * Prototype persistence: the real store is Firestore at
- * `/spaces/{spaceID}/ext/budgetus/overrides/{lineItemId}`. Swapping the bodies
- * of load()/save() for that does not change this class's surface.
+ * ```ts
+ * { provide: BudgetusOverridesStore, useClass: FirestoreHttpOverridesStore }
+ * ```
+ *
+ * `load()` is an Observable, not a snapshot. That is the whole reason this is a
+ * seam at all: a store backed by Firestore emits again when another member (or
+ * the same member on another device) changes a target, and the budget page must
+ * re-derive when it does. The previous synchronous surface forced the projection
+ * service to keep a payload-free `overridesChanged$` subject purely to make
+ * `combineLatest` re-run after a local write — a shape that could never carry a
+ * change originating anywhere but this tab.
+ *
+ * ## Keys, not line ids
+ *
+ * The record is keyed by OVERRIDE KEY, not by budget-line id: a happening's key
+ * drops the month segment so one target covers every month of the series. See
+ * `overrideKeyForLineID`.
+ *
+ * ## Surprise flags are per-device
+ *
+ * `IBudgetOverridePatch.isSurprise` masks an amount on screen so a gift is not
+ * spoiled. Implementations MUST keep it on the device that set it, even when
+ * they share the target amount with the rest of the space. It is a courtesy to
+ * whoever is looking over your shoulder, NOT a secret: anyone who can read the
+ * space can read the amount, and the flag never travels to a server that could
+ * be asked which lines are surprises.
  */
-@Injectable()
-export class BudgetusOverridesStore {
-  /** Bump when a change to line ids invalidates previously saved overrides. */
-  static readonly STORAGE_VERSION = 'v2';
+export abstract class BudgetusOverridesStore {
+  /**
+   * Every override that applies to this space, keyed by override key, re-emitted
+   * whenever any of them changes.
+   */
+  abstract load(
+    spaceID: string,
+  ): Observable<Record<string, IBudgetOverridePatch>>;
 
-  private storageKey(spaceID: string): string {
-    return `budgetus:overrides:${BudgetusOverridesStore.STORAGE_VERSION}:${spaceID}`;
-  }
+  /**
+   * Merges `patch` into the override stored under `overrideKey`.
+   *
+   * Resolves once the change is durable enough for the caller to rely on it —
+   * for a shared store, once the backend has accepted the write.
+   */
+  abstract save(
+    spaceID: string,
+    overrideKey: string,
+    patch: IBudgetOverridePatch,
+  ): Promise<void>;
 
-  load(spaceID: string): Record<string, IBudgetOverridePatch> {
-    try {
-      const raw = localStorage.getItem(this.storageKey(spaceID));
-      return raw
-        ? (JSON.parse(raw) as Record<string, IBudgetOverridePatch>)
-        : {};
-    } catch (e) {
-      console.error('Failed to parse budgetus overrides from localStorage', e);
-      return {};
-    }
-  }
-
-  save(spaceID: string, lineItemId: string, patch: IBudgetOverridePatch): void {
-    try {
-      const all = this.load(spaceID);
-      all[lineItemId] = { ...all[lineItemId], ...patch };
-      localStorage.setItem(this.storageKey(spaceID), JSON.stringify(all));
-    } catch (e) {
-      // A full or unavailable localStorage must not take the budget page down.
-      console.error('Failed to save budgetus override to localStorage', e);
-    }
-  }
+  /**
+   * Removes the override stored under `overrideKey`, restoring the projected
+   * amount. Removing one that is not there succeeds.
+   */
+  abstract delete(spaceID: string, overrideKey: string): Promise<void>;
 }

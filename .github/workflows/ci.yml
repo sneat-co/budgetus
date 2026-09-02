@@ -66,7 +66,7 @@ jobs:
     name: Go money packages · 100% coverage
     runs-on: ubuntu-latest
     env:
-      MONEY_PACKAGES: "./dbo4budgetus"
+      MONEY_PACKAGES: "./api4budgetus ./dal4budgetus ./dbo4budgetus ./dto4budgetus ./facade4budgetus"
       MIN_MONEY_COVERAGE: "100.0"
     steps:
       - uses: actions/checkout@v6
@@ -136,7 +136,8 @@ jobs:
       GOPRIVATE: github.com/sneat-co
       goprivate_git_host: github.com/sneat-co
       tag_prefix: backend/v
-      # Measured on this commit: 50.0% (cmd/budgetusd/main.go is the only
-      # uncovered code). A real floor, set just below the measurement so it does
-      # not fail on rounding — not a placeholder. It may only increase.
-      min_test_coverage_percent: 49
+      # Measured on this commit: 90.7% (cmd/budgetusd/main.go, the process
+      # entrypoint, is the only uncovered code left). A real floor, set just
+      # below the measurement so it does not fail on rounding — not a
+      # placeholder. It may only increase.
+      min_test_coverage_percent: 90
