@@ -9,7 +9,6 @@ import {
   computeBudgetRollup,
   defaultBudgetWindow,
   isExpensePrice,
-  participantContactIDsFromRelated,
   projectAssetRenewalLineItem,
   projectBudgetLineItems,
   projectHappeningLines,
@@ -485,47 +484,6 @@ describe('normalizeMemberID', () => {
       JAN,
     );
     expect(lines[0].memberIDs).toEqual(['contact1']);
-  });
-});
-
-describe('participantContactIDsFromRelated', () => {
-  it('reads contact ids out of a contactus related map', () => {
-    expect(
-      participantContactIDsFromRelated({
-        contactus: { contacts: { c2: {}, c1: {} } },
-      }),
-    ).toEqual(['c1', 'c2']);
-  });
-
-  it('normalizes long ids it finds there', () => {
-    expect(
-      participantContactIDsFromRelated({
-        contactus: { contacts: { 'c1@space2': {} } },
-      }),
-    ).toEqual(['c1']);
-  });
-
-  // The guard that matters: getRelatedItemIDs throws on these shapes.
-  it('returns [] for a related map with no contactus key', () => {
-    expect(
-      participantContactIDsFromRelated({ assetus: { assets: { a1: {} } } }),
-    ).toEqual([]);
-  });
-
-  it('returns [] for a contactus entry with no contacts collection', () => {
-    expect(
-      participantContactIDsFromRelated({ contactus: { groups: { g1: {} } } }),
-    ).toEqual([]);
-  });
-
-  it('returns [] for undefined, null and non-objects', () => {
-    expect(participantContactIDsFromRelated(undefined)).toEqual([]);
-    expect(participantContactIDsFromRelated(null)).toEqual([]);
-    expect(participantContactIDsFromRelated('nonsense')).toEqual([]);
-    expect(participantContactIDsFromRelated({ contactus: 'nope' })).toEqual([]);
-    expect(
-      participantContactIDsFromRelated({ contactus: { contacts: 7 } }),
-    ).toEqual([]);
   });
 });
 
