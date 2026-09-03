@@ -8,8 +8,6 @@ import (
 
 	"github.com/sneat-co/budgetus/backend/dbo4budgetus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
-	"github.com/sneat-co/sneat-go-core/coretypes"
-	"github.com/strongo/validation"
 )
 
 // SetOverrideRequest sets the target amount of one budget line for a whole
@@ -32,7 +30,7 @@ type SetOverrideRequest struct {
 
 // Validate validates the request.
 func (v SetOverrideRequest) Validate() error {
-	if err := validateSpaceRequest(v.SpaceRequest); err != nil {
+	if err := v.SpaceRequest.Validate(); err != nil {
 		return err
 	}
 	if err := dbo4budgetus.ValidateOverrideID(v.OverrideID); err != nil {
@@ -75,27 +73,8 @@ type DeleteOverrideRequest struct {
 
 // Validate validates the request.
 func (v DeleteOverrideRequest) Validate() error {
-	if err := validateSpaceRequest(v.SpaceRequest); err != nil {
+	if err := v.SpaceRequest.Validate(); err != nil {
 		return err
 	}
 	return dbo4budgetus.ValidateOverrideID(v.OverrideID)
-}
-
-// validateSpaceRequest checks the space id both for presence and for the
-// characters a space key may actually hold.
-//
-// dto4spaceus.SpaceRequest.Validate() only rejects an empty id. Everything
-// downstream of it eventually calls coretypes.NewSpaceKey, which PANICS on an
-// id containing anything but lower-case alphanumerics and underscores — so a
-// request body carrying "my-space" takes a route down instead of getting a 400.
-// The check belongs upstream (every extension taking a spaceID has this hole);
-// until it lands there, budgetus's own routes answer honestly.
-func validateSpaceRequest(request dto4spaceus.SpaceRequest) error {
-	if err := request.Validate(); err != nil {
-		return err
-	}
-	if err := coretypes.ValidateSpaceID(request.SpaceID); err != nil {
-		return validation.NewErrBadRequestFieldValue("spaceID", err.Error())
-	}
-	return nil
 }

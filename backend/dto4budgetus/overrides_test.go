@@ -112,9 +112,23 @@ func TestDeleteOverrideRequest_Validate_rejectsABadOverrideID(t *testing.T) {
 
 func TestValidate_rejectsAMalformedSpaceIDInsteadOfLettingItPanic(t *testing.T) {
 	// coretypes.NewSpaceKey panics on a space id containing anything but
-	// lower-case alphanumerics and underscores, and dto4spaceus's own Validate
-	// only rejects an empty one — so without this check a request body carrying
-	// "my-space" takes the route down instead of returning a 400.
+	// lower-case alphanumerics and underscores, so a request body carrying
+	// "my-space" must be answered with a 400 rather than taking the route down.
+	//
+	// THE CHECK NOW LIVES UPSTREAM. dto4spaceus.SpaceRequest.Validate() used to
+	// reject only an EMPTY id, so budgetus carried its own validateSpaceRequest
+	// helper — whose comment said the check "belongs upstream (every extension
+	// taking a spaceID has this hole); until it lands there, budgetus's own
+	// routes answer honestly". It landed, in sneat-core-modules v0.70.x:
+	// SpaceRequest.Validate now calls validateSpaceIDField, which is the same
+	// coretypes.ValidateSpaceID call returning the same
+	// validation.NewErrBadRequestFieldValue("spaceID", ...).
+	//
+	// The local duplicate was therefore removed — it had become unreachable,
+	// which is how the money-coverage gate noticed it. This test is deliberately
+	// KEPT and unchanged: it is what proves the upstream check actually covers
+	// budgetus's own request types, so the removal is behaviour-preserving. Do
+	// not reintroduce a local charset check without first making this test fail.
 	for name, check := range map[string]func(string) error{
 		"set": func(spaceID string) error {
 			request := validSetRequest()
