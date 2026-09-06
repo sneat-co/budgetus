@@ -171,6 +171,11 @@ export interface IBudgetSourceEffect {
   readonly periodStartDate: string;
   readonly periodEndDate: string;
   readonly basisDate?: string;
+  readonly temporalBasis?: string;
+  readonly billingTiming?: string;
+  readonly dueDate?: string;
+  readonly invoiceReconciliationEligible?: boolean;
+  readonly diagnostics?: readonly string[];
   readonly regular?: boolean;
   readonly contactShares?: readonly IBudgetMoneyAllocation[];
   readonly expectedContactShares?: readonly IBudgetMoneyAllocation[];

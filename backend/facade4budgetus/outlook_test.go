@@ -418,7 +418,10 @@ func TestOutlookServiceComputesCompleteSummaryBeforePaging(t *testing.T) {
 		{HappeningID: "h2", OccurrenceID: "o2", Title: "Two", PeriodStartDate: "2026-10-01", PeriodEndDate: "2026-10-31", Currency: "EUR", ExpectedMinor: &expected, PricingAvailability: calendariusmodels.FinancialPricingAvailable},
 	}}
 	bills := &outlookBillSource{pages: [][]contract4splitus.BillV1{{outlookTestBill("bill-1", "o1", "100.00")}, {}}}
-	service := OutlookService{FinancialCommitments: occurrences, Bills: bills, FinancialRenewals: outlookRenewalSource{}}
+	incomeCharge := facadeAgreementCharge(calendariusmodels.FinancialChargeDirectionIncome, 30000)
+	incomeCharge.HappeningID, incomeCharge.AgreementID, incomeCharge.EnrollmentID, incomeCharge.ChargeID = "teaching", "agreement-income", "enrollment-income", "charge-income"
+	chargeSource := &outlookAgreementChargeSource{page: calendariusmodels.FinancialAgreementChargePage{Charges: []calendariusmodels.FinancialAgreementChargeFact{incomeCharge}, Coverages: []calendariusmodels.FinancialAgreementCoverageFact{facadeAgreementCoverage(incomeCharge)}, SnapshotConsistent: true, SnapshotDigest: "income-snapshot"}}
+	service := OutlookService{FinancialCommitments: occurrences, FinancialAgreementCharges: chargeSource, Bills: bills, FinancialRenewals: outlookRenewalSource{}}
 	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 2, PageSize: 1}
 	one, err := service.Get(userCtx(ctx, testUserID), request)
 	if err != nil {
@@ -429,7 +432,7 @@ func TestOutlookServiceComputesCompleteSummaryBeforePaging(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(one.Details.Items) != 1 || one.Details.NextCursor == "" || len(fifty.Details.Items) != 2 || fifty.Details.NextCursor != "" {
+	if len(one.Details.Items) != 1 || one.Details.NextCursor == "" || len(fifty.Details.Items) != 3 || fifty.Details.NextCursor != "" {
 		t.Fatalf("pages: one=%+v fifty=%+v", one.Details, fifty.Details)
 	}
 	if len(one.SourceOutlook.ByCurrency) != 1 || len(fifty.SourceOutlook.ByCurrency) != 1 || !sameOutlookTotal(one.SourceOutlook.ByCurrency[0], fifty.SourceOutlook.ByCurrency[0]) {
@@ -444,6 +447,9 @@ func TestOutlookServiceComputesCompleteSummaryBeforePaging(t *testing.T) {
 	total := one.SourceOutlook.ByCurrency[0]
 	if total.RecordedActualMinor == nil || *total.RecordedActualMinor != 10000 || total.EffectiveExpenseMinor == nil || *total.EffectiveExpenseMinor != 22000 || total.KnownExpectedMinor == nil || *total.KnownExpectedMinor != 24000 {
 		t.Fatalf("source totals = %+v", total)
+	}
+	if total.KnownExpectedIncomeMinor == nil || *total.KnownExpectedIncomeMinor != 30000 || total.RecordedActualIncomeMinor == nil || *total.RecordedActualIncomeMinor != 0 || total.EffectiveIncomeMinor == nil || *total.EffectiveIncomeMinor != 30000 {
+		t.Fatalf("source income totals = %+v", total)
 	}
 	request.PageSize, request.Cursor = 1, one.Details.NextCursor
 	next, err := service.Get(userCtx(ctx, testUserID), request)
@@ -697,10 +703,7 @@ func seedOutlookEntry(t *testing.T, ctx context.Context, db dal.DB, id string, s
 }
 
 func sameOutlookTotal(a, b projection4budgetus.CurrencySourceTotals) bool {
-	if a.Currency != b.Currency || !reflect.DeepEqual(a.RecordedActualMinor, b.RecordedActualMinor) || a.Status != b.Status || (a.KnownExpectedMinor == nil) != (b.KnownExpectedMinor == nil) || (a.EffectiveExpenseMinor == nil) != (b.EffectiveExpenseMinor == nil) {
-		return false
-	}
-	return (a.KnownExpectedMinor == nil || *a.KnownExpectedMinor == *b.KnownExpectedMinor) && (a.EffectiveExpenseMinor == nil || *a.EffectiveExpenseMinor == *b.EffectiveExpenseMinor)
+	return reflect.DeepEqual(a, b)
 }
 
 func outlookTestBill(id, occurrenceID string, amount contract4splitus.ExactDecimalString) contract4splitus.BillV1 {

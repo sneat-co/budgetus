@@ -383,6 +383,35 @@ func TestSourceProjectionTotalsDoNotDependOnDetailPageSize(t *testing.T) {
 	}
 }
 
+func TestDebtusRepaymentMetadataDoesNotCreateIncomeOrChangeExpense(t *testing.T) {
+	project := func(outstanding, repaid contract4splitus.ExactDecimalString) CurrencySourceTotals {
+		expected, actual, effective := int64(0), int64(10000), int64(10000)
+		expectedIncome, actualIncome, effectiveIncome := int64(0), int64(0), int64(0)
+		amount := int64(10000)
+		projection := SourceProjection{
+			Effects: []SourceEffect{{
+				EffectID: "splitus:bill:bill-1", Kind: "actual", Direction: calendariusmodels.FinancialChargeDirectionExpense,
+				Resolution: "not_applicable", Currency: "EUR", AmountMinor: &amount, BasisDate: "2026-09-30T12:00:00Z",
+				Debtus: &contract4splitus.DebtusStatusV1{Obligations: []contract4splitus.DebtusObligationV1{{OutstandingAmount: outstanding, RepaidAmount: repaid}}},
+			}},
+			Totals: []CurrencySourceTotals{{Currency: "EUR", KnownExpectedMinor: &expected, RecordedActualMinor: &actual, EffectiveExpenseMinor: &effective, KnownExpectedIncomeMinor: &expectedIncome, RecordedActualIncomeMinor: &actualIncome, EffectiveIncomeMinor: &effectiveIncome, Status: "complete"}},
+		}
+		if err := populateSourceSummaries(&projection); err != nil {
+			t.Fatal(err)
+		}
+		return projection.Totals[0]
+	}
+
+	unsettled := project("40.00", "0.00")
+	settled := project("0.00", "40.00")
+	if !reflect.DeepEqual(unsettled, settled) {
+		t.Fatalf("repayment metadata changed Budgetus totals: unsettled=%+v settled=%+v", unsettled, settled)
+	}
+	if settled.RecordedActualIncomeMinor == nil || *settled.RecordedActualIncomeMinor != 0 || settled.EffectiveIncomeMinor == nil || *settled.EffectiveIncomeMinor != 0 {
+		t.Fatalf("debt settlement was counted as income: %+v", settled)
+	}
+}
+
 func validSourceBill(id, occurrenceID string, actual contract4splitus.ExactDecimalString) contract4splitus.BillV1 {
 	title := "Electricity"
 	expected := contract4splitus.ExactDecimalString("120.00")
