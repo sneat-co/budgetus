@@ -193,11 +193,29 @@ whole-happening and subject scopes, incomplete-source withholding, cursor
 snapshot checks, and page-independent summaries. The paired Budgetus runtime
 and UI compile locally, and the Budgetus UI test suite passes.
 
-The real two-member shared-budget browser journey is still in progress. This
-feature remains **Implementing** until the real flow proves selected recurring
-terms, shared bill recording, receivable creation, repayment, cold reload, and
-unchanged Budgetus income/expense totals without intercepted responses or fake
-records.
+Two persisted browser journeys have additional local evidence:
+
+- `tests/budgetus/manual-entry-live.spec.ts` creates a fresh family Space through
+  HTTPS, then uses the UI to record monthly expected salary of EUR 2,000 and a
+  one-time expected expense of EUR 10. It corrects the expense to EUR 12, cold
+  reloads the detail page, proves revision 1 still contains EUR 10 and revision
+  2 contains EUR 12, and verifies the full-window server outlook and rendered UI
+  show EUR 6,000 expected income, EUR 12 expected expense, and EUR 5,988 expected
+  position. It passed locally without direct financial writes, response
+  interception, or fixture data.
+- The standalone Splitus browser journey at
+  `apps/splitus-app-e2e/src/authenticated-journey.spec.ts` proves two members can
+  join a housemates Space, persist a EUR 100 shared bill with EUR 60/EUR 40
+  economic shares, partially and fully repay the EUR 40 receivable, and cold
+  reload the settled state. The backend outlook check proves repayment leaves
+  Budgetus income at zero and does not change the original economic expense.
+
+The integrated calendar-linked shared-budget browser journey is still in
+progress. It must prove that selected recurring terms flow from Calendarius to
+the shared bill, receivable, repayment, cold reload, and unchanged Budgetus
+income/expense totals without intercepted responses or fake records. Bilateral
+agreement perspectives and economic rollups across each party's private family
+Space are future work. This feature therefore remains **Implementing**.
 
 ## Open Questions
 
