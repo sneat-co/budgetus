@@ -12,7 +12,7 @@
         {{ status.queryWindow.months }} month(s). Refresh this page. If the
         message remains, review the connected source records.
         @for (reason of status.reasons; track reason.code) {
-          <p>{{ reason.message }}</p>
+          <p>{{ sourceReasonMessage(reason) }}</p>
         }
       </ion-card-content>
     </ion-card>
@@ -71,6 +71,36 @@
           }
         </ion-note>
       </ion-item>
+      <ion-item>
+        <ion-label>Known expected income</ion-label>
+        <ion-note slot="end">
+          @if (currency.knownExpectedIncomeMinor !== undefined) {
+            {{ currency.knownExpectedIncomeMinor | decimal64p2 | currency: currency.currency }}
+          } @else {
+            Unavailable
+          }
+        </ion-note>
+      </ion-item>
+      <ion-item>
+        <ion-label>Recorded income</ion-label>
+        <ion-note slot="end">
+          @if (currency.recordedActualIncomeMinor !== undefined) {
+            {{ currency.recordedActualIncomeMinor | decimal64p2 | currency: currency.currency }}
+          } @else {
+            Unavailable
+          }
+        </ion-note>
+      </ion-item>
+      <ion-item>
+        <ion-label>Effective known income</ion-label>
+        <ion-note slot="end">
+          @if (currency.effectiveIncomeMinor !== undefined) {
+            {{ currency.effectiveIncomeMinor | decimal64p2 | currency: currency.currency }}
+          } @else {
+            Unavailable while matching is incomplete
+          }
+        </ion-note>
+      </ion-item>
       @if (currency.regularMonthlyMinor !== undefined) {
         <ion-item>
           <ion-label>Regular monthly commitments</ion-label>
@@ -83,7 +113,7 @@
       }
       @for (month of currency.months; track month.monthISO) {
         <ion-item>
-          <ion-label>{{ month.monthISO }}</ion-label>
+          <ion-label>{{ month.monthISO }} known cost</ion-label>
           <ion-note slot="end">
             @if (month.effectiveExpenseMinor !== undefined) {
               {{
@@ -91,6 +121,16 @@
                   | decimal64p2
                   | currency: currency.currency
               }}
+            } @else {
+              Incomplete
+            }
+          </ion-note>
+        </ion-item>
+        <ion-item>
+          <ion-label>{{ month.monthISO }} known income</ion-label>
+          <ion-note slot="end">
+            @if (month.effectiveIncomeMinor !== undefined) {
+              {{ month.effectiveIncomeMinor | decimal64p2 | currency: currency.currency }}
             } @else {
               Incomplete
             }
@@ -124,6 +164,16 @@
               }
             </ion-note>
           </ion-item>
+          <ion-item>
+            <ion-label>Person income · {{ name(contact, contactNames()) }}</ion-label>
+            <ion-note slot="end">
+              @if (contact.effectiveIncomeMinor !== undefined) {
+                {{ contact.effectiveIncomeMinor | decimal64p2 | currency: currency.currency }}
+              } @else {
+                Incomplete
+              }
+            </ion-note>
+          </ion-item>
         }
         @for (asset of currency.assets; track asset.id) {
           <ion-item>
@@ -135,6 +185,16 @@
                     | decimal64p2
                     | currency: currency.currency
                 }}
+              } @else {
+                Incomplete
+              }
+            </ion-note>
+          </ion-item>
+          <ion-item>
+            <ion-label>Asset income · {{ name(asset, assetNames()) }}</ion-label>
+            <ion-note slot="end">
+              @if (asset.effectiveIncomeMinor !== undefined) {
+                {{ asset.effectiveIncomeMinor | decimal64p2 | currency: currency.currency }}
               } @else {
                 Incomplete
               }

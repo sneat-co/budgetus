@@ -26,7 +26,7 @@ export interface IBudgetOverrideEntry extends IBudgetOverridePatch {
  * The seam between the budget projection and wherever overrides are kept.
  *
  * An abstract class rather than an InjectionToken so it doubles as its own DI
- * token, mirroring {@link BudgetusDataSource}. `provideBudgetus()` binds it to
+ * token. `provideBudgetus()` binds it to
  * {@link LocalBudgetusOverridesStore}; a host whose backend route is live
  * overrides the binding:
  *

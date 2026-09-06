@@ -1,8 +1,6 @@
 import { BUDGETUS_SERVICE } from '@sneat/extension-budgetus-contract';
 import {
-  BudgetusDataSource,
   BudgetusOverridesStore,
-  UnconfiguredBudgetusDataSource,
   LocalBudgetusOverridesStore,
 } from './budget';
 import { BudgetusService, ListService } from './services';
@@ -27,14 +25,6 @@ describe('provideBudgetus', () => {
     expect(providers).toContainEqual({
       provide: BudgetusOverridesStore,
       useClass: LocalBudgetusOverridesStore,
-    });
-  });
-
-  it('binds BudgetusDataSource to an honest unconfigured source', () => {
-    const providers = provideBudgetus();
-    expect(providers).toContainEqual({
-      provide: BudgetusDataSource,
-      useClass: UnconfiguredBudgetusDataSource,
     });
   });
 });

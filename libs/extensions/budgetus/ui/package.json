@@ -22,7 +22,7 @@
     "@sneat/space-models": "^0.27.0",
     "@sneat/space-services": "^0.27.0",
     "@sneat/ui": "^0.27.0",
-    "@sneat/extension-budgetus-contract": ">=0.2.4 <0.3.0",
+    "@sneat/extension-budgetus-contract": ">=0.3.0 <0.4.0",
     "@sneat/extension-contactus-contract": "^0.12.8",
     "@sneat/extension-contactus": "^0.14.6",
     "@sneat/extension-contactus-ui": "^0.14.6"

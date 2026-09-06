@@ -98,6 +98,46 @@ describe('SourceOutlookCardComponent', () => {
     );
   });
 
+  it('asks the member to choose one agreed pricing option', async () => {
+    await TestBed.configureTestingModule({
+      imports: [SourceOutlookCardComponent],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(SourceOutlookCardComponent);
+    const response = responseWithEffectFallback();
+    fixture.componentRef.setInput('outlook', {
+      ...response,
+      sourceOutlook: {
+        ...response.sourceOutlook,
+        sourceStatuses: [
+          {
+            source: 'calendarius',
+            status: 'incomplete',
+            reason: 'pricing_option_not_selected',
+            sourceID: 'calendarius-happenings',
+            state: 'partial',
+            reasons: [
+              {
+                code: 'pricing_option_not_selected',
+                message: 'pricing_option_not_selected',
+              },
+            ],
+            queryWindow: { fromMonthISO: '2026-09', months: 1 },
+            cap: 100,
+          },
+        ],
+      },
+    } satisfies IBudgetOutlookResponse);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(fixture.nativeElement.textContent).toContain(
+      'Choose the agreed pricing option for activities with more than one price.',
+    );
+    expect(fixture.nativeElement.textContent).not.toContain(
+      'pricing_option_not_selected',
+    );
+  });
+
   it('does not render a missing actual summary as zero', async () => {
     await TestBed.configureTestingModule({
       imports: [SourceOutlookCardComponent],
@@ -105,6 +145,7 @@ describe('SourceOutlookCardComponent', () => {
     const fixture = TestBed.createComponent(SourceOutlookCardComponent);
     fixture.componentRef.setInput('outlook', {
       ...responseWithEffectFallback(),
+      details: { items: [] },
       sourceOutlook: {
         sourceStatuses: [],
         actualBills: [],
@@ -126,6 +167,71 @@ describe('SourceOutlookCardComponent', () => {
 
     expect(text).toMatch(/Recorded actual\s*Unavailable/);
     expect(text).not.toContain('€0.00');
+  });
+
+  it('renders server-owned receiver income summaries without deriving them from effects', async () => {
+    await TestBed.configureTestingModule({
+      imports: [SourceOutlookCardComponent],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(SourceOutlookCardComponent);
+    fixture.componentRef.setInput('outlook', {
+      ...responseWithEffectFallback(),
+      details: { items: [] },
+      sourceOutlook: {
+        sourceStatuses: [],
+        actualBills: [],
+        topExpenses: [],
+        byCurrency: [
+          {
+            currency: 'EUR',
+            knownExpectedMinor: 0,
+            recordedActualMinor: 0,
+            effectiveExpenseMinor: 0,
+            knownExpectedIncomeMinor: 4_000,
+            recordedActualIncomeMinor: 3_900,
+            effectiveIncomeMinor: 3_900,
+            status: 'complete',
+            months: [
+              {
+                monthISO: '2026-09',
+                knownExpectedMinor: 0,
+                recordedActualMinor: 0,
+                effectiveExpenseMinor: 0,
+                knownExpectedIncomeMinor: 4_000,
+                recordedActualIncomeMinor: 3_900,
+                effectiveIncomeMinor: 3_900,
+                status: 'complete',
+              },
+            ],
+            contacts: [
+              {
+                id: 'teacher',
+                knownExpectedMinor: 0,
+                recordedActualMinor: 0,
+                effectiveExpenseMinor: 0,
+                knownExpectedIncomeMinor: 4_000,
+                recordedActualIncomeMinor: 3_900,
+                effectiveIncomeMinor: 3_900,
+                status: 'complete',
+                months: [],
+              },
+            ],
+            assets: [],
+          },
+        ],
+      },
+    } satisfies IBudgetOutlookResponse);
+    fixture.componentRef.setInput('contactNames', { teacher: 'Music teacher' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const text = fixture.nativeElement.textContent.replace(/\s+/g, ' ');
+
+    expect(text).toMatch(/Known expected income\s*€40\.00/);
+    expect(text).toMatch(/Recorded income\s*€39\.00/);
+    expect(text).toMatch(/Effective known income\s*€39\.00/);
+    expect(text).toMatch(/2026-09 known income\s*€39\.00/);
+    expect(text).toMatch(/Person income · Music teacher\s*€39\.00/);
+    expect(text).not.toContain('€100.00');
   });
 
   it('applies the per-device courtesy mask without changing server totals', async () => {

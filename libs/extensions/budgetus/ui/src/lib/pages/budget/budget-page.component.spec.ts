@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   BudgetPageComponent,
-  budgetProjectionResolutionMessage,
   contactNames,
-  resolvedLineItemIDs,
-  surpriseEffectIDs,
+  courtesyEffectIDs,
 } from './budget-page.component';
 
 describe('BudgetPage override lifecycle', () => {
@@ -141,105 +139,37 @@ describe('BudgetPage helpers', () => {
   });
 });
 
-describe('surpriseEffectIDs', () => {
-  it('correlates courtesy flags to authoritative happening effects', () => {
-    const ids = surpriseEffectIDs(
-      {
-        window: { fromMonthISO: '2026-09', months: 1 },
-        excludedItems: [],
-        byCurrency: [
-          {
-            currency: 'EUR',
-            windowTotal: { currency: 'EUR', value: 100 },
-            regularMonthlyTotal: { currency: 'EUR', value: 100 },
-            mostExpensiveMonthISO: '2026-09',
-            byMonth: [
-              {
-                monthISO: '2026-09',
-                total: { currency: 'EUR', value: 100 },
-                items: [
-                  {
-                    id: 'legacy-month-line',
-                    title: 'Gift class',
-                    dateISO: '2026-09-01',
-                    amount: { currency: 'EUR', value: 100 },
-                    source: 'happening',
-                    happeningID: 'h-1',
-                    priceID: 'price-1',
-                    isSurprise: true,
-                  },
-                ],
-              },
-            ],
-            byMember: [],
-          },
-        ],
+describe('courtesyEffectIDs', () => {
+  it('maps local flags through server override identity without inspecting money', () => {
+    const effect = {
+      effectID: 'server-effect',
+      kind: 'expected' as const,
+      resolution: 'expected',
+      source: { happeningID: 'h-1', occurrenceID: 'month:2026-09' },
+      owner: {
+        extensionID: 'calendarius',
+        entityType: 'happening',
+        entityID: 'h-1',
+        spaceID: 'space-1',
       },
-      [
-        {
-          effectID: 'server-effect',
-          kind: 'expected',
-          resolution: 'expected',
-          source: {
-            happeningID: 'h-1',
-            occurrenceID: 'month:2026-09',
-            priceID: 'price-1',
-          },
-          owner: {
-            extensionID: 'calendarius',
-            entityType: 'happening',
-            entityID: 'h-1',
-            spaceID: 'space-1',
-          },
-          title: 'Gift class',
-          periodStartDate: '2026-09-01',
-          periodEndDate: '2026-09-30',
-          attributionStatus: 'complete',
-        },
-      ],
-    );
-    expect([...ids]).toEqual(['server-effect']);
-  });
-});
+      override: { overrideID: 'happening:h-1:price-1', editable: true },
+      title: 'Gift class',
+      periodStartDate: '2026-09-01',
+      periodEndDate: '2026-09-30',
+      attributionStatus: 'complete',
+    };
 
-describe('budgetProjectionResolutionMessage', () => {
-  it('explains that only an exact source match replaces expected cost', () => {
-    expect(
-      budgetProjectionResolutionMessage({
-        state: 'matched',
-        affectedLineItemIDs: ['calendar:utility:2026-09'],
-        replacedExpectedAmount: { currency: 'EUR', value: 12000 },
-      }),
-    ).toContain('actual replaces that expectation');
-  });
-
-  it.each(['unmatched', 'ambiguous'] as const)(
-    'does not claim replacement for an %s bill',
-    (state) => {
-      expect(budgetProjectionResolutionMessage({ state })).toContain(
-        'No expectation was replaced',
-      );
-    },
-  );
-});
-
-describe('resolvedLineItemIDs', () => {
-  it('locks only lines replaced through an exact source match', () => {
     expect([
-      ...resolvedLineItemIDs([
-        {
-          projectionResolution: {
-            state: 'matched',
-            affectedLineItemIDs: ['expected-september'],
-          },
-        },
-        {
-          projectionResolution: {
-            state: 'ambiguous',
-            affectedLineItemIDs: ['still-expected'],
-          },
-        },
-      ]),
-    ]).toEqual(['expected-september']);
+      ...courtesyEffectIDs(
+        { 'happening:h-1:price-1': true },
+        [effect],
+      ),
+    ]).toEqual(['server-effect']);
+    expect([
+      ...courtesyEffectIDs(
+        { 'happening:h-1:price-1': false },
+        [{ ...effect, amountMinor: 99_999 }],
+      ),
+    ]).toEqual([]);
   });
 });

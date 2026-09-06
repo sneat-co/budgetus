@@ -182,6 +182,24 @@ func TestProjectSourceEffectsResolvedPriceDoesNotSuppressLaterAddedPrice(t *test
 	}
 }
 
+func TestProjectSourceEffectsDoesNotReconcileAgreementSnapshotThroughLegacyPriceMatch(t *testing.T) {
+	expected := int64(12000)
+	candidate := calendariusmodels.FinancialOccurrenceCandidate{HappeningID: "electricity", OccurrenceID: "owner-month", PriceID: "monthly", Title: "Electricity", PeriodStartDate: "2026-09-01", PeriodEndDate: "2026-09-30", Currency: "EUR", ExpectedMinor: &expected, PricingAvailability: calendariusmodels.FinancialPricingAvailable}
+	bill := validSourceBill("bill-1", candidate.OccurrenceID, "117.00")
+	bill.ResolvedSourceEffects = []contract4splitus.ResolvedSourceEffectV1{{
+		PriceID: candidate.PriceID, PriceRevision: 1, ExpectedAmount: "120.00", SourceAttributionCaptured: true,
+		OwnerSpaceID: "school", AgreementID: "agreement", EnrollmentID: "enrollment", ChargeID: "charge", OccurrenceID: candidate.OccurrenceID,
+		Direction: "expense", TemporalBasis: "contract_period_cost", EconomicPeriod: &contract4splitus.BillingPeriodV1{StartDate: candidate.PeriodStartDate, EndDate: candidate.PeriodEndDate}, InvoiceReconciliationEligible: true,
+	}}
+	got, err := ProjectSourceEffects([]calendariusmodels.FinancialOccurrenceCandidate{candidate}, []contract4splitus.BillV1{bill})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Effects) != 2 || got.Effects[0].Kind != "expected" || got.Effects[1].Kind != "actual" || got.Effects[1].Resolution != "unreconciled" || got.Totals[0].Status != "incomplete" {
+		t.Fatalf("agreement snapshot leaked through legacy matching: %+v", got)
+	}
+}
+
 func TestProjectSourceEffectsDoesNotReconcileIncompatibleOrUnknownSource(t *testing.T) {
 	expected := int64(12000)
 	base := calendariusmodels.FinancialOccurrenceCandidate{HappeningID: "electricity", OccurrenceID: "owner-month", Title: "Electricity", PeriodStartDate: "2026-09-01", PeriodEndDate: "2026-09-30", Currency: "EUR", ExpectedMinor: &expected, PricingAvailability: calendariusmodels.FinancialPricingAvailable}

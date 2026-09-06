@@ -96,9 +96,17 @@ func (s *outlookAgreementChargeSource) ListFinancialAgreementCharges(_ context.C
 		if index >= len(s.pages) {
 			return calendariusmodels.FinancialAgreementChargePage{}, errors.New("unexpected page")
 		}
-		return s.pages[index], s.err
+		page := s.pages[index]
+		if (page.SnapshotDigest != "" || page.IncompleteReason != "") && page.Coverages == nil {
+			page.Coverages = []calendariusmodels.FinancialAgreementCoverageFact{}
+		}
+		return page, s.err
 	}
-	return s.page, s.err
+	page := s.page
+	if (page.SnapshotDigest != "" || page.IncompleteReason != "") && page.Coverages == nil {
+		page.Coverages = []calendariusmodels.FinancialAgreementCoverageFact{}
+	}
+	return page, s.err
 }
 
 func facadeAgreementCharge(direction string, amount int64) calendariusmodels.FinancialAgreementChargeFact {
@@ -114,6 +122,10 @@ func facadeAgreementCharge(direction string, amount int64) calendariusmodels.Fin
 	}
 }
 
+func facadeAgreementCoverage(charge calendariusmodels.FinancialAgreementChargeFact) calendariusmodels.FinancialAgreementCoverageFact {
+	return calendariusmodels.FinancialAgreementCoverageFact{OwnerSpaceID: charge.OwnerSpaceID, ReportingSpaceID: charge.ReportingSpaceID, AgreementID: charge.AgreementID, EnrollmentID: charge.EnrollmentID, EnrollmentScope: charge.EnrollmentScope, HappeningID: charge.HappeningID, State: calendariusmodels.FinancialAgreementStateRecordedExternal, EffectiveFromISO: "2026-09-01", Verified: true}
+}
+
 func TestOutlookServiceKeepsLegacyAmbiguityWithoutExactEnrollmentCoverage(t *testing.T) {
 	ctx, _ := newTestDBWithSpace(t, testUserID)
 	ambiguous := calendariusmodels.FinancialCommitmentFact{SpaceID: string(testSpaceID), HappeningID: "music", Title: "Music", ContactLinks: []calendariusmodels.FinancialCommitmentContactLink{{ContactID: "child-a"}, {ContactID: "child-b"}}, Prices: []calendariusmodels.FinancialCommitmentPriceFact{
@@ -122,7 +134,7 @@ func TestOutlookServiceKeepsLegacyAmbiguityWithoutExactEnrollmentCoverage(t *tes
 	}, Occurrences: []calendariusmodels.FinancialCommitmentOccurrenceFact{}}
 	charge := facadeAgreementCharge(calendariusmodels.FinancialChargeDirectionIncome, 4000)
 	charge.EnrollmentScope = &calendariusmodels.FinancialEnrollmentScope{Kind: calendariusmodels.FinancialEnrollmentScopeSubjects, Subjects: []calendariusmodels.FinancialEnrollmentSubjectRef{{ExtensionID: calendariusmodels.FinancialEnrollmentSubjectContactus, EntityID: "child-a"}}}
-	chargeSource := &outlookAgreementChargeSource{page: calendariusmodels.FinancialAgreementChargePage{Charges: []calendariusmodels.FinancialAgreementChargeFact{charge}, SnapshotConsistent: true, SnapshotDigest: "scope-a"}}
+	chargeSource := &outlookAgreementChargeSource{page: calendariusmodels.FinancialAgreementChargePage{Charges: []calendariusmodels.FinancialAgreementChargeFact{charge}, Coverages: []calendariusmodels.FinancialAgreementCoverageFact{facadeAgreementCoverage(charge)}, SnapshotConsistent: true, SnapshotDigest: "scope-a"}}
 	service := OutlookService{FinancialCommitments: &pagedCommitmentSource{pages: []calendariusmodels.FinancialCommitmentPage{{Facts: []calendariusmodels.FinancialCommitmentFact{ambiguous}}}}, FinancialAgreementCharges: chargeSource, Bills: &outlookBillSource{}, FinancialRenewals: outlookRenewalSource{}}
 	got, err := service.Get(userCtx(ctx, testUserID), dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10})
 	if err != nil {
@@ -155,7 +167,7 @@ func TestOutlookServiceUsesWholeHappeningAgreementWithoutLegacyAlternativeDouble
 		{PriceID: "monthly", AmountMinor: 4000, Currency: "EUR", ExpenseQuantity: 1, Term: calendariusmodels.FinancialCommitmentTerm{Unit: "month", Length: 1}, Periods: []calendariusmodels.FinancialCommitmentPeriodFact{{OccurrenceID: "legacy-month", PeriodStartDate: "2026-09-01", PeriodEndDate: "2026-09-30"}}},
 	}, Occurrences: []calendariusmodels.FinancialCommitmentOccurrenceFact{}}
 	charge := facadeAgreementCharge(calendariusmodels.FinancialChargeDirectionExpense, 4000)
-	chargeSource := &outlookAgreementChargeSource{page: calendariusmodels.FinancialAgreementChargePage{Charges: []calendariusmodels.FinancialAgreementChargeFact{charge}, SnapshotConsistent: true, SnapshotDigest: "whole"}}
+	chargeSource := &outlookAgreementChargeSource{page: calendariusmodels.FinancialAgreementChargePage{Charges: []calendariusmodels.FinancialAgreementChargeFact{charge}, Coverages: []calendariusmodels.FinancialAgreementCoverageFact{facadeAgreementCoverage(charge)}, SnapshotConsistent: true, SnapshotDigest: "whole"}}
 	service := OutlookService{FinancialCommitments: &pagedCommitmentSource{pages: []calendariusmodels.FinancialCommitmentPage{{Facts: []calendariusmodels.FinancialCommitmentFact{ambiguous}}}}, FinancialAgreementCharges: chargeSource, Bills: &outlookBillSource{}, FinancialRenewals: outlookRenewalSource{}}
 	got, err := service.Get(userCtx(ctx, testUserID), dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10})
 	if err != nil {
@@ -168,6 +180,63 @@ func TestOutlookServiceUsesWholeHappeningAgreementWithoutLegacyAlternativeDouble
 		if status.Source == "calendarius" && status.Reason == "pricing_option_not_selected" {
 			t.Fatalf("covered legacy catalog ambiguity remained: %+v", got.SourceOutlook.SourceStatuses)
 		}
+	}
+}
+
+func TestOutlookServiceDoesNotResurrectCatalogPriceOutsideAgreementEffectiveInterval(t *testing.T) {
+	for _, tc := range []struct {
+		name, from, to string
+	}{
+		{name: "agreement ended before window", from: "2026-01-01", to: "2026-08-31"},
+		{name: "agreement begins after window", from: "2026-10-01"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, _ := newTestDBWithSpace(t, testUserID)
+			legacy := calendariusmodels.FinancialCommitmentFact{SpaceID: string(testSpaceID), HappeningID: "music", Title: "Music", Prices: []calendariusmodels.FinancialCommitmentPriceFact{{PriceID: "monthly", AmountMinor: 4000, Currency: "EUR", ExpenseQuantity: 1, Term: calendariusmodels.FinancialCommitmentTerm{Unit: "month", Length: 1}, Periods: []calendariusmodels.FinancialCommitmentPeriodFact{{OccurrenceID: "legacy-month", PeriodStartDate: "2026-09-01", PeriodEndDate: "2026-09-30"}}}}, Occurrences: []calendariusmodels.FinancialCommitmentOccurrenceFact{}}
+			charge := facadeAgreementCharge(calendariusmodels.FinancialChargeDirectionExpense, 4000)
+			coverage := facadeAgreementCoverage(charge)
+			coverage.EffectiveFromISO, coverage.EffectiveToISO = tc.from, tc.to
+			source := &outlookAgreementChargeSource{page: calendariusmodels.FinancialAgreementChargePage{Charges: []calendariusmodels.FinancialAgreementChargeFact{}, Coverages: []calendariusmodels.FinancialAgreementCoverageFact{coverage}, SnapshotConsistent: true, SnapshotDigest: "coverage-only"}}
+			service := OutlookService{FinancialCommitments: &pagedCommitmentSource{pages: []calendariusmodels.FinancialCommitmentPage{{Facts: []calendariusmodels.FinancialCommitmentFact{legacy}}}}, FinancialAgreementCharges: source, Bills: &outlookBillSource{}, FinancialRenewals: outlookRenewalSource{}}
+			got, err := service.Get(userCtx(ctx, testUserID), dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got.Details.Items) != 0 || len(got.SourceOutlook.ByCurrency) != 0 {
+				t.Fatalf("catalog price was resurrected outside selected-deal interval: %+v", got.SourceOutlook)
+			}
+		})
+	}
+}
+
+func TestOutlookServiceReconcilesSplitusBillByImmutableAgreementChargeIdentity(t *testing.T) {
+	ctx, _ := newTestDBWithSpace(t, testUserID)
+	currentExpected := int64(13000)
+	charge := facadeAgreementCharge(calendariusmodels.FinancialChargeDirectionExpense, currentExpected)
+	charge.OccurrenceID = "month:2026-09"
+	charge.AcceptedPrice.PriceRevision = 2
+	bill := outlookTestBill("bill-1", charge.OccurrenceID, "100.00")
+	bill.RecurringOccurrence.HappeningID = charge.HappeningID
+	bill.ResolvedSourceEffects = []contract4splitus.ResolvedSourceEffectV1{{
+		PriceID: charge.AcceptedPrice.PriceID, PriceRevision: 1, ExpectedAmount: "120.00", SourceAttributionCaptured: true,
+		OwnerSpaceID: charge.OwnerSpaceID, AgreementID: charge.AgreementID, EnrollmentID: charge.EnrollmentID, ChargeID: charge.ChargeID, OccurrenceID: charge.OccurrenceID,
+		Direction: charge.Direction, TemporalBasis: charge.TemporalBasis, EconomicPeriod: &contract4splitus.BillingPeriodV1{StartDate: charge.EconomicPeriod.StartDate, EndDate: charge.EconomicPeriod.EndDate}, InvoiceReconciliationEligible: true,
+	}}
+	chargeSource := &outlookAgreementChargeSource{page: calendariusmodels.FinancialAgreementChargePage{Charges: []calendariusmodels.FinancialAgreementChargeFact{charge}, Coverages: []calendariusmodels.FinancialAgreementCoverageFact{facadeAgreementCoverage(charge)}, SnapshotConsistent: true, SnapshotDigest: "agreement-snapshot"}}
+	service := OutlookService{FinancialCommitments: &outlookOccurrenceSource{}, FinancialAgreementCharges: chargeSource, Bills: &outlookBillSource{pages: [][]contract4splitus.BillV1{{bill}}}, FinancialRenewals: outlookRenewalSource{}}
+	got, err := service.Get(userCtx(ctx, testUserID), dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Details.Items) != 1 || len(got.SourceOutlook.ActualBills) != 1 {
+		t.Fatalf("bill and expected charge were not collapsed to one effect: %+v", got.SourceOutlook)
+	}
+	effect := got.Details.Items[0]
+	if effect.Kind != "actual" || effect.Resolution != "reconciled" || effect.Source.ChargeID != charge.ChargeID || effect.CapturedExpectedMinor == nil || *effect.CapturedExpectedMinor != 12000 || effect.ExpectedMinor == nil || *effect.ExpectedMinor != currentExpected || effect.VarianceMinor == nil || *effect.VarianceMinor != -2000 || effect.CurrentVarianceMinor == nil || *effect.CurrentVarianceMinor != -3000 {
+		t.Fatalf("reconciled agreement effect=%+v", effect)
+	}
+	if len(got.SourceOutlook.ByCurrency) != 1 || got.SourceOutlook.ByCurrency[0].KnownExpectedMinor == nil || *got.SourceOutlook.ByCurrency[0].KnownExpectedMinor != currentExpected || got.SourceOutlook.ByCurrency[0].RecordedActualMinor == nil || *got.SourceOutlook.ByCurrency[0].RecordedActualMinor != 10000 || got.SourceOutlook.ByCurrency[0].EffectiveExpenseMinor == nil || *got.SourceOutlook.ByCurrency[0].EffectiveExpenseMinor != 10000 {
+		t.Fatalf("agreement bill totals=%+v", got.SourceOutlook.ByCurrency)
 	}
 }
 
@@ -196,14 +265,14 @@ func TestOutlookServiceWithholdsIncompleteAgreementChargeSource(t *testing.T) {
 
 func TestLoadAgreementChargesRejectsProviderAndOwnerFailures(t *testing.T) {
 	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10}
-	if _, complete, reason := (OutlookService{}).loadAgreementCharges(context.Background(), testUserID, request); complete || reason != "provider_unavailable" {
+	if _, _, complete, reason := (OutlookService{}).loadAgreementCharges(context.Background(), testUserID, request); complete || reason != "provider_unavailable" {
 		t.Fatalf("nil provider = %v, %q", complete, reason)
 	}
 	for name, source := range map[string]*outlookAgreementChargeSource{
 		"provider error": {err: errors.New("outage")},
 		"invalid page":   {page: calendariusmodels.FinancialAgreementChargePage{}},
 	} {
-		if _, complete, reason := (OutlookService{FinancialAgreementCharges: source}).loadAgreementCharges(context.Background(), testUserID, request); complete || reason != "owner_query_failed" {
+		if _, _, complete, reason := (OutlookService{FinancialAgreementCharges: source}).loadAgreementCharges(context.Background(), testUserID, request); complete || reason != "owner_query_failed" {
 			t.Fatalf("%s = %v, %q", name, complete, reason)
 		}
 	}
@@ -215,7 +284,7 @@ func TestLoadAgreementChargesRejectsProviderAndOwnerFailures(t *testing.T) {
 		"duplicate identity":      {duplicate, duplicate},
 	} {
 		source := &outlookAgreementChargeSource{page: calendariusmodels.FinancialAgreementChargePage{Charges: charges, SnapshotConsistent: true, SnapshotDigest: "owner-snapshot"}}
-		if _, complete, reason := (OutlookService{FinancialAgreementCharges: source}).loadAgreementCharges(context.Background(), testUserID, request); complete || reason != "invalid_owner_record" {
+		if _, _, complete, reason := (OutlookService{FinancialAgreementCharges: source}).loadAgreementCharges(context.Background(), testUserID, request); complete || reason != "invalid_owner_record" {
 			t.Fatalf("%s = %v, %q", name, complete, reason)
 		}
 	}
@@ -231,13 +300,13 @@ func TestLoadAgreementChargesReadsAllDigestBoundPages(t *testing.T) {
 		{Charges: []calendariusmodels.FinancialAgreementChargeFact{second}, SnapshotConsistent: true, SnapshotDigest: "digest"},
 	}}
 	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10}
-	charges, complete, reason := (OutlookService{FinancialAgreementCharges: source}).loadAgreementCharges(context.Background(), testUserID, request)
+	charges, _, complete, reason := (OutlookService{FinancialAgreementCharges: source}).loadAgreementCharges(context.Background(), testUserID, request)
 	if !complete || reason != "" || len(charges) != 2 || len(source.calls) != 2 || source.calls[0].Cursor != "" || source.calls[1].Cursor != "next" {
 		t.Fatalf("digest-bound pages = charges %+v complete=%v reason=%q calls=%+v", charges, complete, reason, source.calls)
 	}
 	source.pages[1].SnapshotDigest = "changed"
 	source.calls = nil
-	charges, complete, reason = (OutlookService{FinancialAgreementCharges: source}).loadAgreementCharges(context.Background(), testUserID, request)
+	charges, _, complete, reason = (OutlookService{FinancialAgreementCharges: source}).loadAgreementCharges(context.Background(), testUserID, request)
 	if complete || reason != "owner_snapshot_changed" || len(charges) != 1 {
 		t.Fatalf("changed snapshot = charges %+v complete=%v reason=%q", charges, complete, reason)
 	}
@@ -248,17 +317,20 @@ func TestLegacyFactsOutsideAgreementCoverageRequiresExactEnrollmentScope(t *test
 	charge := facadeAgreementCharge(calendariusmodels.FinancialChargeDirectionExpense, 4000)
 	charge.OwnerSpaceID, charge.HappeningID = "family", "music"
 	charge.EnrollmentScope = &calendariusmodels.FinancialEnrollmentScope{Kind: calendariusmodels.FinancialEnrollmentScopeSubjects, Subjects: []calendariusmodels.FinancialEnrollmentSubjectRef{{ExtensionID: calendariusmodels.FinancialEnrollmentSubjectContactus, EntityID: "child-a"}}}
-	remaining, diagnostics := legacyFactsOutsideAgreementCoverage([]calendariusmodels.FinancialCommitmentFact{fact}, []calendariusmodels.FinancialAgreementChargeFact{charge})
+	coverage := facadeAgreementCoverage(charge)
+	remaining, diagnostics := legacyFactsOutsideAgreementCoverage([]calendariusmodels.FinancialCommitmentFact{fact}, []calendariusmodels.FinancialAgreementCoverageFact{coverage})
 	if len(remaining) != 1 || len(diagnostics) != 1 || diagnostics[0] != "agreement_scope_overlap_unresolved:music" {
 		t.Fatalf("partial subject coverage suppressed legacy fact: remaining=%+v diagnostics=%+v", remaining, diagnostics)
 	}
 	charge.EnrollmentScope.Subjects = append(charge.EnrollmentScope.Subjects, calendariusmodels.FinancialEnrollmentSubjectRef{ExtensionID: calendariusmodels.FinancialEnrollmentSubjectContactus, EntityID: "child-b"})
-	remaining, diagnostics = legacyFactsOutsideAgreementCoverage([]calendariusmodels.FinancialCommitmentFact{fact}, []calendariusmodels.FinancialAgreementChargeFact{charge})
+	coverage = facadeAgreementCoverage(charge)
+	remaining, diagnostics = legacyFactsOutsideAgreementCoverage([]calendariusmodels.FinancialCommitmentFact{fact}, []calendariusmodels.FinancialAgreementCoverageFact{coverage})
 	if len(remaining) != 0 || len(diagnostics) != 0 {
 		t.Fatalf("complete subject coverage retained legacy fact: remaining=%+v diagnostics=%+v", remaining, diagnostics)
 	}
 	charge.EnrollmentScope = &calendariusmodels.FinancialEnrollmentScope{Kind: calendariusmodels.FinancialEnrollmentScopeWholeHappening, Subjects: []calendariusmodels.FinancialEnrollmentSubjectRef{}}
-	remaining, diagnostics = legacyFactsOutsideAgreementCoverage([]calendariusmodels.FinancialCommitmentFact{fact}, []calendariusmodels.FinancialAgreementChargeFact{charge})
+	coverage = facadeAgreementCoverage(charge)
+	remaining, diagnostics = legacyFactsOutsideAgreementCoverage([]calendariusmodels.FinancialCommitmentFact{fact}, []calendariusmodels.FinancialAgreementCoverageFact{coverage})
 	if len(remaining) != 0 || len(diagnostics) != 0 {
 		t.Fatalf("whole-happening coverage retained legacy fact: remaining=%+v diagnostics=%+v", remaining, diagnostics)
 	}

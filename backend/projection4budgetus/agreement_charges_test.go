@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
+	"github.com/sneat-co/sneat-ext-contracts/splitus/contract4splitus"
 )
 
 func agreementCharge(id, direction string, amount int64) calendariusmodels.FinancialAgreementChargeFact {
@@ -32,7 +33,7 @@ func TestAddFinancialAgreementChargesSeparatesExpenseIncomeAndTransfer(t *testin
 		agreementCharge("income", calendariusmodels.FinancialChargeDirectionIncome, 3000),
 		agreementCharge("transfer", calendariusmodels.FinancialChargeDirectionTransfer, 2000),
 	}
-	if err := AddFinancialAgreementCharges(&projection, charges); err != nil {
+	if err := AddFinancialAgreementCharges(&projection, charges, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(projection.Totals) != 1 || len(projection.Effects) != 3 {
@@ -60,7 +61,7 @@ func TestAddFinancialAgreementChargesPreservesOwnerQualifiedIdentity(t *testing.
 	projection := SourceProjection{Effects: []SourceEffect{}, Totals: []CurrencySourceTotals{}}
 	charge := agreementCharge("charge-1", calendariusmodels.FinancialChargeDirectionExpense, 1500)
 	charge.OccurrenceID = "lesson-2026-09-03"
-	if err := AddFinancialAgreementCharges(&projection, []calendariusmodels.FinancialAgreementChargeFact{charge}); err != nil {
+	if err := AddFinancialAgreementCharges(&projection, []calendariusmodels.FinancialAgreementChargeFact{charge}, nil); err != nil {
 		t.Fatal(err)
 	}
 	effect := projection.Effects[0]
@@ -72,6 +73,76 @@ func TestAddFinancialAgreementChargesPreservesOwnerQualifiedIdentity(t *testing.
 	}
 }
 
+func TestAddFinancialAgreementChargesReconcilesExactImmutableSplitusIdentity(t *testing.T) {
+	charge := agreementCharge("charge-1", calendariusmodels.FinancialChargeDirectionExpense, 12000)
+	charge.ReportingSpaceID = "space_1"
+	charge.OccurrenceID = "owner-month"
+	bill := validSourceBill("bill-1", charge.OccurrenceID, "117.00")
+	bill.RecurringOccurrence.HappeningID = charge.HappeningID
+	bill.ResolvedSourceEffects = []contract4splitus.ResolvedSourceEffectV1{{
+		PriceID: charge.AcceptedPrice.PriceID, PriceRevision: charge.AcceptedPrice.PriceRevision, ExpectedAmount: "120.00", SourceAttributionCaptured: true,
+		OwnerSpaceID: charge.OwnerSpaceID, AgreementID: charge.AgreementID, EnrollmentID: charge.EnrollmentID, ChargeID: charge.ChargeID, OccurrenceID: charge.OccurrenceID,
+		Direction: charge.Direction, TemporalBasis: charge.TemporalBasis, EconomicPeriod: &contract4splitus.BillingPeriodV1{StartDate: charge.EconomicPeriod.StartDate, EndDate: charge.EconomicPeriod.EndDate}, InvoiceReconciliationEligible: true,
+		ContactAttributions: []contract4splitus.SourceAttributionV1{{ID: "child", Amount: "120.00"}},
+		AssetAttributions:   []contract4splitus.SourceAttributionV1{{ID: "studio", Amount: "120.00"}},
+	}}
+	// The owner later corrected the same stable charge from 120 to 130. The
+	// accepted bill keeps its immutable 120 baseline while the current owner
+	// projection remains independently visible.
+	currentExpected := int64(13000)
+	charge.AmountMinor, charge.AcceptedPrice.AmountMinor, charge.AcceptedPrice.PriceRevision = &currentExpected, currentExpected, 2
+	charge.ContactAttributions[0].AmountMinor, charge.AssetAttributions[0].AmountMinor = currentExpected, currentExpected
+
+	legacyBills, err := BillsWithoutReconciledAgreementCharges([]calendariusmodels.FinancialAgreementChargeFact{charge}, []contract4splitus.BillV1{bill})
+	if err != nil || len(legacyBills) != 0 {
+		t.Fatalf("exact bill remained in legacy matching: bills=%+v err=%v", legacyBills, err)
+	}
+	projection := SourceProjection{Effects: []SourceEffect{}, Totals: []CurrencySourceTotals{}}
+	if err = AddFinancialAgreementCharges(&projection, []calendariusmodels.FinancialAgreementChargeFact{charge}, []contract4splitus.BillV1{bill}); err != nil {
+		t.Fatal(err)
+	}
+	if len(projection.Effects) != 1 {
+		t.Fatalf("expected one economic effect, got %+v", projection.Effects)
+	}
+	effect := projection.Effects[0]
+	if effect.Kind != "actual" || effect.Resolution != "reconciled" || effect.BillID != bill.BillID || effect.AmountMinor == nil || *effect.AmountMinor != 11700 || effect.ExpectedMinor == nil || *effect.ExpectedMinor != 13000 || effect.CapturedExpectedMinor == nil || *effect.CapturedExpectedMinor != 12000 || effect.VarianceMinor == nil || *effect.VarianceMinor != -300 || effect.CurrentVarianceMinor == nil || *effect.CurrentVarianceMinor != -1300 {
+		t.Fatalf("reconciled effect=%+v", effect)
+	}
+	if effect.Source.OwnerSpaceID != charge.OwnerSpaceID || effect.Source.AgreementID != charge.AgreementID || effect.Source.EnrollmentID != charge.EnrollmentID || effect.Source.ChargeID != charge.ChargeID {
+		t.Fatalf("immutable identity was lost: %+v", effect.Source)
+	}
+	if len(effect.ExpectedContactShares) != 1 || effect.ExpectedContactShares[0].AmountMinor != 12000 || len(effect.AssetShares) != 1 || effect.AssetShares[0].AmountMinor != 11700 || effect.SourceAttributionBasis != "captured_at_acceptance" {
+		t.Fatalf("captured attribution=%+v", effect)
+	}
+	if len(projection.Totals) != 1 || projection.Totals[0].KnownExpectedMinor == nil || *projection.Totals[0].KnownExpectedMinor != 13000 || projection.Totals[0].RecordedActualMinor == nil || *projection.Totals[0].RecordedActualMinor != 11700 || projection.Totals[0].EffectiveExpenseMinor == nil || *projection.Totals[0].EffectiveExpenseMinor != 11700 {
+		t.Fatalf("reconciled totals=%+v", projection.Totals)
+	}
+}
+
+func TestAgreementChargeBillMatchingRejectsPartialMismatchAndDuplicate(t *testing.T) {
+	charge := agreementCharge("charge-1", calendariusmodels.FinancialChargeDirectionExpense, 12000)
+	charge.ReportingSpaceID, charge.OccurrenceID = "space_1", "owner-month"
+	bill := validSourceBill("bill-1", charge.OccurrenceID, "117.00")
+	bill.RecurringOccurrence.HappeningID = charge.HappeningID
+	bill.ResolvedSourceEffects = []contract4splitus.ResolvedSourceEffectV1{{
+		PriceID: "monthly", PriceRevision: 1, ExpectedAmount: "120.00", SourceAttributionCaptured: true,
+		OwnerSpaceID: charge.OwnerSpaceID, AgreementID: charge.AgreementID, EnrollmentID: charge.EnrollmentID, ChargeID: charge.ChargeID, OccurrenceID: charge.OccurrenceID,
+		Direction: "expense", TemporalBasis: charge.TemporalBasis, EconomicPeriod: &contract4splitus.BillingPeriodV1{StartDate: "2026-09-01", EndDate: "2026-09-30"}, InvoiceReconciliationEligible: true,
+	}}
+	mismatched := bill
+	mismatched.ResolvedSourceEffects = append([]contract4splitus.ResolvedSourceEffectV1(nil), bill.ResolvedSourceEffects...)
+	mismatched.ResolvedSourceEffects[0].AgreementID = "different-agreement"
+	remaining, err := BillsWithoutReconciledAgreementCharges([]calendariusmodels.FinancialAgreementChargeFact{charge}, []contract4splitus.BillV1{mismatched})
+	if err != nil || len(remaining) != 1 {
+		t.Fatalf("mismatched bill was incorrectly reconciled: bills=%+v err=%v", remaining, err)
+	}
+	duplicate := bill
+	duplicate.BillID = "bill-2"
+	if _, err = BillsWithoutReconciledAgreementCharges([]calendariusmodels.FinancialAgreementChargeFact{charge}, []contract4splitus.BillV1{bill, duplicate}); err == nil {
+		t.Fatal("expected duplicate exact bills to be rejected")
+	}
+}
+
 func TestAddFinancialAgreementChargesWithholdsUnavailableAndRejectsDuplicate(t *testing.T) {
 	projection := SourceProjection{Effects: []SourceEffect{}, Totals: []CurrencySourceTotals{}}
 	unavailable := agreementCharge("unknown", calendariusmodels.FinancialChargeDirectionExpense, 100)
@@ -79,7 +150,7 @@ func TestAddFinancialAgreementChargesWithholdsUnavailableAndRejectsDuplicate(t *
 	unavailable.InvoiceReconciliationEligible = false
 	unavailable.ContactAttributions, unavailable.AssetAttributions = []calendariusmodels.FinancialAttribution{}, []calendariusmodels.FinancialAttribution{}
 	unavailable.Diagnostics = []string{"selected_price_unavailable"}
-	if err := AddFinancialAgreementCharges(&projection, []calendariusmodels.FinancialAgreementChargeFact{unavailable}); err != nil {
+	if err := AddFinancialAgreementCharges(&projection, []calendariusmodels.FinancialAgreementChargeFact{unavailable}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if projection.Totals[0].Status != "incomplete" || projection.Totals[0].KnownExpectedMinor != nil || projection.Totals[0].KnownExpectedIncomeMinor != nil || projection.Effects[0].Resolution != "unavailable" {
@@ -87,7 +158,7 @@ func TestAddFinancialAgreementChargesWithholdsUnavailableAndRejectsDuplicate(t *
 	}
 	duplicate := agreementCharge("same", calendariusmodels.FinancialChargeDirectionExpense, 100)
 	projection = SourceProjection{Effects: []SourceEffect{}, Totals: []CurrencySourceTotals{}}
-	if err := AddFinancialAgreementCharges(&projection, []calendariusmodels.FinancialAgreementChargeFact{duplicate, duplicate}); err == nil {
+	if err := AddFinancialAgreementCharges(&projection, []calendariusmodels.FinancialAgreementChargeFact{duplicate, duplicate}, nil); err == nil {
 		t.Fatal("expected duplicate owner charge identity to fail")
 	}
 }
@@ -101,7 +172,7 @@ func TestAddFinancialAgreementChargesAcceptsZeroNormalizedRoundingAndChecksAggre
 	zero.InvoiceReconciliationEligible = false
 	zero.ContactAttributions, zero.AssetAttributions = []calendariusmodels.FinancialAttribution{}, []calendariusmodels.FinancialAttribution{}
 	projection := SourceProjection{Effects: []SourceEffect{}, Totals: []CurrencySourceTotals{}}
-	if err := AddFinancialAgreementCharges(&projection, []calendariusmodels.FinancialAgreementChargeFact{zero}); err != nil {
+	if err := AddFinancialAgreementCharges(&projection, []calendariusmodels.FinancialAgreementChargeFact{zero}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(projection.Effects) != 1 || projection.Effects[0].AmountMinor == nil || *projection.Effects[0].AmountMinor != 0 || *projection.Totals[0].KnownExpectedMinor != 0 {
@@ -111,7 +182,7 @@ func TestAddFinancialAgreementChargesAcceptsZeroNormalizedRoundingAndChecksAggre
 	first := agreementCharge("maximum-1", calendariusmodels.FinancialChargeDirectionExpense, 9_007_199_254_740_991)
 	second := agreementCharge("maximum-2", calendariusmodels.FinancialChargeDirectionExpense, 9_007_199_254_740_991)
 	projection = SourceProjection{Effects: []SourceEffect{}, Totals: []CurrencySourceTotals{}}
-	if err := AddFinancialAgreementCharges(&projection, []calendariusmodels.FinancialAgreementChargeFact{first, second}); err == nil {
+	if err := AddFinancialAgreementCharges(&projection, []calendariusmodels.FinancialAgreementChargeFact{first, second}, nil); err == nil {
 		t.Fatal("expected checked aggregate overflow")
 	}
 }
@@ -133,7 +204,7 @@ func TestAddFinancialAgreementChargesRebuildsMultipleCurrencyTotalsWithoutAliasi
 		charge.Currency, charge.AcceptedPrice.Currency = value.currency, value.currency
 		charges = append(charges, charge)
 	}
-	if err := AddFinancialAgreementCharges(&projection, charges); err != nil {
+	if err := AddFinancialAgreementCharges(&projection, charges, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(projection.Totals) != 3 || projection.Totals[0].Currency != "EUR" || projection.Totals[1].Currency != "GBP" || projection.Totals[2].Currency != "USD" {

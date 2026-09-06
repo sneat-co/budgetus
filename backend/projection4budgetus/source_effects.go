@@ -370,7 +370,7 @@ func ProjectSourceEffects(candidates []calendariusmodels.FinancialOccurrenceCand
 
 func resolvedSourceEffect(bill contract4splitus.BillV1, priceID string) *contract4splitus.ResolvedSourceEffectV1 {
 	for i := range bill.ResolvedSourceEffects {
-		if bill.ResolvedSourceEffects[i].PriceID == priceID {
+		if bill.ResolvedSourceEffects[i].PriceID == priceID && !hasExactAgreementIdentity(bill.ResolvedSourceEffects[i]) {
 			return &bill.ResolvedSourceEffects[i]
 		}
 	}
@@ -398,7 +398,7 @@ func compatibleBills(candidate calendariusmodels.FinancialOccurrenceCandidate, b
 		bill := bills[i]
 		priceCompatible := uniqueLegacySource && len(bill.ResolvedSourceEffects) == 0
 		for _, resolved := range bill.ResolvedSourceEffects {
-			if resolved.PriceID == candidate.PriceID {
+			if resolved.PriceID == candidate.PriceID && !hasExactAgreementIdentity(resolved) {
 				priceCompatible = true
 				break
 			}

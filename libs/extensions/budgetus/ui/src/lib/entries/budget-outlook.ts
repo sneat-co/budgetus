@@ -60,6 +60,9 @@ export interface IBudgetSourcePeriodTotals {
   readonly knownExpectedMinor?: number;
   readonly recordedActualMinor?: number;
   readonly effectiveExpenseMinor?: number;
+  readonly knownExpectedIncomeMinor?: number;
+  readonly recordedActualIncomeMinor?: number;
+  readonly effectiveIncomeMinor?: number;
   readonly status: BudgetSourceCompleteness;
 }
 
@@ -68,6 +71,9 @@ export interface IBudgetSourceAttributionTotals {
   readonly knownExpectedMinor?: number;
   readonly recordedActualMinor?: number;
   readonly effectiveExpenseMinor?: number;
+  readonly knownExpectedIncomeMinor?: number;
+  readonly recordedActualIncomeMinor?: number;
+  readonly effectiveIncomeMinor?: number;
   readonly status: BudgetSourceCompleteness;
   readonly regularMonthlyMinor?: number;
   readonly months: readonly IBudgetSourcePeriodTotals[];
@@ -78,6 +84,9 @@ export interface IBudgetSourceCurrencyOutlook {
   readonly knownExpectedMinor?: number;
   readonly recordedActualMinor?: number;
   readonly effectiveExpenseMinor?: number;
+  readonly knownExpectedIncomeMinor?: number;
+  readonly recordedActualIncomeMinor?: number;
+  readonly effectiveIncomeMinor?: number;
   readonly status: BudgetSourceCompleteness;
   readonly regularMonthlyMinor?: number;
   readonly mostExpensiveMonthISO?: string;
@@ -87,6 +96,10 @@ export interface IBudgetSourceCurrencyOutlook {
 }
 
 export interface IBudgetSourceIdentity {
+  readonly ownerSpaceID?: string;
+  readonly agreementID?: string;
+  readonly enrollmentID?: string;
+  readonly chargeID?: string;
   readonly happeningID: string;
   readonly occurrenceID: string;
   readonly priceID?: string;
@@ -141,6 +154,7 @@ export interface IBudgetDebtusStatus {
 export interface IBudgetSourceEffect {
   readonly effectID: string;
   readonly kind: 'expected' | 'actual';
+  readonly direction?: 'expense' | 'income' | 'transfer';
   readonly resolution: string;
   readonly source: IBudgetSourceIdentity;
   readonly owner: IBudgetSourceOwner;

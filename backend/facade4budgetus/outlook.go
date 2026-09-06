@@ -81,12 +81,18 @@ func (s OutlookService) Get(ctx facade.ContextWithUser, request dto4budgetus.Out
 	}
 	userID := ctx.User().GetUserID()
 	charges := make([]calendariusmodels.FinancialAgreementChargeFact, 0)
+	coverages := make([]calendariusmodels.FinancialAgreementCoverageFact, 0)
 	chargesComplete, chargesReason := true, ""
 	agreementChargesConfigured := s.FinancialAgreementCharges != nil
 	if agreementChargesConfigured {
-		charges, chargesComplete, chargesReason = s.loadAgreementCharges(ctx, userID, request)
+		charges, coverages, chargesComplete, chargesReason = s.loadAgreementCharges(ctx, userID, request)
 	}
-	candidates, occurrenceProvenance, calendarComplete, calendarReason := s.loadCommitments(ctx, userID, request, charges)
+	coverageForProjection := coverages
+	if !chargesComplete {
+		// Partial coverage authority must never suppress a source catalog fact.
+		coverageForProjection = []calendariusmodels.FinancialAgreementCoverageFact{}
+	}
+	candidates, occurrenceProvenance, calendarComplete, calendarReason := s.loadCommitments(ctx, userID, request, coverageForProjection)
 	bills, billsComplete, billsReason := s.loadBills(ctx, userID, request)
 	renewals, renewalsComplete, renewalsReason := s.loadFinancialRenewals(ctx, request)
 	overrides, overridesComplete, overrideErr := loadOutlookOverridesForService(ctx, request.SpaceID)
@@ -114,13 +120,17 @@ func (s OutlookService) Get(ctx facade.ContextWithUser, request dto4budgetus.Out
 	if !chargesComplete && request.Cursor != "" {
 		return dto4budgetus.OutlookResponse{}, fmt.Errorf("%w: agreement charge source changed or is incomplete; refresh from the first page", ErrInvalidOutlookRequest)
 	}
-	projection, err := projection4budgetus.ProjectSourceEffects(candidates, bills)
+	legacyBills, err := projection4budgetus.BillsWithoutReconciledAgreementCharges(charges, bills)
+	if err != nil {
+		return dto4budgetus.OutlookResponse{}, fmt.Errorf("match Splitus bills to owner financial agreement charges: %w", err)
+	}
+	projection, err := projection4budgetus.ProjectSourceEffects(candidates, legacyBills)
 	if err != nil {
 		return dto4budgetus.OutlookResponse{}, fmt.Errorf("project owner financial effects: %w", err)
 	}
 	projection4budgetus.AttachOccurrenceProvenance(&projection, occurrenceProvenance)
 	projection4budgetus.SetProjectionSpaceOwner(&projection, string(request.SpaceID))
-	if err = projection4budgetus.AddFinancialAgreementCharges(&projection, charges); err != nil {
+	if err = projection4budgetus.AddFinancialAgreementCharges(&projection, charges, bills); err != nil {
 		return dto4budgetus.OutlookResponse{}, fmt.Errorf("project owner financial agreement charges: %w", err)
 	}
 	if err = applyHappeningOverrides(&projection, overrides); err != nil {
@@ -314,7 +324,7 @@ func loadOutlookOverrides(ctx facade.ContextWithUser, spaceID coretypes.SpaceID)
 	return overrides, complete, err
 }
 
-func (s OutlookService) loadCommitments(ctx context.Context, userID string, request dto4budgetus.OutlookRequest, charges []calendariusmodels.FinancialAgreementChargeFact) ([]calendariusmodels.FinancialOccurrenceCandidate, map[projection4budgetus.SourceIdentity]projection4budgetus.OccurrenceProvenance, bool, string) {
+func (s OutlookService) loadCommitments(ctx context.Context, userID string, request dto4budgetus.OutlookRequest, coverages []calendariusmodels.FinancialAgreementCoverageFact) ([]calendariusmodels.FinancialOccurrenceCandidate, map[projection4budgetus.SourceIdentity]projection4budgetus.OccurrenceProvenance, bool, string) {
 	if s.FinancialCommitments == nil {
 		return []calendariusmodels.FinancialOccurrenceCandidate{}, map[projection4budgetus.SourceIdentity]projection4budgetus.OccurrenceProvenance{}, false, "provider_unavailable"
 	}
@@ -347,7 +357,7 @@ func (s OutlookService) loadCommitments(ctx context.Context, userID string, requ
 		seenCursors[page.NextCursor] = struct{}{}
 		query.Cursor = page.NextCursor
 	}
-	facts, coverageDiagnostics := legacyFactsOutsideAgreementCoverage(facts, charges)
+	facts, coverageDiagnostics := legacyFactsOutsideAgreementCoverage(facts, coverages)
 	items, provenance, diagnostics, err := projection4budgetus.ProjectFinancialCommitmentsWithProvenance(facts)
 	if err != nil {
 		return nil, nil, false, "invalid_owner_record"
@@ -370,26 +380,26 @@ type agreementEnrollmentCoverage struct {
 }
 
 // legacyFactsOutsideAgreementCoverage removes a legacy catalog projection only
-// when an owner-issued charge proves that the selected agreement covers the
+// when owner-issued coverage proves that the selected agreement governs the
 // same whole happening or every subject attributed by the legacy fact. Partial
 // subject coverage stays visible and makes the source incomplete; subtracting
 // one subject's share would invent financial semantics the owner did not issue.
-func legacyFactsOutsideAgreementCoverage(facts []calendariusmodels.FinancialCommitmentFact, charges []calendariusmodels.FinancialAgreementChargeFact) ([]calendariusmodels.FinancialCommitmentFact, []string) {
+func legacyFactsOutsideAgreementCoverage(facts []calendariusmodels.FinancialCommitmentFact, coverages []calendariusmodels.FinancialAgreementCoverageFact) ([]calendariusmodels.FinancialCommitmentFact, []string) {
 	coverage := make(map[string]*agreementEnrollmentCoverage)
-	for _, charge := range charges {
-		if charge.EnrollmentScope == nil {
+	for _, ownerCoverage := range coverages {
+		if ownerCoverage.EnrollmentScope == nil {
 			continue
 		}
-		key := charge.OwnerSpaceID + "\x00" + charge.HappeningID
+		key := ownerCoverage.OwnerSpaceID + "\x00" + ownerCoverage.HappeningID
 		item := coverage[key]
 		if item == nil {
 			item = &agreementEnrollmentCoverage{subjects: make(map[string]struct{})}
 			coverage[key] = item
 		}
-		if charge.EnrollmentScope.Kind == calendariusmodels.FinancialEnrollmentScopeWholeHappening {
+		if ownerCoverage.EnrollmentScope.Kind == calendariusmodels.FinancialEnrollmentScopeWholeHappening {
 			item.whole = true
 		}
-		for _, subject := range charge.EnrollmentScope.Subjects {
+		for _, subject := range ownerCoverage.EnrollmentScope.Subjects {
 			item.subjects[subject.ExtensionID+"\x00"+subject.EntityID] = struct{}{}
 		}
 	}
@@ -438,47 +448,56 @@ func legacyFactSubjects(fact calendariusmodels.FinancialCommitmentFact) map[stri
 	return result
 }
 
-func (s OutlookService) loadAgreementCharges(ctx context.Context, userID string, request dto4budgetus.OutlookRequest) ([]calendariusmodels.FinancialAgreementChargeFact, bool, string) {
+func (s OutlookService) loadAgreementCharges(ctx context.Context, userID string, request dto4budgetus.OutlookRequest) ([]calendariusmodels.FinancialAgreementChargeFact, []calendariusmodels.FinancialAgreementCoverageFact, bool, string) {
 	if s.FinancialAgreementCharges == nil {
-		return []calendariusmodels.FinancialAgreementChargeFact{}, false, "provider_unavailable"
+		return []calendariusmodels.FinancialAgreementChargeFact{}, []calendariusmodels.FinancialAgreementCoverageFact{}, false, "provider_unavailable"
 	}
 	query := calendariusmodels.FinancialAgreementChargeQuery{ReportingSpaceID: string(request.SpaceID), FromMonthISO: request.FromMonthISO, Months: request.Months, PageSize: calendariusmodels.MaxFinancialAgreementChargePageSize}
 	charges := make([]calendariusmodels.FinancialAgreementChargeFact, 0)
+	var coverages []calendariusmodels.FinancialAgreementCoverageFact
 	seenCharges := make(map[string]struct{})
 	seenCursors := make(map[string]struct{})
 	snapshotDigest := ""
 	for {
 		page, err := s.FinancialAgreementCharges.ListFinancialAgreementCharges(ctx, userID, query)
 		if err != nil || page.Validate() != nil {
-			return charges, false, "owner_query_failed"
+			return charges, coverages, false, "owner_query_failed"
 		}
 		if !page.SnapshotConsistent {
-			return append(charges, page.Charges...), false, page.IncompleteReason
+			return append(charges, page.Charges...), coverages, false, page.IncompleteReason
 		}
 		if snapshotDigest == "" {
 			snapshotDigest = page.SnapshotDigest
+			coverages = append(make([]calendariusmodels.FinancialAgreementCoverageFact, 0, len(page.Coverages)), page.Coverages...)
 		} else if page.SnapshotDigest != snapshotDigest {
-			return charges, false, "owner_snapshot_changed"
+			return charges, coverages, false, "owner_snapshot_changed"
+		} else if !reflect.DeepEqual(page.Coverages, coverages) {
+			return charges, coverages, false, "invalid_owner_record"
 		}
 		if len(charges) > outlookOwnerRecordLimit-len(page.Charges) {
-			return charges, false, "record_limit"
+			return charges, coverages, false, "record_limit"
+		}
+		for _, coverage := range page.Coverages {
+			if coverage.ReportingSpaceID != string(request.SpaceID) {
+				return nil, nil, false, "invalid_owner_record"
+			}
 		}
 		for _, charge := range page.Charges {
 			if charge.ReportingSpaceID != string(request.SpaceID) {
-				return nil, false, "invalid_owner_record"
+				return nil, nil, false, "invalid_owner_record"
 			}
 			key := charge.OwnerSpaceID + "\x00" + charge.AgreementID + "\x00" + charge.ChargeID
 			if _, exists := seenCharges[key]; exists {
-				return nil, false, "invalid_owner_record"
+				return nil, nil, false, "invalid_owner_record"
 			}
 			seenCharges[key] = struct{}{}
 		}
 		charges = append(charges, page.Charges...)
 		if !page.HasMore {
-			return charges, true, ""
+			return charges, coverages, true, ""
 		}
 		if _, exists := seenCursors[page.NextCursor]; exists || page.NextCursor == query.Cursor {
-			return charges, false, "invalid_owner_cursor"
+			return charges, coverages, false, "invalid_owner_cursor"
 		}
 		seenCursors[page.NextCursor] = struct{}{}
 		query.Cursor = page.NextCursor

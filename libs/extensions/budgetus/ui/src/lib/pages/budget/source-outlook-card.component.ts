@@ -24,6 +24,7 @@ import {
 import { Decimal64p2Pipe } from '@sneat/components';
 import {
   IBudgetOutlookResponse,
+  IBudgetOutlookSourceStatus,
   IBudgetSourceAttributionTotals,
   IBudgetSourceEffect,
 } from '../../entries';
@@ -106,5 +107,13 @@ export class SourceOutlookCardComponent {
     return (
       !this.revealSurprises() && this.surpriseEffectIDs().has(effect.effectID)
     );
+  }
+
+  protected sourceReasonMessage(
+    reason: IBudgetOutlookSourceStatus['reasons'][number],
+  ): string {
+    return reason.code === 'pricing_option_not_selected'
+      ? 'Choose the agreed pricing option for activities with more than one price.'
+      : reason.message;
   }
 }
