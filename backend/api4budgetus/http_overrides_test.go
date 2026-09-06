@@ -75,7 +75,7 @@ var errBoom = errors.New("boom")
 
 // --- Routes ------------------------------------------------------------------
 
-func TestRegisterHttpRoutes_registersBudgetusWriteRoutes(t *testing.T) {
+func TestRegisterHttpRoutes_registersBudgetusBusinessRoutes(t *testing.T) {
 	type reg struct{ method, path string }
 	var got []reg
 	handle := func(method, path string, _ http.HandlerFunc) {
@@ -86,6 +86,7 @@ func TestRegisterHttpRoutes_registersBudgetusWriteRoutes(t *testing.T) {
 
 	want := []reg{
 		{http.MethodPost, "/v0/budgetus/entries_save"},
+		{http.MethodPost, "/v0/budgetus/entries_allocations_preview"},
 		{http.MethodPost, "/v0/budgetus/overrides_set"},
 		{http.MethodPost, "/v0/budgetus/overrides_delete"},
 	}
@@ -99,9 +100,8 @@ func TestRegisterHttpRoutes_registersBudgetusWriteRoutes(t *testing.T) {
 	}
 }
 
-func TestRegisterHttpRoutes_registersNoReadRoutes(t *testing.T) {
-	// Reads are member-gated client Firestore reads, not HTTP. A GET appearing
-	// here would mean that convention had quietly been abandoned.
+func TestRegisterHttpRoutes_registersPostOperations(t *testing.T) {
+	// Mutations and authoritative previews use authenticated POST operations.
 	handle := func(method, path string, _ http.HandlerFunc) {
 		if method != http.MethodPost {
 			t.Errorf("route %s %s is not a POST; reads go through client Firestore", method, path)
