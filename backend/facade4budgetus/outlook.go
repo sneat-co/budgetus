@@ -82,6 +82,19 @@ func (s OutlookService) Get(ctx facade.ContextWithUser, request dto4budgetus.Out
 	if err != nil {
 		return dto4budgetus.OutlookResponse{}, fmt.Errorf("project owner financial effects: %w", err)
 	}
+	reconciliationStatus := dto4budgetus.OutlookSourceStatus{Source: "reconciliation", Status: "complete"}
+	for _, total := range projection.Totals {
+		if total.Status != "complete" {
+			reconciliationStatus.Status = "incomplete"
+			reconciliationStatus.Reason = "unresolved_source_effect"
+			break
+		}
+	}
+	if len(projection.IncompleteReasons) > 0 {
+		reconciliationStatus.Status = "incomplete"
+		reconciliationStatus.Reason = "unresolved_source_effect"
+	}
+	response.SourceOutlook.SourceStatuses = append(response.SourceOutlook.SourceStatuses, reconciliationStatus)
 	response.SourceOutlook.ByCurrency = projection.Totals
 	digest := outlookContentDigest(response.ManualOutlook, projection)
 	offset, err := decodeOutlookCursor(request, digest)

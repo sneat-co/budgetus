@@ -149,9 +149,59 @@ func TestOutlookServiceRejectsInvalidScopeAndProviderConfiguration(t *testing.T)
 	if _, err := (OutlookService{}).Get(userCtx(ctx, testUserID), valid); err == nil {
 		t.Fatal("missing providers accepted")
 	}
-	service := OutlookService{FinancialOccurrences: &outlookOccurrenceSource{}, Bills: &outlookBillSource{}}
+	occurrences := &outlookOccurrenceSource{}
+	bills := &outlookBillSource{}
+	service := OutlookService{FinancialOccurrences: occurrences, Bills: bills}
 	if _, err := service.Get(facade.NewContextWithUserID(ctx, otherUserID), valid); !errors.Is(err, facade.ErrUnauthorized) {
 		t.Fatalf("nonmember error = %v", err)
+	}
+	if len(occurrences.calls) != 0 || len(bills.calls) != 0 {
+		t.Fatalf("owner facts read before membership denial: calendar=%d bills=%d", len(occurrences.calls), len(bills.calls))
+	}
+}
+
+func TestOutlookServiceFirstUseIsUsefulWithoutOwnerRecords(t *testing.T) {
+	ctx, db := newTestDBWithSpace(t, testUserID)
+	seedOutlookEntry(t, ctx, db, "salary", dbo4budgetus.EntrySnapshot{Title: "Salary", Direction: "income", State: "expected", AmountMinor: 300000, Currency: "EUR", Frequency: "monthly", StartDate: "2026-01-01"})
+	seedOutlookEntry(t, ctx, db, "mortgage", dbo4budgetus.EntrySnapshot{Title: "Mortgage", Direction: "expense", State: "expected", AmountMinor: 120000, Currency: "EUR", Frequency: "monthly", StartDate: "2026-01-01"})
+	service := OutlookService{FinancialOccurrences: &outlookOccurrenceSource{}, Bills: &outlookBillSource{}}
+	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10}
+	got, err := service.Get(userCtx(ctx, testUserID), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.ManualOutlook) != 1 || got.ManualOutlook[0].Expected.IncomeMinor != 300000 || got.ManualOutlook[0].Expected.ExpenseMinor != 120000 || got.ManualOutlook[0].Expected.LikelyPositionMinor != 180000 {
+		t.Fatalf("first-use manual summary = %+v", got.ManualOutlook)
+	}
+	if len(got.SourceOutlook.ByCurrency) != 0 || len(got.Details.Items) != 0 || got.SourceOutlook.SourceStatuses[1].Status != "complete" || got.SourceOutlook.SourceStatuses[2].Status != "complete" {
+		t.Fatalf("empty owner sources = %+v", got.SourceOutlook)
+	}
+}
+
+func TestOutlookCursorReplayRechecksMembership(t *testing.T) {
+	ctx, db := newTestDBWithSpace(t, testUserID)
+	expected := int64(100)
+	occurrences := &outlookOccurrenceSource{items: []calendariusmodels.FinancialOccurrenceCandidate{{HappeningID: "h1", OccurrenceID: "o1", Currency: "EUR", ExpectedMinor: &expected, PricingAvailability: calendariusmodels.FinancialPricingAvailable}, {HappeningID: "h2", OccurrenceID: "o2", Currency: "EUR", ExpectedMinor: &expected, PricingAvailability: calendariusmodels.FinancialPricingAvailable}}}
+	service := OutlookService{FinancialOccurrences: occurrences, Bills: &outlookBillSource{}}
+	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 1}
+	first, err := service.Get(userCtx(ctx, testUserID), request)
+	if err != nil || first.Details.NextCursor == "" {
+		t.Fatalf("first page = %+v, %v", first, err)
+	}
+	actor := dbo4userus.NewUserEntry(testUserID)
+	if err := db.Get(ctx, actor.Record); err != nil {
+		t.Fatal(err)
+	}
+	actor.Data.Spaces, actor.Data.SpaceIDs = nil, nil
+	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error { return tx.Set(ctx, actor.Record) }); err != nil {
+		t.Fatal(err)
+	}
+	request.Cursor = first.Details.NextCursor
+	if _, err := service.Get(userCtx(ctx, testUserID), request); !errors.Is(err, facade.ErrUnauthorized) {
+		t.Fatalf("cursor after revocation error = %v", err)
+	}
+	if len(occurrences.calls) != 1 {
+		t.Fatalf("owner source read after revocation: %d calls", len(occurrences.calls))
 	}
 }
 
@@ -169,6 +219,24 @@ func TestOutlookServiceWithholdsOwnerTotalsOnOwnerFailure(t *testing.T) {
 		if len(got.SourceOutlook.ByCurrency) != 0 || len(got.Details.Items) != 0 || got.SourceOutlook.SourceStatuses[1].Status == "complete" && got.SourceOutlook.SourceStatuses[2].Status == "complete" {
 			t.Fatalf("failed owner exposed totals: %+v", got)
 		}
+	}
+}
+
+func TestOutlookServiceReportsIncompleteReconciliation(t *testing.T) {
+	ctx, _ := newTestDBWithSpace(t, testUserID)
+	expected := int64(1000)
+	service := OutlookService{
+		FinancialOccurrences: &outlookOccurrenceSource{items: []calendariusmodels.FinancialOccurrenceCandidate{{HappeningID: "lesson", OccurrenceID: "o", Currency: "EUR", ExpectedMinor: &expected, PricingAvailability: calendariusmodels.FinancialPricingAvailable, CancellationFinancialEffect: "unknown"}}},
+		Bills:                &outlookBillSource{},
+	}
+	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10}
+	got, err := service.Get(userCtx(ctx, testUserID), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := got.SourceOutlook.SourceStatuses[len(got.SourceOutlook.SourceStatuses)-1]
+	if status.Source != "reconciliation" || status.Status != "incomplete" || status.Reason != "unresolved_source_effect" || got.SourceOutlook.ByCurrency[0].EffectiveExpenseMinor != nil {
+		t.Fatalf("reconciliation status = %+v totals=%+v", status, got.SourceOutlook.ByCurrency)
 	}
 }
 
