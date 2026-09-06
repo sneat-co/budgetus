@@ -58,7 +58,7 @@ export type BudgetSourceCompleteness = 'complete' | 'incomplete';
 export interface IBudgetSourcePeriodTotals {
   readonly monthISO: string;
   readonly knownExpectedMinor?: number;
-  readonly recordedActualMinor: number;
+  readonly recordedActualMinor?: number;
   readonly effectiveExpenseMinor?: number;
   readonly status: BudgetSourceCompleteness;
 }
@@ -66,7 +66,7 @@ export interface IBudgetSourcePeriodTotals {
 export interface IBudgetSourceAttributionTotals {
   readonly id: string;
   readonly knownExpectedMinor?: number;
-  readonly recordedActualMinor: number;
+  readonly recordedActualMinor?: number;
   readonly effectiveExpenseMinor?: number;
   readonly status: BudgetSourceCompleteness;
   readonly months: readonly IBudgetSourcePeriodTotals[];
@@ -75,7 +75,7 @@ export interface IBudgetSourceAttributionTotals {
 export interface IBudgetSourceCurrencyOutlook {
   readonly currency: BudgetEntryCurrency;
   readonly knownExpectedMinor?: number;
-  readonly recordedActualMinor: number;
+  readonly recordedActualMinor?: number;
   readonly effectiveExpenseMinor?: number;
   readonly status: BudgetSourceCompleteness;
   readonly regularMonthlyMinor?: number;

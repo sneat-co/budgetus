@@ -43,11 +43,17 @@
       </ion-item>
       <ion-item>
         <ion-label>Recorded actual</ion-label>
-        <ion-note slot="end">{{
-          currency.recordedActualMinor
-            | decimal64p2
-            | currency: currency.currency
-        }}</ion-note>
+        <ion-note slot="end">
+          @if (currency.recordedActualMinor !== undefined) {
+            {{
+              currency.recordedActualMinor
+                | decimal64p2
+                | currency: currency.currency
+            }}
+          } @else {
+            Unavailable
+          }
+        </ion-note>
       </ion-item>
       <ion-item>
         <ion-label>Effective known cost</ion-label>

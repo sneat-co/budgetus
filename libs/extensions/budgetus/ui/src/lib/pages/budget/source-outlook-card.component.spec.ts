@@ -95,6 +95,36 @@ describe('SourceOutlookCardComponent', () => {
     );
   });
 
+  it('does not render a missing actual summary as zero', async () => {
+    await TestBed.configureTestingModule({
+      imports: [SourceOutlookCardComponent],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(SourceOutlookCardComponent);
+    fixture.componentRef.setInput('outlook', {
+      ...responseWithEffectFallback(),
+      sourceOutlook: {
+        sourceStatuses: [],
+        actualBills: [],
+        topExpenses: [],
+        byCurrency: [
+          {
+            currency: 'EUR',
+            status: 'incomplete',
+            months: [],
+            contacts: [],
+            assets: [],
+          },
+        ],
+      },
+    } satisfies IBudgetOutlookResponse);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const text = fixture.nativeElement.textContent.replace(/\s+/g, ' ');
+
+    expect(text).toMatch(/Recorded actual\s*Unavailable/);
+    expect(text).not.toContain('€0.00');
+  });
+
   it('applies the per-device courtesy mask without changing server totals', async () => {
     await TestBed.configureTestingModule({
       imports: [SourceOutlookCardComponent],
