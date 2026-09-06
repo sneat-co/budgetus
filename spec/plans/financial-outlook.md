@@ -229,6 +229,13 @@ same source revisions, including facts outside the first detail page. Capped
 or failed source reads must withhold affected totals instead of returning
 partial sums. Preserve separate manual planned/expected/actual states and
 calendar-month economic periods; do not imply unknown cash payment dates.
+Assert that every monthly expected baseline agrees with its contribution to the
+window total before and after bill reconciliation. Exercise timestamp offsets
+at month boundaries and keep expense rankings currency-specific. Owner paging
+must disclose whether a consistent snapshot was read; a brief-only digest cannot
+certify underlying price or calendar-day changes. Capture accepted source asset
+and contact-role provenance in the bill transaction, and verify that later source
+relationship changes do not rewrite historical attribution.
 
 **Annotation Amendment:** actor=codex; at=2026-09-06T11:49:32Z; reason=Record real invitation acceptance and the direct source resolution review gap; before_sha256=516001523354a089305c2f4b0788a9ecfe45e85ba6eb9dcd780f8f0a5a127a92
 ### Task 7: Reconciliation and import-ready effect contracts

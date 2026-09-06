@@ -374,8 +374,11 @@ explicitly shared household Space. Invitation acceptance binds the second user's
 contact in that shared Space; it does not grant either actor access to the other's
 private finances. This honors the current Debtus contract requiring obligation
 parties to be in the source Space. A bill's existing `recurringOccurrence` points
-to the Calendarius happening that owns the property relationship. Budgetus reads
-that provenance instead of copying asset attribution into another bill model.
+to the Calendarius happening that owns the live property relationship. When the
+bill is accepted, Splitus captures the owner-resolved asset and contact-role links
+alongside its price provenance. This small immutable acceptance snapshot is
+necessary for auditability: moving a happening to another property later must
+not move a historical bill's cost. It is not a synchronized copy of the schedule.
 Whole-Space expense is 100; contact views show owed shares 60/40. Paid-minus-owed
 describes the original bill balance, while current outstanding must come from
 Debtus after repayments. Captured expected amount and current scheduled estimates
@@ -420,8 +423,9 @@ of Calendarius schedules or Splitus bills. No derived transaction collection or
 aggregate cache is introduced. Reconciliation mutations added later must use
 audited server commands with source-revision and allocation-capacity guards.
 
-An accepted Splitus bill retains server-resolved price IDs, price revisions and
-expected amounts as immutable acceptance provenance. The bill command resolves
+An accepted Splitus bill retains server-resolved price IDs, price revisions,
+expected amounts, asset IDs and normalized contact-role links as immutable
+acceptance provenance. The bill command resolves
 these through Calendarius inside its authorized transaction; the client cannot
 assert them. This bounded snapshot explains the accepted bill and is not a
 second schedule. Matching also identifies the covered price effect: adding a
@@ -430,6 +434,10 @@ prices. Older bills without this snapshot remain readable and require an
 unambiguous compatible source effect before replacing an expectation. A later
 revision of the same price retains the accepted bill, with captured and current
 baselines shown separately; it does not recreate the settled expectation.
+Captured source contact roles explain the accepted expectation; the bill's
+paid and owed allocations continue to determine payment responsibility and
+economic shares. Missing legacy attribution snapshots must be disclosed, never
+silently reconstructed from a source's current relationships as historical fact.
 
 Calendarius exposes selected expense prices and occurrence facts through an
 owner read port, preserving active bounds, per-occurrence contacts, cancellations
@@ -438,6 +446,9 @@ those facts. Multiple explicitly expense-marked prices remain additive; an
 unsupported term stays visible with its exclusion reason. Owner query chunking
 must not become a rounding boundary: normalize and allocate a standing price
 over the whole requested window after identifying each source fact once.
+The owner returns the same opaque occurrence identity for selection, acceptance
+and projection. Price identity is a separate dimension of reconciliation;
+Budgetus must not manufacture a different occurrence ID for each reader.
 
 Space totals remain Space totals regardless of who views them. A shared-Space
 bill costs that Space EUR 100; its participants' EUR 60/EUR 40 allocations are
@@ -452,6 +463,16 @@ snapshot: preserve source revisions and observation metadata, and refuse
 uncertain matches. Where one consistent snapshot is needed, expose owner ports
 that participate in a caller-owned DALgo read transaction.
 
+The initial Calendarius and Assetus ports explicitly report
+`snapshotConsistent`. A cursorless result that contains every relevant owner
+record read in one DALgo transaction can report true. Exhausting several pages
+does not prove a stable snapshot: a hash of Calendarius briefs does not cover
+calendar-day cancellations or every underlying source revision. The bounded
+MVP therefore withholds affected aggregates when a multi-page owner read cannot
+prove consistency, while preserving source details and its diagnostic. A future
+owner-wide financial revision, advanced by every relevant mutation, can make
+complete traversal safe without copying schedules into Budgetus.
+
 Summary scope and detail pagination are independent. The server computes each
 summary from all authorized facts matching the requested Space and window before
 slicing detail rows. Changing page size or following a cursor must not change a
@@ -461,6 +482,14 @@ occupy a total field. Detail cursors are bound to the query and source revision
 basis, or explicitly report that the data changed and require a fresh read.
 Tests compare page sizes 1 and 50 with material facts outside the first page,
 and exercise capped sources, concurrent changes and revoked membership.
+Monthly, contact and asset summaries use the same financial effects as the
+whole-window summary, including expected baselines retained after reconciliation.
+Timestamp-based month assignment uses the same UTC boundary as query inclusion
+until an authoritative Space financial timezone is available. Expense rankings
+remain separate by currency; raw amounts in different currencies are not comparable.
+Incomplete bill reads also withhold recorded-actual totals and derived rankings;
+an incomplete calendar read alone does not invalidate a separately complete
+recorded-bill total.
 
 The initial request uses `spaceID`, `fromMonthISO`, `months` (1 through 12),
 `pageSize` and an optional `cursor`. A calendar-month economic outlook is not a
