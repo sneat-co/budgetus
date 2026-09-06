@@ -9,6 +9,10 @@ import {
   observePricedRecurrings,
   resolveLegacyRelated,
 } from './calendarius-budgetus-data-source';
+import {
+  computeBudgetRollup,
+  projectBudgetLineItems,
+} from './budget-projection';
 
 const RANGE = {
   from: new Date(2026, 8, 1),
@@ -77,6 +81,20 @@ describe('Calendarius Budgetus observation', () => {
     );
     expect(resolved.memberIDs).toEqual(['alice']);
     expect(resolved.relatedAssets).toEqual([{ assetID: 'house' }]);
+    const lines = projectBudgetLineItems([], [resolved], {
+      fromMonthISO: '2026-09',
+      months: 1,
+    });
+    expect(lines[0].memberAllocations).toEqual([
+      {
+        memberID: 'alice',
+        amount: { currency: 'EUR', value: 12000 },
+      },
+    ]);
+    expect(
+      computeBudgetRollup(lines, { fromMonthISO: '2026-09', months: 1 })
+        .byCurrency[0].byMember[0].memberID,
+    ).toBe('alice');
   });
 
   it('does not re-read a teacher-only brief as if its links were lost', () => {

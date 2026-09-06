@@ -63,6 +63,7 @@ interface ISinglesRead {
 }
 
 const SINGLES_CAP = 100;
+const LEGACY_RELATED_FALLBACK_CAP = 50;
 
 const CADENCE_BY_REPEATS: Readonly<
   Partial<Record<CalendariusRepeatPeriod, RepeatPeriod>>
@@ -150,10 +151,16 @@ export class CalendariusBudgetusDataSource extends BudgetusDataSource {
           range,
           space.id,
         );
-        const missingRelatedIDs = legacyRelatedFallbackIDs(
+        const allMissingRelatedIDs = legacyRelatedFallbackIDs(
           record.dbo?.recurringHappenings,
           recurrings.items,
         );
+        const missingRelatedIDs = allMissingRelatedIDs.slice(
+          0,
+          LEGACY_RELATED_FALLBACK_CAP,
+        );
+        const legacyFallbackCapped =
+          allMissingRelatedIDs.length > LEGACY_RELATED_FALLBACK_CAP;
         const resolved$ = missingRelatedIDs.length
           ? combineLatest(
               missingRelatedIDs.map((happeningID) =>
@@ -193,6 +200,14 @@ export class CalendariusBudgetusDataSource extends BudgetusDataSource {
                     },
                   ]
                 : []),
+              ...(legacyFallbackCapped
+                ? [
+                    {
+                      code: 'occurrence-cap-reached' as const,
+                      message: `Legacy happening attribution reached the ${LEGACY_RELATED_FALLBACK_CAP}-record fallback cap.`,
+                    },
+                  ]
+                : []),
               ...(singles.capped
                 ? [
                     {
@@ -210,8 +225,17 @@ export class CalendariusBudgetusDataSource extends BudgetusDataSource {
                   ? ('partial' as const)
                   : recurrings.status.state,
                 ...(reasons.length ? { reasons } : {}),
-                ...(singles.capped
-                  ? { cap: { limit: SINGLES_CAP, observed: SINGLES_CAP } }
+                ...(singles.capped || legacyFallbackCapped
+                  ? {
+                      cap: {
+                        limit: singles.capped
+                          ? SINGLES_CAP
+                          : LEGACY_RELATED_FALLBACK_CAP,
+                        observed: singles.capped
+                          ? SINGLES_CAP
+                          : LEGACY_RELATED_FALLBACK_CAP,
+                      },
+                    }
                   : {}),
               },
             };
@@ -378,7 +402,9 @@ export function observePricedRecurrings(
           ...occurrence,
           memberIDs: hasLinkedContacts(adjustedPayers)
             ? adjustedPayers.payerContactIDs
-            : basePayers.payerContactIDs,
+            : hasLinkedContacts(basePayers)
+              ? basePayers.payerContactIDs
+              : undefined,
         };
       });
       if (occurrences.some((occurrence) => occurrence.canceled)) {
