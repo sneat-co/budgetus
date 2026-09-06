@@ -27,14 +27,21 @@ type ManualStateOutlook struct {
 	Actual   ManualStateTotals `json:"actual"`
 }
 
+type ManualMonthOutlook struct {
+	MonthISO string `json:"monthISO"`
+	ManualStateOutlook
+}
+
 type ManualAttributionOutlook struct {
 	ID string `json:"id"`
 	ManualStateOutlook
+	Months []ManualMonthOutlook `json:"months,omitempty"`
 }
 
 type ManualCurrencyOutlook struct {
 	Currency string `json:"currency"`
 	ManualStateOutlook
+	Months   []ManualMonthOutlook       `json:"months,omitempty"`
 	Contacts []ManualAttributionOutlook `json:"contacts,omitempty"`
 	Assets   []ManualAttributionOutlook `json:"assets,omitempty"`
 }
@@ -55,9 +62,9 @@ func ProjectManualEntries(entries []dbo4budgetus.EntrySnapshot, window ManualEnt
 	}
 
 	type currencyAccumulator struct {
-		states   ManualStateOutlook
-		contacts map[string]*ManualStateOutlook
-		assets   map[string]*ManualStateOutlook
+		manualBreakdownAccumulator
+		contacts map[string]*manualBreakdownAccumulator
+		assets   map[string]*manualBreakdownAccumulator
 	}
 	byCurrency := make(map[string]*currencyAccumulator)
 	for i, entry := range entries {
@@ -69,30 +76,29 @@ func ProjectManualEntries(entries []dbo4budgetus.EntrySnapshot, window ManualEnt
 		if err := entry.Validate(); err != nil {
 			return nil, fmt.Errorf("manual entry %d is invalid: %w", i, err)
 		}
-		occurrences, err := manualEntryOccurrenceCount(entry, windowStart, window.Months)
+		occurrences, err := manualEntryOccurrences(entry, windowStart, window.Months)
 		if err != nil {
 			return nil, fmt.Errorf("manual entry %d occurrence count: %w", i, err)
 		}
-		if occurrences == 0 {
+		if len(occurrences) == 0 {
 			continue
-		}
-		amount, err := checkedManualProduct(entry.AmountMinor, int64(occurrences))
-		if err != nil {
-			return nil, fmt.Errorf("manual entry %d total: %w", i, err)
 		}
 		acc := byCurrency[entry.Currency]
 		if acc == nil {
-			acc = &currencyAccumulator{contacts: make(map[string]*ManualStateOutlook), assets: make(map[string]*ManualStateOutlook)}
+			acc = &currencyAccumulator{manualBreakdownAccumulator: manualBreakdownAccumulator{months: make(map[string]*ManualStateOutlook)}, contacts: make(map[string]*manualBreakdownAccumulator), assets: make(map[string]*manualBreakdownAccumulator)}
 			byCurrency[entry.Currency] = acc
 		}
-		if err := addManualAmount(&acc.states, entry.State, entry.Direction, amount); err != nil {
-			return nil, fmt.Errorf("manual entry %d currency total: %w", i, err)
-		}
-		if err := addManualAllocations(acc.contacts, entry.Allocations.Contacts, entry, occurrences); err != nil {
-			return nil, fmt.Errorf("manual entry %d contact attribution: %w", i, err)
-		}
-		if err := addManualAllocations(acc.assets, entry.Allocations.Assets, entry, occurrences); err != nil {
-			return nil, fmt.Errorf("manual entry %d asset attribution: %w", i, err)
+		for _, occurrence := range occurrences {
+			monthISO := occurrence.Format("2006-01")
+			if err := addManualBreakdownAmount(&acc.manualBreakdownAccumulator, monthISO, entry.State, entry.Direction, entry.AmountMinor); err != nil {
+				return nil, fmt.Errorf("manual entry %d currency total: %w", i, err)
+			}
+			if err := addManualAllocations(acc.contacts, entry.Allocations.Contacts, entry, monthISO); err != nil {
+				return nil, fmt.Errorf("manual entry %d contact attribution: %w", i, err)
+			}
+			if err := addManualAllocations(acc.assets, entry.Allocations.Assets, entry, monthISO); err != nil {
+				return nil, fmt.Errorf("manual entry %d asset attribution: %w", i, err)
+			}
 		}
 	}
 
@@ -107,6 +113,7 @@ func ProjectManualEntries(entries []dbo4budgetus.EntrySnapshot, window ManualEnt
 		result = append(result, ManualCurrencyOutlook{
 			Currency:           currency,
 			ManualStateOutlook: acc.states,
+			Months:             sortedManualMonths(acc.months),
 			Contacts:           sortedManualAttributions(acc.contacts),
 			Assets:             sortedManualAttributions(acc.assets),
 		})
@@ -114,19 +121,19 @@ func ProjectManualEntries(entries []dbo4budgetus.EntrySnapshot, window ManualEnt
 	return result, nil
 }
 
-func manualEntryOccurrenceCount(entry dbo4budgetus.EntrySnapshot, windowStart time.Time, months int) (int, error) {
+func manualEntryOccurrences(entry dbo4budgetus.EntrySnapshot, windowStart time.Time, months int) ([]time.Time, error) {
 	start, err := time.Parse("2006-01-02", entry.StartDate)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	var end time.Time
 	if entry.EndDate != "" {
 		end, err = time.Parse("2006-01-02", entry.EndDate)
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 	}
-	count := 0
+	result := make([]time.Time, 0, months)
 	for offset := 0; offset < months; offset++ {
 		month := windowStart.AddDate(0, offset, 0)
 		if month.Before(time.Date(start.Year(), start.Month(), 1, 0, 0, 0, 0, time.UTC)) {
@@ -144,9 +151,9 @@ func manualEntryOccurrenceCount(entry dbo4budgetus.EntrySnapshot, windowStart ti
 		if occurrence.Before(start) || (!end.IsZero() && occurrence.After(end)) {
 			continue
 		}
-		count++
+		result = append(result, occurrence)
 	}
-	return count, nil
+	return result, nil
 }
 
 func parseManualMonth(value string) (time.Time, error) {
@@ -160,22 +167,35 @@ func parseManualMonth(value string) (time.Time, error) {
 	return month, nil
 }
 
-func addManualAllocations(target map[string]*ManualStateOutlook, allocations []dbo4budgetus.Allocation, entry dbo4budgetus.EntrySnapshot, occurrences int) error {
+type manualBreakdownAccumulator struct {
+	states ManualStateOutlook
+	months map[string]*ManualStateOutlook
+}
+
+func addManualAllocations(target map[string]*manualBreakdownAccumulator, allocations []dbo4budgetus.Allocation, entry dbo4budgetus.EntrySnapshot, monthISO string) error {
 	for _, allocation := range allocations {
-		amount, err := checkedManualProduct(allocation.AmountMinor, int64(occurrences))
-		if err != nil {
-			return err
+		breakdown := target[allocation.ID]
+		if breakdown == nil {
+			breakdown = &manualBreakdownAccumulator{months: make(map[string]*ManualStateOutlook)}
+			target[allocation.ID] = breakdown
 		}
-		states := target[allocation.ID]
-		if states == nil {
-			states = &ManualStateOutlook{}
-			target[allocation.ID] = states
-		}
-		if err := addManualAmount(states, entry.State, entry.Direction, amount); err != nil {
+		if err := addManualBreakdownAmount(breakdown, monthISO, entry.State, entry.Direction, allocation.AmountMinor); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func addManualBreakdownAmount(outlook *manualBreakdownAccumulator, monthISO, state, direction string, amount int64) error {
+	if err := addManualAmount(&outlook.states, state, direction, amount); err != nil {
+		return err
+	}
+	month := outlook.months[monthISO]
+	if month == nil {
+		month = new(ManualStateOutlook)
+		outlook.months[monthISO] = month
+	}
+	return addManualAmount(month, state, direction, amount)
 }
 
 func addManualAmount(outlook *ManualStateOutlook, state, direction string, amount int64) error {
@@ -219,7 +239,7 @@ func checkedManualSum(left, right int64) (int64, error) {
 	return left + right, nil
 }
 
-func sortedManualAttributions(values map[string]*ManualStateOutlook) []ManualAttributionOutlook {
+func sortedManualAttributions(values map[string]*manualBreakdownAccumulator) []ManualAttributionOutlook {
 	ids := make([]string, 0, len(values))
 	for id := range values {
 		ids = append(ids, id)
@@ -227,7 +247,20 @@ func sortedManualAttributions(values map[string]*ManualStateOutlook) []ManualAtt
 	sort.Strings(ids)
 	result := make([]ManualAttributionOutlook, 0, len(ids))
 	for _, id := range ids {
-		result = append(result, ManualAttributionOutlook{ID: id, ManualStateOutlook: *values[id]})
+		result = append(result, ManualAttributionOutlook{ID: id, ManualStateOutlook: values[id].states, Months: sortedManualMonths(values[id].months)})
+	}
+	return result
+}
+
+func sortedManualMonths(values map[string]*ManualStateOutlook) []ManualMonthOutlook {
+	months := make([]string, 0, len(values))
+	for month := range values {
+		months = append(months, month)
+	}
+	sort.Strings(months)
+	result := make([]ManualMonthOutlook, 0, len(months))
+	for _, month := range months {
+		result = append(result, ManualMonthOutlook{MonthISO: month, ManualStateOutlook: *values[month]})
 	}
 	return result
 }
