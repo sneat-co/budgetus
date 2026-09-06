@@ -1,0 +1,181 @@
+import { TestBed } from '@angular/core/testing';
+import { describe, expect, it } from 'vitest';
+import { IBudgetOutlookResponse } from '../../entries';
+import { SourceOutlookCardComponent } from './source-outlook-card.component';
+
+describe('SourceOutlookCardComponent', () => {
+  it('renders unavailable totals and server source failures without summing detail rows', async () => {
+    await TestBed.configureTestingModule({
+      imports: [SourceOutlookCardComponent],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(SourceOutlookCardComponent);
+    fixture.componentRef.setInput('outlook', {
+      fromMonthISO: '2026-09',
+      months: 1,
+      manualOutlook: [],
+      sourceOutlook: {
+        sourceStatuses: [
+          {
+            source: 'calendarius',
+            status: 'incomplete',
+            reason: 'record_limit',
+            sourceID: 'calendarius',
+            state: 'incomplete',
+            reasons: [{ code: 'record_limit', message: 'record limit' }],
+            queryWindow: { fromMonthISO: '2026-09', months: 1 },
+            cap: 64,
+          },
+        ],
+        byCurrency: [
+          {
+            currency: 'EUR',
+            recordedActualMinor: 10_000,
+            status: 'incomplete',
+            months: [
+              {
+                monthISO: '2026-09',
+                recordedActualMinor: 10_000,
+                status: 'incomplete',
+              },
+            ],
+            contacts: [],
+            assets: [],
+          },
+        ],
+        actualBills: [],
+        topExpenses: [],
+      },
+      details: {
+        items: [
+          {
+            effectID: 'detail-is-not-a-total',
+            kind: 'actual',
+            resolution: 'not_applicable',
+            source: { happeningID: '', occurrenceID: '' },
+            owner: {
+              extensionID: 'splitus',
+              entityType: 'bill',
+              entityID: 'bill-1',
+              spaceID: 'space-1',
+            },
+            title: 'Visible detail',
+            currency: 'EUR',
+            amountMinor: 99_999,
+            periodStartDate: '2026-09-01',
+            periodEndDate: '2026-09-30',
+            attributionStatus: 'complete',
+          },
+        ],
+        nextCursor: 'next',
+      },
+    } satisfies IBudgetOutlookResponse);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const text = fixture.nativeElement.textContent.replace(/\s+/g, ' ');
+
+    expect(text).toContain('calendarius source is incomplete');
+    expect(text).toContain('Known expected Unavailable');
+    expect(text).toContain('Effective known cost Unavailable');
+    expect(text).toMatch(/Recorded actual\s*€100\.00/);
+    expect(text).toContain('Summary totals above already use');
+    expect(text).not.toContain('€999.99 over');
+  });
+
+  it('labels current owner attribution as an incomplete historic fallback', async () => {
+    await TestBed.configureTestingModule({
+      imports: [SourceOutlookCardComponent],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(SourceOutlookCardComponent);
+    fixture.componentRef.setInput('outlook', responseWithEffectFallback());
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(fixture.nativeElement.textContent).toContain(
+      'historic attribution is incomplete',
+    );
+  });
+
+  it('applies the per-device courtesy mask without changing server totals', async () => {
+    await TestBed.configureTestingModule({
+      imports: [SourceOutlookCardComponent],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(SourceOutlookCardComponent);
+    fixture.componentRef.setInput('outlook', responseWithEffectFallback());
+    fixture.componentRef.setInput(
+      'surpriseEffectIDs',
+      new Set(['splitus:bill:bill-1']),
+    );
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(fixture.nativeElement.textContent).toContain('Hidden surprise');
+    expect(fixture.nativeElement.textContent).not.toContain('Electricity');
+    fixture.componentRef.setInput('revealSurprises', true);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Electricity');
+  });
+
+  it('renders the server effect amount instead of repeating a monthly target', async () => {
+    await TestBed.configureTestingModule({
+      imports: [SourceOutlookCardComponent],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(SourceOutlookCardComponent);
+    const response = responseWithEffectFallback();
+    fixture.componentRef.setInput('outlook', {
+      ...response,
+      details: {
+        items: response.details.items.map((effect) => ({
+          ...effect,
+          amountMinor: 3_000,
+          override: {
+            overrideID: 'happening:h-1:price-1',
+            currentTargetMinor: 12_000,
+            editable: true,
+          },
+        })),
+      },
+    });
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(fixture.nativeElement.textContent).toContain('€30.00');
+    expect(fixture.nativeElement.textContent).not.toContain('€120.00');
+  });
+});
+
+function responseWithEffectFallback(): IBudgetOutlookResponse {
+  return {
+    fromMonthISO: '2026-09',
+    months: 1,
+    manualOutlook: [],
+    sourceOutlook: {
+      sourceStatuses: [],
+      byCurrency: [],
+      actualBills: [],
+      topExpenses: [],
+    },
+    details: {
+      items: [
+        {
+          effectID: 'splitus:bill:bill-1',
+          kind: 'actual',
+          resolution: 'reconciled',
+          source: { happeningID: 'h-1', occurrenceID: 'month:2026-09' },
+          owner: {
+            extensionID: 'splitus',
+            entityType: 'bill',
+            entityID: 'bill-1',
+            spaceID: 'space-1',
+          },
+          title: 'Electricity',
+          currency: 'EUR',
+          amountMinor: 10_000,
+          periodStartDate: '2026-09-01',
+          periodEndDate: '2026-09-30',
+          attributionStatus: 'incomplete',
+          sourceAttributionBasis: 'current_owner_fallback',
+        },
+      ],
+    },
+  };
+}

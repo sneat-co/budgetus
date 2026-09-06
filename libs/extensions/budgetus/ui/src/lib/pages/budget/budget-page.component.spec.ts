@@ -3,6 +3,7 @@ import {
   budgetProjectionResolutionMessage,
   contactNames,
   resolvedLineItemIDs,
+  surpriseEffectIDs,
 } from './budget-page.component';
 
 describe('BudgetPage helpers', () => {
@@ -29,6 +30,67 @@ describe('BudgetPage helpers', () => {
     expect(
       contactNames([{ id: 'contact-1', brief: { type: 'person' } }]),
     ).toEqual({ 'contact-1': 'contact-1' });
+  });
+});
+
+describe('surpriseEffectIDs', () => {
+  it('correlates courtesy flags to authoritative happening effects', () => {
+    const ids = surpriseEffectIDs(
+      {
+        window: { fromMonthISO: '2026-09', months: 1 },
+        excludedItems: [],
+        byCurrency: [
+          {
+            currency: 'EUR',
+            windowTotal: { currency: 'EUR', value: 100 },
+            regularMonthlyTotal: { currency: 'EUR', value: 100 },
+            mostExpensiveMonthISO: '2026-09',
+            byMonth: [
+              {
+                monthISO: '2026-09',
+                total: { currency: 'EUR', value: 100 },
+                items: [
+                  {
+                    id: 'legacy-month-line',
+                    title: 'Gift class',
+                    dateISO: '2026-09-01',
+                    amount: { currency: 'EUR', value: 100 },
+                    source: 'happening',
+                    happeningID: 'h-1',
+                    priceID: 'price-1',
+                    isSurprise: true,
+                  },
+                ],
+              },
+            ],
+            byMember: [],
+          },
+        ],
+      },
+      [
+        {
+          effectID: 'server-effect',
+          kind: 'expected',
+          resolution: 'expected',
+          source: {
+            happeningID: 'h-1',
+            occurrenceID: 'month:2026-09',
+            priceID: 'price-1',
+          },
+          owner: {
+            extensionID: 'calendarius',
+            entityType: 'happening',
+            entityID: 'h-1',
+            spaceID: 'space-1',
+          },
+          title: 'Gift class',
+          periodStartDate: '2026-09-01',
+          periodEndDate: '2026-09-30',
+          attributionStatus: 'complete',
+        },
+      ],
+    );
+    expect([...ids]).toEqual(['server-effect']);
   });
 });
 

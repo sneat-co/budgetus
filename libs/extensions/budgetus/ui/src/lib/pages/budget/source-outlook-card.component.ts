@@ -1,0 +1,79 @@
+import { CurrencyPipe } from '@angular/common';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  input,
+  output,
+} from '@angular/core';
+import {
+  IonBadge,
+  IonCard,
+  IonCardContent,
+  IonCardHeader,
+  IonCardSubtitle,
+  IonCardTitle,
+  IonItem,
+  IonItemDivider,
+  IonItemGroup,
+  IonLabel,
+  IonList,
+  IonNote,
+  IonText,
+} from '@ionic/angular';
+import { Decimal64p2Pipe } from '@sneat/components';
+import {
+  IBudgetOutlookResponse,
+  IBudgetSourceAttributionTotals,
+  IBudgetSourceEffect,
+} from '../../entries';
+
+@Component({
+  selector: 'budgetus-source-outlook-card',
+  templateUrl: './source-outlook-card.component.html',
+  imports: [
+    CurrencyPipe,
+    Decimal64p2Pipe,
+    IonBadge,
+    IonCard,
+    IonCardContent,
+    IonCardHeader,
+    IonCardSubtitle,
+    IonCardTitle,
+    IonItem,
+    IonItemDivider,
+    IonItemGroup,
+    IonLabel,
+    IonList,
+    IonNote,
+    IonText,
+  ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class SourceOutlookCardComponent {
+  readonly outlook = input.required<IBudgetOutlookResponse>();
+  readonly contactNames = input<Readonly<Record<string, string>>>({});
+  readonly assetNames = input<Readonly<Record<string, string>>>({});
+  readonly surpriseEffectIDs = input<ReadonlySet<string>>(new Set());
+  readonly revealSurprises = input(false);
+  readonly editEffect = output<IBudgetSourceEffect>();
+
+  protected name(
+    allocation: IBudgetSourceAttributionTotals,
+    names: Readonly<Record<string, string>>,
+  ): string {
+    return names[allocation.id] || allocation.id;
+  }
+
+  protected effectAmount(effect: IBudgetSourceEffect): number | undefined {
+    // The backend already applies series targets to each effect. A monthly
+    // target can be distributed across several occurrences, so displaying the
+    // raw target here would repeat the whole month on every row.
+    return effect.amountMinor;
+  }
+
+  protected isMasked(effect: IBudgetSourceEffect): boolean {
+    return (
+      !this.revealSurprises() && this.surpriseEffectIDs().has(effect.effectID)
+    );
+  }
+}

@@ -8,9 +8,6 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import {
-  IonAccordion,
-  IonAccordionGroup,
-  IonBadge,
   IonButton,
   IonButtons,
   IonCard,
@@ -22,8 +19,6 @@ import {
   IonHeader,
   IonIcon,
   IonItem,
-  IonItemDivider,
-  IonItemGroup,
   IonLabel,
   IonList,
   IonMenuButton,
@@ -59,12 +54,14 @@ import {
 import { ClassName } from '@sneat/ui';
 import { Subscription } from 'rxjs';
 import { EditBudgetLineModalComponent } from './edit-budget-line-modal.component';
+import { SourceOutlookCardComponent } from './source-outlook-card.component';
 import {
   IBudgetAttributionOption,
   BudgetEntryStore,
   IBudgetEntry,
   IBudgetManualCurrencyOutlook,
   IBudgetOutlookResponse,
+  IBudgetSourceEffect,
   BudgetOutlookService,
   manualOutlookFromResponse,
 } from '../../entries';
@@ -156,14 +153,10 @@ export interface BudgetProjectionResolutionView {
     IonText,
     IonSpinner,
     IonList,
-    IonItemGroup,
-    IonItemDivider,
     IonItem,
     IonLabel,
     IonNote,
-    IonBadge,
-    IonAccordion,
-    IonAccordionGroup,
+    SourceOutlookCardComponent,
   ],
   providers: [
     { provide: ClassName, useValue: 'BudgetPageComponent' },
@@ -199,6 +192,10 @@ export class BudgetPageComponent extends SpaceBaseComponent {
   protected readonly $assets = signal<readonly IBudgetAttributionOption[]>([]);
   protected readonly $contactNames = signal<Readonly<Record<string, string>>>(
     {},
+  );
+  protected readonly assetNames = computed<Readonly<Record<string, string>>>(
+    () =>
+      Object.fromEntries(this.$assets().map(({ id, title }) => [id, title])),
   );
   protected readonly $hasSourceFacts = computed(
     () =>
@@ -247,6 +244,9 @@ export class BudgetPageComponent extends SpaceBaseComponent {
     this.$outlook()?.sourceOutlook.sourceStatuses.find(
       ({ source }) => source === 'budgetus_entries',
     ),
+  );
+  protected readonly $surpriseEffectIDs = computed(() =>
+    surpriseEffectIDs(this.$rollup(), this.$outlook()?.details.items ?? []),
   );
   // Canonical tri-state formula (sneat-specs states.md): loading is "space
   // known, rollup not arrived yet, no error" — distinct from "loaded, empty".
@@ -539,6 +539,25 @@ export class BudgetPageComponent extends SpaceBaseComponent {
     }
   }
 
+  protected editSourceEffect(effect: IBudgetSourceEffect): void {
+    const overrideID = effect.override?.overrideID;
+    const currency = effect.currency;
+    if (!overrideID || !effect.override?.editable || !currency) return;
+    const value = effect.override.currentTargetMinor ?? effect.amountMinor ?? 0;
+    const item: IBudgetLineItem = {
+      id: overrideID,
+      title: effect.title,
+      dateISO: effect.basisDate || effect.periodStartDate,
+      amount: { currency, value },
+      source:
+        effect.owner.extensionID === 'assetus' ? 'asset-renewal' : 'happening',
+      ...(effect.amountMinor === undefined
+        ? { excludedFromTotals: 'no-amount' }
+        : {}),
+    };
+    void this.openEditLineItemModal(item);
+  }
+
   protected async openEditLineItemModal(item: IBudgetLineItem): Promise<void> {
     if (item.isSurprise && !this.$revealSurprises()) {
       // Masked lines cannot be meaningfully edited without revealing them —
@@ -568,6 +587,9 @@ export class BudgetPageComponent extends SpaceBaseComponent {
         item.id,
         data as IBudgetOverridePatch,
       );
+      this.$outlook.set(undefined);
+      this.$outlookError.set(undefined);
+      void this.loadOutlook(spaceID, ++this.outlookGeneration);
       await this.presentToast('Budget updated', false);
     } catch (err) {
       this.errorLogger.logError(err, 'Failed to save budget override');
@@ -620,6 +642,31 @@ export function resolvedLineItemIDs(
         ? [...(bill.projectionResolution.affectedLineItemIDs ?? [])]
         : [],
     ),
+  );
+}
+
+export function surpriseEffectIDs(
+  rollup: IBudgetRollup | undefined,
+  effects: readonly IBudgetSourceEffect[],
+): ReadonlySet<string> {
+  if (!rollup) return new Set();
+  const surpriseItems = [
+    ...rollup.byCurrency.flatMap((currency) =>
+      currency.byMonth.flatMap((month) => month.items),
+    ),
+    ...rollup.excludedItems,
+  ].filter((item) => item.isSurprise);
+  return new Set(
+    effects
+      .filter((effect) =>
+        surpriseItems.some((item) =>
+          effect.owner.extensionID === 'assetus'
+            ? item.id === effect.override?.overrideID
+            : item.happeningID === effect.source.happeningID &&
+              item.priceID === effect.source.priceID,
+        ),
+      )
+      .map(({ effectID }) => effectID),
   );
 }
 

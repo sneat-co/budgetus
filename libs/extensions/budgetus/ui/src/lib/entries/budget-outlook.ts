@@ -40,6 +40,17 @@ export interface IBudgetOutlookSourceStatus {
   readonly source: string;
   readonly status: string;
   readonly reason?: string;
+  readonly sourceID: string;
+  readonly state: string;
+  readonly reasons: readonly {
+    readonly code: string;
+    readonly message: string;
+  }[];
+  readonly queryWindow: {
+    readonly fromMonthISO: string;
+    readonly months: number;
+  };
+  readonly cap: number;
 }
 
 export type BudgetSourceCompleteness = 'complete' | 'incomplete';
@@ -147,6 +158,10 @@ export interface IBudgetSourceEffect {
   readonly assetShares?: readonly IBudgetMoneyAllocation[];
   readonly expectedAssetShares?: readonly IBudgetMoneyAllocation[];
   readonly attributionStatus: string;
+  readonly contactAttributionStatus?: string;
+  readonly assetAttributionStatus?: string;
+  readonly expectedContactAttributionStatus?: string;
+  readonly expectedAssetAttributionStatus?: string;
   readonly sourceAttributionBasis?:
     'captured_at_acceptance' | 'current_owner_fallback';
   readonly unknownRoleLinks?: readonly string[];

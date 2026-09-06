@@ -55,461 +55,74 @@
       >
     </ion-card-content>
   </ion-card>
+  @if ($outlook(); as outlook) {
+    <budgetus-source-outlook-card
+      [outlook]="outlook"
+      [contactNames]="$contactNames()"
+      [assetNames]="assetNames()"
+      [surpriseEffectIDs]="$surpriseEffectIDs()"
+      [revealSurprises]="$revealSurprises()"
+      (editEffect)="editSourceEffect($event)"
+    />
+  }
+
+  <!-- Calendar occurrence explanation remains on the established source reader
+       until the backend outlook carries adjustment and cancellation provenance. -->
   @if ($loading()) {
     <ion-card>
       <ion-card-content>
         <ion-spinner name="lines" class="ion-margin-end" />
-        <ion-text color="medium">Loading source-derived outlook…</ion-text>
+        <ion-text color="medium">Loading calendar schedule details…</ion-text>
       </ion-card-content>
     </ion-card>
   } @else if ($error()) {
     <ion-card>
       <ion-card-header color="danger">
-        <ion-card-title>Source-derived outlook unavailable</ion-card-title>
+        <ion-card-title>Calendar schedule details unavailable</ion-card-title>
       </ion-card-header>
       <ion-card-content>
         <ion-text color="danger">{{ $error()?.message }}</ion-text>
-        <p>Your persisted manual entries remain available above.</p>
-        <ion-button size="small" (click)="reload()">Retry sources</ion-button>
       </ion-card-content>
     </ion-card>
-  } @else if (!$hasSourceFacts()) {
-    <ion-card
-      ><ion-card-header
-        ><ion-card-title
-          >No source commitments in this window</ion-card-title
-        ></ion-card-header
-      ><ion-card-content
-        >No connected source returned a qualifying cost. Check each source's
-        status below before treating this as complete.</ion-card-content
-      ></ion-card
-    >
   } @else {
-    <ion-card
-      ><ion-card-content
-        ><ion-text color="warning"
-          >Manual and source-derived commitments are shown separately because
-          matching is not available yet. Check for overlap before relying on
-          both.</ion-text
-        ></ion-card-content
-      ></ion-card
-    >
-  }
-  @for (status of $sourceStatuses(); track status.sourceID) {
-    @if (status.state !== 'complete') {
-      <ion-card [color]="status.state === 'partial' ? 'warning' : undefined">
-        <ion-card-header>
-          <ion-card-title>{{ sourceTitle(status.sourceID) }}</ion-card-title>
-          <ion-card-subtitle>{{ status.state }}</ion-card-subtitle>
-        </ion-card-header>
-        <ion-card-content>
-          @for (reason of status.reasons ?? []; track reason.code) {
-            <p>{{ reason.message }}</p>
-          } @empty {
-            <p>
-              This source is {{ status.state }}. Its figures are not presented
-              as complete.
-            </p>
-          }
-          @if (status.cap; as cap) {
-            <p>
-              Source read cap: {{ cap.limit }} records
-              @if (cap.observed !== undefined) {
-                ; {{ cap.observed }} observed
-              }
-              .
-            </p>
-          }
-        </ion-card-content>
-      </ion-card>
-    }
-  }
-  @if ($actualBills().length) {
-    <ion-card>
-      <ion-card-header>
-        <ion-card-title>Recorded shared bills</ion-card-title>
-        <ion-card-subtitle>
-          Whole Space cost, shares and settlements are shown separately
-        </ion-card-subtitle>
-      </ion-card-header>
-      <ion-list>
-        @for (bill of $actualBills(); track bill.billID) {
-          <ion-item-group>
-            <ion-item-divider color="light">
-              <ion-label
-                ><b>{{ bill.title }}</b></ion-label
-              >
-              <ion-note slot="end">{{
-                bill.actualAmount.value
-                  | decimal64p2
-                  | currency: bill.actualAmount.currency
-              }}</ion-note>
-            </ion-item-divider>
-            <ion-item lines="none">
-              <ion-label>
-                <b>Recorded whole Space cost</b>
-                <p>This cost is counted once for the Space.</p>
+    @for (currency of $currencies(); track currency.currency) {
+      @for (group of currency.byMonth; track group.monthISO) {
+        @for (item of group.items; track item.id) {
+          @if (occurrence(item); as occurrence) {
+            <ion-card>
+              <ion-card-header>
+                <ion-card-title>{{ item.title }}</ion-card-title>
+                <ion-card-subtitle>{{
+                  formatMonth(group.monthISO)
+                }}</ion-card-subtitle>
+              </ion-card-header>
+              <ion-card-content>
                 <p>
-                  {{ projectionResolutionMessage(bill.projectionResolution) }}
+                  {{ occurrence.scheduledCount }} scheduled × price quantity
+                  {{ occurrence.priceQuantity }} · estimated before attendance
+                  adjustments
                 </p>
-                @if (
-                  bill.projectionResolution?.state === 'matched' &&
-                    bill.projectionResolution.replacedExpectedAmount;
-                  as replaced
-                ) {
+                @if (occurrence.adjustedCount) {
+                  <p>{{ occurrence.adjustedCount }} occurrence adjustments</p>
+                }
+                @if (occurrence.canceledCount) {
                   <p>
-                    Expected amount replaced:
-                    {{
-                      replaced.value | decimal64p2 | currency: replaced.currency
-                    }}
+                    {{ occurrence.canceledCount }} marked canceled; whether the
+                    fee is waived is unknown, so the scheduled cost remains.
                   </p>
                 }
-                @if (
-                  bill.recurringSource?.capturedExpectedAmount;
-                  as expected
-                ) {
+                @for (asset of relatedAssets(item); track asset.id) {
                   <p>
-                    Expected reference captured with the bill:
-                    {{
-                      expected.value | decimal64p2 | currency: expected.currency
-                    }}
-                    @if (
-                      bill.projectionResolution?.state === 'matched' &&
-                        bill.recurringSource.variance;
-                      as variance
-                    ) {
-                      · variance
-                      {{
-                        variance.value
-                          | decimal64p2
-                          | currency: variance.currency
-                      }}
-                    }
+                    Related property or asset:
+                    <a [routerLink]="assetUrl(asset.id)">{{ asset.title }}</a>
                   </p>
                 }
-              </ion-label>
-            </ion-item>
-            @for (
-              participant of bill.participants;
-              track participant.memberID
-            ) {
-              <ion-item>
-                <ion-icon name="person-outline" slot="start" color="medium" />
-                <ion-label>
-                  {{ contactName(participant.memberID) }}
-                  <p>
-                    Paid
-                    {{
-                      participant.paid.value
-                        | decimal64p2
-                        | currency: participant.paid.currency
-                    }}
-                    · share
-                    {{
-                      participant.owed.value
-                        | decimal64p2
-                        | currency: participant.owed.currency
-                    }}
-                  </p>
-                  @if (participant.initialReceivable.value) {
-                    <p>
-                      Original receivable
-                      {{
-                        participant.initialReceivable.value
-                          | decimal64p2
-                          | currency: participant.initialReceivable.currency
-                      }}
-                      @if (participant.outstandingReceivable; as outstanding) {
-                        · outstanding
-                        {{
-                          outstanding.value
-                            | decimal64p2
-                            | currency: outstanding.currency
-                        }}
-                      }
-                    </p>
-                  }
-                  @if (participant.initialPayable.value) {
-                    <p>
-                      Original payable
-                      {{
-                        participant.initialPayable.value
-                          | decimal64p2
-                          | currency: participant.initialPayable.currency
-                      }}
-                      @if (participant.outstandingPayable; as outstanding) {
-                        · outstanding
-                        {{
-                          outstanding.value
-                            | decimal64p2
-                            | currency: outstanding.currency
-                        }}
-                      }
-                    </p>
-                  }
-                </ion-label>
-              </ion-item>
-            }
-            @for (asset of actualBillAssets(bill); track asset.id) {
-              <ion-item
-                [routerLink]="assetUrl(asset.id)"
-                button="true"
-                detail="true"
-              >
-                <ion-icon name="home-outline" slot="start" color="medium" />
-                <ion-label
-                  >Related property or asset
-                  <p>{{ asset.title }}</p></ion-label
-                >
-              </ion-item>
-            }
-            @if (bill.settlementStatus) {
-              <ion-item
-                [routerLink]="settlementUrl()"
-                [queryParams]="settlementParams(bill.billID)"
-                button="true"
-                detail="true"
-              >
-                <ion-icon
-                  name="swap-horizontal-outline"
-                  slot="start"
-                  color="medium"
-                />
-                <ion-label>
-                  Debt settlement
-                  <p>
-                    {{
-                      bill.settlementStatus === 'settled'
-                        ? 'Settled; repayment is not income.'
-                        : 'Open in Debtus. Repayment will reduce the balance, not create income.'
-                    }}
-                  </p>
-                </ion-label>
-              </ion-item>
-            }
-          </ion-item-group>
+              </ion-card-content>
+            </ion-card>
+          }
         }
-      </ion-list>
-    </ion-card>
-  }
-  <!-- One block per currency. Amounts are NEVER summed across currencies. -->
-  @for (currency of $currencies(); track currency.currency) {
-    <ion-card>
-      <ion-card-header>
-        <ion-card-title>
-          Effective known costs:
-          {{
-            currency.windowTotal.value
-              | decimal64p2
-              | currency: currency.currency
-          }}
-          over {{ $rollup()?.window?.months }} months
-        </ion-card-title>
-        <ion-card-subtitle>
-          Regular commitments:
-          {{
-            currency.regularMonthlyTotal.value
-              | decimal64p2
-              | currency: currency.currency
-          }}/month. Matched actual bills replace only their linked expectation
-          for the resolved period.
-        </ion-card-subtitle>
-      </ion-card-header>
-      @if (currency.mostExpensiveMonthISO) {
-        <ion-card-content>
-          <ion-text color="medium">
-            Most expensive month:
-            <b>{{ formatMonth(currency.mostExpensiveMonthISO) }}</b>
-          </ion-text>
-        </ion-card-content>
       }
-    </ion-card>
-
-    <!-- Per-member breakdown. Rows link to that contact's own expenses. -->
-    @if (currency.byMember.length) {
-      <ion-card>
-        <ion-accordion-group>
-          <ion-accordion value="members">
-            <ion-item slot="header" color="light">
-              <ion-label>Per member</ion-label>
-            </ion-item>
-            <div slot="content">
-              <ion-list>
-                @for (member of currency.byMember; track member.memberID) {
-                  @if (isSharedBucket(member)) {
-                    <ion-item lines="full">
-                      <ion-icon
-                        name="people-outline"
-                        slot="start"
-                        color="medium"
-                      />
-                      <ion-label>
-                        {{ memberTitle(member) }}
-                        <p>Not attributed to a particular member</p>
-                      </ion-label>
-                      <ion-note slot="end">
-                        {{
-                          member.regularMonthlyTotal.value
-                            | decimal64p2
-                            | currency: currency.currency
-                        }}/month
-                      </ion-note>
-                    </ion-item>
-                  } @else {
-                    <ion-item
-                      lines="full"
-                      button="true"
-                      detail="true"
-                      [routerLink]="memberBudgetUrl(member)"
-                    >
-                      <ion-icon
-                        name="person-outline"
-                        slot="start"
-                        color="medium"
-                      />
-                      <ion-label>
-                        {{ memberTitle(member) }}
-                        <p>
-                          {{
-                            member.windowTotal.value
-                              | decimal64p2
-                              | currency: currency.currency
-                          }}
-                          over {{ $rollup()?.window?.months }} months
-                        </p>
-                      </ion-label>
-                      <ion-note slot="end">
-                        {{
-                          member.regularMonthlyTotal.value
-                            | decimal64p2
-                            | currency: currency.currency
-                        }}/month
-                      </ion-note>
-                    </ion-item>
-                  }
-                }
-              </ion-list>
-            </div>
-          </ion-accordion>
-        </ion-accordion-group>
-      </ion-card>
     }
-
-    <ion-card>
-      <ion-list>
-        @for (group of currency.byMonth; track group.monthISO) {
-          <ion-item-group>
-            <ion-item-divider color="light">
-              <ion-label style="font-weight: bold">{{
-                formatMonth(group.monthISO)
-              }}</ion-label>
-              <ion-badge slot="end" color="light">{{
-                group.total.value | decimal64p2 | currency: currency.currency
-              }}</ion-badge>
-            </ion-item-divider>
-            @for (item of group.items; track item.id) {
-              <ion-item
-                [button]="!isResolvedByActual(item)"
-                detail="false"
-                (click)="openLineItem(item)"
-              >
-                <ion-icon
-                  [name]="iconFor(item)"
-                  slot="start"
-                  [color]="item.isSurprise ? 'tertiary' : 'medium'"
-                />
-                <ion-label>
-                  {{ item.title }}
-                  <p>{{ item.dateISO }}</p>
-                  @if (occurrence(item); as occurrence) {
-                    <p>
-                      {{ occurrence.scheduledCount }} scheduled × price quantity
-                      {{ occurrence.priceQuantity }} · estimated before
-                      attendance adjustments
-                    </p>
-                    @if (occurrence.adjustedCount) {
-                      <p>
-                        {{ occurrence.adjustedCount }} occurrence adjustments
-                      </p>
-                    }
-                    @if (occurrence.canceledCount) {
-                      <p>
-                        {{ occurrence.canceledCount }} marked canceled; whether
-                        the fee is waived is unknown, so the scheduled cost
-                        remains.
-                      </p>
-                    }
-                  }
-                  @for (asset of relatedAssets(item); track asset.id) {
-                    <p>
-                      Related property or asset:
-                      <a
-                        [routerLink]="assetUrl(asset.id)"
-                        (click)="$event.stopPropagation()"
-                        >{{ asset.title }}</a
-                      >
-                    </p>
-                  }
-                  @if (isResolvedByActual(item)) {
-                    <p>
-                      Replaced by its recorded shared bill for this period. Edit
-                      the source bill to correct the actual.
-                    </p>
-                  }
-                </ion-label>
-                <ion-note slot="end">{{
-                  (item.targetAmount ?? item.monthlyAmount ?? item.amount).value
-                    | decimal64p2
-                    | currency: currency.currency
-                }}</ion-note>
-              </ion-item>
-            }
-          </ion-item-group>
-        }
-      </ion-list>
-    </ion-card>
-  } @empty {
-    <ion-card>
-      <ion-list>
-        <ion-item lines="none">
-          <ion-label color="medium">No upcoming budget items yet.</ion-label>
-        </ion-item>
-      </ion-list>
-    </ion-card>
-  }
-
-  <!-- Shown, never summed: no honest monthly figure exists for these yet. -->
-  @if ($excludedItems().length) {
-    <ion-card>
-      <ion-card-header>
-        <ion-card-title>Not counted yet</ion-card-title>
-        <ion-card-subtitle>
-          These are left out of the totals above
-        </ion-card-subtitle>
-      </ion-card-header>
-      <ion-list>
-        @for (item of $excludedItems(); track item.id) {
-          <ion-item
-            button="true"
-            detail="false"
-            (click)="openEditLineItemModal(item)"
-          >
-            <ion-icon [name]="iconFor(item)" slot="start" color="medium" />
-            <ion-label>
-              {{ item.title }}
-              <p>{{ excludedNote(item) }}</p>
-            </ion-label>
-            @if (item.excludedFromTotals === 'no-amount') {
-              <ion-note slot="end" color="primary">Set a target</ion-note>
-            } @else {
-              <ion-note slot="end">{{
-                item.amount.value | decimal64p2 | currency: item.amount.currency
-              }}</ion-note>
-            }
-          </ion-item>
-        }
-      </ion-list>
-    </ion-card>
   }
 
   <!-- Persisted manual facts remain separate from source-owned projections. -->
@@ -531,17 +144,19 @@
     >
   } @else {
     @if ($manualSourceStatus(); as status) {
-      @if (status.status !== 'complete') {
+      @if (status.state !== 'complete') {
         <ion-card color="warning">
           <ion-card-header>
             <ion-card-title>Known entries are incomplete</ion-card-title>
           </ion-card-header>
           <ion-card-content>
             The server could not include every known entry in this summary.
-            @if (status.reason === 'record_limit') {
+            @if (status.reasons[0]?.code === 'record_limit') {
               The bounded record limit was reached. No partial total is shown.
-            } @else if (status.reason) {
-              Reason: {{ status.reason }}.
+            } @else {
+              @for (reason of status.reasons; track reason.code) {
+                {{ reason.message }}.
+              }
             }
           </ion-card-content>
         </ion-card>
@@ -628,7 +243,7 @@
         </ion-list></ion-card
       >
     } @empty {
-      @if ($manualSourceStatus()?.status === 'complete') {
+      @if ($manualSourceStatus()?.state === 'complete') {
         <ion-card>
           <ion-card-content>
             No known manual income or expenses are recorded for this window.
