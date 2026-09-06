@@ -106,10 +106,10 @@ The UI must not total expected plus recorded as one expenditure figure.
 | Extension/product | Financial facts and owner | Budgetus access | Stage | Risks / explicit exclusions |
 | --- | --- | --- | --- | --- |
 | Budgetus | Manual salary/rental income, mortgage, major expenses, planning targets | Own Space entry reads and derived projection | First slice | Never copy an already-owned fact; targets are scenarios, not actual spending |
-| Calendarius | Happening prices, recurrence, participants, status, day adjustments | Existing host adapter; future owner query with occurrence IDs and completeness | MVP foundation; cancellation-aware follow-up | Per-month price is not per-attendance; canceled session may still be chargeable under source terms |
+| Calendarius | Happening prices, recurrence, participants, status, day adjustments | Shared contract-based reader, stable slot occurrence IDs and bounded day queries | Priority MVP, before release | Per-month price is not per-attendance; canceled session may still be chargeable under source terms |
 | Contactus (Contactius product) | Contacts/vendors/relationships, no money | Contract refs to Space contacts | MVP attribution | Participant, beneficiary and payer are distinct; never infer debt from attribution |
 | Assetus / Motorius | Assets, float purchase/estimated values, utility monthly cost, digital renewal cost, fuel records, renewal dates | Assetus public renewal/asset source contracts | Existing renewals; amounts after normalization | Motorius repo is a landing; vehicle storage is Assetus. Do not sum asset valuation or opaque totals as spending |
-| Splitus | Incurred bill, paid and owed allocations, immutable initial revision, posting receipt | Public bill projection with current source revision | Next integrated slice | Gross paid differs from economic share; no second Budgetus expense; public corrections currently unsupported |
+| Splitus | Incurred bill, paid and owed allocations, immutable initial revision, posting receipt | Public bill projection with current source revision and linked Calendarius occurrence | Shared-bill MVP journey | Gross paid differs from economic share; no second Budgetus expense; public corrections currently unsupported |
 | Debtus | Payables/receivables, principal, repayment and immutable activities | Authorized source-status/activity port | Next integrated slice | Never client-scan legacy root transfers; settlements and borrowing are not income |
 | RenewOn | Persisted renewal date, optional float amount/currency, payment risk, asset/document links | Reviewed owner renewal projection | Future | Normalize money first; deduplicate linked Assetus/Calendarius obligations |
 | Paymentus | Collection terms, prepayment, commitments, payment/provider/refund lifecycle | Accepted commitment and settlement evidence port | Future | Not household financial authority; payment does not determine economic classification |
@@ -199,14 +199,37 @@ become a new write. Malformed payloads return validation errors; stale revision
 and reused-operation conflicts are distinct from unavailable storage. Unknown
 JSON fields must not silently become unbound business semantics.
 
-History queries are per-record, ordered and paginated; normal reads use only
-current documents. No full event-sourcing replay is required. Existing overrides
-need the same audit discipline; old overwritten values cannot be reconstructed.
+History queries are per-record, ordered and bounded with explicit truncation;
+pagination remains the next scale step. Normal reads use only current documents.
+No full event-sourcing replay is required. Existing overrides receive immutable
+before/after history in this slice; old overwritten values cannot be reconstructed.
 The first retained legacy snapshot must be labeled as the earliest available
 history, never an invented creation history. Archive hides a record from current totals
 but is not hard deletion. Financial history remains readable to all Space members.
 Retention/export/erasure policy is a product follow-up before broad rollout; no
 promise of automatic history erasure is made.
+
+### Existing override compatibility
+
+The existing target-override endpoints keep their payloads and member authority,
+adding an optional reason. A DALgo transaction now writes the override and an
+audit head at `overrideAudit/{overrideID}`, with immutable snapshots below
+`overrideAudit/{overrideID}/revisions/{revision}` (all under the Budgetus Space
+extension). Keeping the head outside `overrides` preserves revision continuity
+after deletion and recreation without polluting normal override queries.
+
+Identical immediate sets and already-absent deletes are no-ops. A changed set
+retains before/after; deletion retains before with no after. Failure to store
+history rolls back the entire mutation. The first change to a legacy override
+retains its earliest available before snapshot, without inventing earlier edits.
+
+This compatibility contract has no operation identity or expected revision.
+A delayed old request can therefore overwrite a newer target, although that
+change is now auditable. Do not advertise exactly-once retries or compare-and-set
+for legacy target edits. Adding those requires a coordinated caller/contract
+cutover; new manual entries already require both guards. Existing override
+history inspection in the UI remains a follow-up, distinct from the implemented
+manual-entry history journey.
 
 ## Money and allocation
 
@@ -260,15 +283,29 @@ Keep that useful comparison view but label it accordingly. A EUR 600 annual
 payment due next month is EUR 600 upcoming cash exposure even when its average
 monthly cost is EUR 50. An unknown due date stays unknown.
 
-The existing host expansion ignores day adjustments and does not implement all
-cadences. Do not advertise its rows as exact 30/60/90-day payment predictions.
-The follow-up owner query takes a bounded date range and returns occurrences,
-applied adjustment revisions, pricing basis and completeness diagnostics.
-The current date-array adapter trusts host multiplicity and cannot distinguish
-replayed duplicate input from two same-day sessions. It is not a reconciliation
-or deduplication boundary. Query existing calendar-day documents within that range rather than issuing
-365 individual document reads. Server-side recurrence belongs in Calendarius;
-Budgetus must not grow a competing schedule engine.
+The audited host expansion ignored day adjustments and some Go-persisted cadence
+anchors. The priority replacement is one shared reader used by standalone
+Budgetus and Sneat.app, with stable happening/slot/scheduled-date identities and
+bounded calendar-day document-ID queries. A real authenticated Firebase SDK read
+returned September day documents without a persisted `date` field after an HTTPS
+cancellation; querying an assumed `date` field would omit them. No day-by-day
+point-read fanout or stored Budgetus schedule is required. The former host helper
+must be removed when its behavior and regression tests move to the shared reader.
+Future server-side recurrence remains owned by Calendarius.
+
+The reader retains cancellation-affected scheduled cost with an explicit unknown
+fee effect, and discloses that moved-in occurrences whose original dates lie
+outside the query window cannot yet be discovered. It is a current-knowledge cost
+estimate, not an exact 30/60/90-day payment prediction or reconciliation boundary.
+Legacy briefs missing their related contacts need bounded full-record fallback;
+otherwise existing attributed costs would silently move into the Shared bucket.
+
+Calendarius backend `backend/v0.10.1` records post-create price set/delete changes
+under each happening's `priceRevisions/{revision}`, with the prior and current
+prices, trusted actor, timestamp and optional reason. The first change of a
+legacy record is labeled earliest known. Term changes preserve price identity
+and are audited. Happening creation and separate slot-level pricing commands
+are outside that history coverage; no missing historical revisions are invented.
 
 Manual monthly entries are a simpler explicit schedule: anchor to startDate's
 day, clamp to the last day of short months, return to the anchor next month;
@@ -331,6 +368,18 @@ allocation revision and posting status visible; a pending/attention posting is
 not a confirmed debt receipt. Do not create a Budgetus mirror transaction.
 For another family, their own authorized view shows expense/payable EUR 40;
 cross-Space party mapping needs consent and must not expose private records.
+
+The shared-bill browser acceptance uses two private household Spaces and a third,
+explicitly shared household Space. Invitation acceptance binds the second user's
+contact in that shared Space; it does not grant either actor access to the other's
+private finances. This honors the current Debtus contract requiring obligation
+parties to be in the source Space. A bill's existing `recurringOccurrence` points
+to the Calendarius happening that owns the property relationship. Budgetus reads
+that provenance instead of copying asset attribution into another bill model.
+Whole-Space expense is 100; contact views show owed shares 60/40. Paid-minus-owed
+describes the original bill balance, while current outstanding must come from
+Debtus after repayments. Captured expected amount and current scheduled estimates
+are labeled distinctly if the source price has since changed.
 
 Borrowing EUR 1,000 increases cash and principal payable, not income. Loan
 repayment splits principal from interest/fees; only the latter are expenses.

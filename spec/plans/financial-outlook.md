@@ -32,17 +32,32 @@ by its first slice.
    dimension. Correct 10 to 12: details show 12, history shows both and actor/time.
 6. Close the tab: no extra write. Reopen a deep link: current record/history load
    from its Space path. Retry a timed-out save: exactly one revision exists.
-7. Later integrate a calendar occurrence, shared bill and repayment: source links
-   explain the numbers; settlement clears receivable without becoming income.
+7. Open a recurring paid happening: real dates and participant quantity explain
+   the forecast without creating a second schedule. A property relationship
+   remains on the happening and is visible through its source link.
+8. Two accounts have separate private household Spaces. The second accepts an
+   invitation to an explicitly shared household Space; neither gains access to
+   the other's private finances. Both see the shared electricity commitment.
+9. Record its EUR 100 bill in Splitus against the EUR 120 expected occurrence,
+   with the first contact paying 100 and economic shares 60/40. Both actors see
+   the bill, its source property and the same Debtus obligation. Budgetus shows
+   expected and recorded figures separately, with a EUR -20 variance where the
+   source match is valid, and no EUR 220 spending total.
+10. Record repayment of EUR 40 through Debtus. Both actors see the cleared debt;
+    Budgetus still shows EUR 100 whole-Space expense, contact shares 60/40 and
+    zero new income. Close and reopen both views: persisted state is unchanged.
 
-The first six stages require persisted UI acceptance before they can be called
-complete. Unit/integration tests do not substitute for that journey.
+These stages require persisted UI acceptance before they can be called complete.
+Extend the existing Sneat.app Splitus housemates browser test; unit/integration
+tests do not substitute for that journey. Shared-Space membership is explicit;
+the current Debtus same-Space party contract is not relaxed for the test.
 
 ## Approach
 
 Preserve the existing projection and override contracts. Add manual entries only
 for facts without another owner, improve honest UI and audit foundations first,
-then integrate cancellation-aware source projections and explicit reconciliation.
+then integrate source projections and the shared-bill journey. Recurring happening
+payments are the priority; general bank reconciliation remains a later stage.
 Use separate WB worktrees for backend, frontend and documentation, review their
 combined candidate, validate once, land and clean through one WB merger lane.
 No direct Firestore writes: backend data access is DALgo; frontend mutations are
@@ -105,7 +120,9 @@ prevent manual records from being useful.
 
 **Id:** task-4
 
-**Status:** planning
+**Status:** in_progress
+**Note:** Immutable override history implemented; legacy operation guards and history viewer remain.
+**Evidence:** https://github.com/sneat-co/budgetus/pull/57
 **Verifies:** budget-projection#ac:auditable-entry-correction, budget-projection#ac:source-completeness
 
 Apply immutable history/CAS/replay to legacy shared target correction paths,
@@ -114,11 +131,18 @@ local-target migration consent and per-device surprise behavior. Audit monthly
 average labels and disclosure of source caps/cancellation limitations. Do not
 claim untouched source records have new audit coverage.
 
+Implemented subset: DALgo-atomic before/after override history, delete/recreate
+revision continuity, optional reason and immediate same-value retry no-ops.
+The compatible old contract still has no expected revision or operation ID;
+delayed-request protection and the override-history viewer remain required before
+this task is complete. Manual-entry correction already uses both guards.
+
 ### Task 5: Calendarius owner projection
 
 **Id:** task-5
 
-**Status:** planning
+**Status:** in_progress
+**Note:** Shared recurring source reader and Calendarius cancellation writer correction are being implemented before release.
 **Verifies:** budget-projection#ac:real-occurrences, budget-projection#ac:source-completeness
 
 Align Go/TypeScript recurrence vocabulary through owner contracts. Add bounded
@@ -128,6 +152,15 @@ skipped dates, holidays, moved occurrences, exceptional price, month boundaries
 and term-priced versus attendance-priced charges. Missing charge policy is
 explicit, not guessed. Separate monthly normalized cost from known due exposure.
 
+Priority clarified by the founder on 2026-09-06: “Regular happening payments are
+the most important part”. This slice now gates release, ahead of expanding manual
+recording. Standalone Budgetus and Sneat.app share one Calendarius contract-based
+reader and recurrence implementation. Existing calendar-day documents are queried
+by their document IDs, because persisted Go documents have no `date` field.
+Cancelled attendance does not imply a waived charge; affected scheduled estimates
+must disclose the unknown financial effect. Fix the existing-day cancellation
+writer in Calendarius itself, without teaching Budgetus a competing legacy field.
+
 Depends on reviewed Calendarius pricing/cancellation policy. No duplicated
 Budgetus schedule or stored projected transaction.
 
@@ -135,8 +168,9 @@ Budgetus schedule or stored projected transaction.
 
 **Id:** task-6
 
-**Status:** planning
-**Verifies:** budget-projection#ac:shared-expense-semantics
+**Status:** in_progress
+**Note:** Shared bill source/read design and real two-account shared-Space setup underway; existing owner repayment work remains coordinated dependency.
+**Verifies:** budget-projection#ac:shared-expense-semantics, budget-projection#ac:shared-bill-journey
 
 Consume public paid/owed bill projections and authorized Debtus status/activity;
 keep posting attention visible. Cross-boundary tests assert whole-Space
@@ -149,6 +183,15 @@ current unsupported-revision guards.
 
 Depends on source identity and owner public contracts. Cross-Space participant
 visibility requires explicit authorized sharing, not record copying.
+
+Extend `sneat-apps/tests/splitus/housemates-live.spec.ts` to walk the two-account
+invitation, private-Space isolation, Calendarius occurrence/property link, exact
+60/40 split, Debtus repayment and Budgetus source/actual views. Source setup uses
+real HTTPS owner APIs and DALgo persistence; UI response interception is excluded.
+The existing test covers a bill and debt link in one Space but does not yet prove
+this expanded journey. Current paid-minus-owed is the original bill balance,
+not a remaining receivable after settlement; current outstanding comes from
+Debtus. Posted-bill corrections remain a separate owner follow-up.
 
 ### Task 7: Reconciliation and import-ready effect contracts
 

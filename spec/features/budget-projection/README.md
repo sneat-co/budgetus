@@ -259,6 +259,18 @@ expense 10000; only an explicitly authorized family cohort with 6000 owed
 share yields cash -10000, expense 6000 and receivable 4000. Internal Space
 receivables are not external assets of the whole Space. Repayment is not income.
 
+### AC: shared-bill-journey
+
+Two authenticated actors retain isolated private household Spaces and explicitly
+join a shared household Space. A real Calendarius electricity occurrence owns
+its expected amount and related Assetus property. A Splitus bill links that
+occurrence, preserves exact paid/owed contact allocations, and produces a Debtus
+obligation visible to both actors. Budgetus explains the source expectation and
+recorded bill without adding them into one expense. After repayment, both actors
+see the cleared obligation, unchanged economic cost and no repayment income,
+including after cold reload. The browser journey exercises real owner endpoints
+and stored data, including denied private-Space access.
+
 ### AC: term-cadence-table
 
 every row of the cost-model table above holds,
