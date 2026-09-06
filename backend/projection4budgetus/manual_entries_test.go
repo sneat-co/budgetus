@@ -133,3 +133,14 @@ func TestProjectManualEntriesRejectsInvalidWindowsEntriesAndOverflow(t *testing.
 		})
 	}
 }
+
+func TestProjectManualEntriesRejectsWindowPastSupportedCalendarWithNoEntries(t *testing.T) {
+	got, err := ProjectManualEntries(nil, ManualEntryWindow{FromMonth: "9999-12", Months: 1})
+	if err != nil || len(got) != 0 {
+		t.Fatalf("last supported month: result=%v error=%v", got, err)
+	}
+	_, err = ProjectManualEntries(nil, ManualEntryWindow{FromMonth: "9999-12", Months: 2})
+	if err == nil || !strings.Contains(err.Error(), "end by 9999-12") {
+		t.Fatalf("cross-calendar window error = %v", err)
+	}
+}
