@@ -78,7 +78,7 @@ type SourceEffect struct {
 type CurrencySourceTotals struct {
 	Currency              string                    `json:"currency"`
 	KnownExpectedMinor    *int64                    `json:"knownExpectedMinor,omitempty"`
-	RecordedActualMinor   int64                     `json:"recordedActualMinor"`
+	RecordedActualMinor   *int64                    `json:"recordedActualMinor,omitempty"`
 	EffectiveExpenseMinor *int64                    `json:"effectiveExpenseMinor,omitempty"`
 	Status                string                    `json:"status"`
 	RegularMonthlyMinor   *int64                    `json:"regularMonthlyMinor,omitempty"`
@@ -91,7 +91,7 @@ type CurrencySourceTotals struct {
 type SourcePeriodTotals struct {
 	MonthISO              string `json:"monthISO"`
 	KnownExpectedMinor    *int64 `json:"knownExpectedMinor,omitempty"`
-	RecordedActualMinor   int64  `json:"recordedActualMinor"`
+	RecordedActualMinor   *int64 `json:"recordedActualMinor,omitempty"`
 	EffectiveExpenseMinor *int64 `json:"effectiveExpenseMinor,omitempty"`
 	Status                string `json:"status"`
 }
@@ -99,7 +99,7 @@ type SourcePeriodTotals struct {
 type SourceAttributionTotals struct {
 	ID                    string               `json:"id"`
 	KnownExpectedMinor    *int64               `json:"knownExpectedMinor,omitempty"`
-	RecordedActualMinor   int64                `json:"recordedActualMinor"`
+	RecordedActualMinor   *int64               `json:"recordedActualMinor,omitempty"`
 	EffectiveExpenseMinor *int64               `json:"effectiveExpenseMinor,omitempty"`
 	Status                string               `json:"status"`
 	RegularMonthlyMinor   *int64               `json:"regularMonthlyMinor,omitempty"`
@@ -305,7 +305,7 @@ func ProjectSourceEffects(candidates []calendariusmodels.FinancialOccurrenceCand
 		}
 		result.Effects = append(result.Effects, effect)
 		t := currencyTotals(totals, effect.Currency)
-		if err := checkedAdd(&t.RecordedActualMinor, amount); err != nil {
+		if err := checkedAdd(t.RecordedActualMinor, amount); err != nil {
 			return SourceProjection{}, err
 		}
 		if resolution == "duplicate" || resolution == "unreconciled" {
@@ -503,8 +503,8 @@ func checkedAdd(target *int64, value int64) error {
 }
 func currencyTotals(values map[string]*CurrencySourceTotals, currency string) *CurrencySourceTotals {
 	if values[currency] == nil {
-		expected, effective := int64(0), int64(0)
-		values[currency] = &CurrencySourceTotals{Currency: currency, KnownExpectedMinor: &expected, EffectiveExpenseMinor: &effective, Status: "complete"}
+		expected, actual, effective := int64(0), int64(0), int64(0)
+		values[currency] = &CurrencySourceTotals{Currency: currency, KnownExpectedMinor: &expected, RecordedActualMinor: &actual, EffectiveExpenseMinor: &effective, Status: "complete"}
 	}
 	return values[currency]
 }

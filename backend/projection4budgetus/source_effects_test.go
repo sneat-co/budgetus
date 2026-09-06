@@ -31,7 +31,7 @@ func TestProjectSourceEffectsReconcilesExactIdentityAndPreservesSpaceEconomics(t
 	if len(got.Effects) != 1 || got.Effects[0].Kind != "actual" || got.Effects[0].Resolution != "reconciled" || *got.Effects[0].AmountMinor != 11700 {
 		t.Fatalf("effects = %+v", got.Effects)
 	}
-	if got.Totals[0].KnownExpectedMinor == nil || *got.Totals[0].KnownExpectedMinor != 12000 || got.Totals[0].RecordedActualMinor != 11700 || got.Totals[0].EffectiveExpenseMinor == nil || *got.Totals[0].EffectiveExpenseMinor != 11700 || got.Totals[0].Status != "complete" {
+	if got.Totals[0].KnownExpectedMinor == nil || *got.Totals[0].KnownExpectedMinor != 12000 || got.Totals[0].RecordedActualMinor == nil || *got.Totals[0].RecordedActualMinor != 11700 || got.Totals[0].EffectiveExpenseMinor == nil || *got.Totals[0].EffectiveExpenseMinor != 11700 || got.Totals[0].Status != "complete" {
 		t.Fatalf("totals = %+v", got.Totals)
 	}
 	if got.Effects[0].ExpectedMinor == nil || *got.Effects[0].ExpectedMinor != 12000 || got.Effects[0].CapturedExpectedMinor == nil || *got.Effects[0].CapturedExpectedMinor != 12000 || got.Effects[0].VarianceMinor == nil || *got.Effects[0].VarianceMinor != -300 || got.Effects[0].CurrentVarianceMinor == nil || *got.Effects[0].CurrentVarianceMinor != -300 || len(got.Effects[0].AssetShares) != 1 || got.Effects[0].AssetShares[0].ID != "historic-home" || got.Effects[0].AssetShares[0].AmountMinor != 11700 || got.Effects[0].SourceAttributionBasis != "captured_at_acceptance" {
@@ -40,10 +40,10 @@ func TestProjectSourceEffectsReconcilesExactIdentityAndPreservesSpaceEconomics(t
 	if got.Effects[0].ContactPayments[0].AmountMinor != 11700 || got.Effects[0].ContactShares[0].AmountMinor != 4680 || got.Effects[0].ContactShares[1].AmountMinor != 7020 {
 		t.Fatalf("paid/owed allocations = %+v/%+v", got.Effects[0].ContactPayments, got.Effects[0].ContactShares)
 	}
-	if len(got.Totals[0].Months) != 1 || got.Totals[0].Months[0].RecordedActualMinor != 11700 || got.Totals[0].Months[0].EffectiveExpenseMinor == nil || *got.Totals[0].Months[0].EffectiveExpenseMinor != 11700 || got.Totals[0].MostExpensiveMonthISO != "2026-09" {
+	if len(got.Totals[0].Months) != 1 || got.Totals[0].Months[0].RecordedActualMinor == nil || *got.Totals[0].Months[0].RecordedActualMinor != 11700 || got.Totals[0].Months[0].EffectiveExpenseMinor == nil || *got.Totals[0].Months[0].EffectiveExpenseMinor != 11700 || got.Totals[0].MostExpensiveMonthISO != "2026-09" {
 		t.Fatalf("monthly summary = %+v", got.Totals[0])
 	}
-	if len(got.Totals[0].Contacts) != 3 || len(got.Totals[0].Assets) != 1 || got.Totals[0].Assets[0].ID != "historic-home" || got.Totals[0].Assets[0].KnownExpectedMinor == nil || *got.Totals[0].Assets[0].KnownExpectedMinor != 12000 || got.Totals[0].Assets[0].RecordedActualMinor != 11700 {
+	if len(got.Totals[0].Contacts) != 3 || len(got.Totals[0].Assets) != 1 || got.Totals[0].Assets[0].ID != "historic-home" || got.Totals[0].Assets[0].KnownExpectedMinor == nil || *got.Totals[0].Assets[0].KnownExpectedMinor != 12000 || got.Totals[0].Assets[0].RecordedActualMinor == nil || *got.Totals[0].Assets[0].RecordedActualMinor != 11700 {
 		t.Fatalf("attribution summary = %+v", got.Totals[0])
 	}
 	if err := ApplyRegularMonthlySummary(&got, "2026-09", 1); err != nil || got.Totals[0].RegularMonthlyMinor == nil || *got.Totals[0].RegularMonthlyMinor != 11700 {
@@ -85,7 +85,7 @@ func TestProjectSourceEffectsDistinguishesCapturedEmptyFromLegacyAttribution(t *
 			if !tc.captured {
 				hasRecorded := false
 				for _, contact := range got.Totals[0].Contacts {
-					hasRecorded = hasRecorded || contact.RecordedActualMinor > 0
+					hasRecorded = hasRecorded || contact.RecordedActualMinor != nil && *contact.RecordedActualMinor > 0
 					if contact.Status != "incomplete" {
 						t.Fatalf("legacy contact marked complete: %+v", contact)
 					}
@@ -256,7 +256,7 @@ func TestProjectSourceEffectsKeepsExpectedWhenActualIdentityIsDuplicate(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Effects) != 3 || got.Effects[0].Resolution != "duplicate" || got.Totals[0].KnownExpectedMinor != nil || got.Totals[0].RecordedActualMinor != 20100 {
+	if len(got.Effects) != 3 || got.Effects[0].Resolution != "duplicate" || got.Totals[0].KnownExpectedMinor != nil || got.Totals[0].RecordedActualMinor == nil || *got.Totals[0].RecordedActualMinor != 20100 {
 		t.Fatalf("projection=%+v", got)
 	}
 	if got.Totals[0].Status != "incomplete" || got.Totals[0].EffectiveExpenseMinor != nil {
@@ -293,7 +293,7 @@ func TestProjectSourceEffectsCountsUnlinkedSharedBillOnceAsSpaceExpense(t *testi
 	if len(got.Effects) != 1 || got.Effects[0].Resolution != "not_applicable" || got.Effects[0].PeriodStartDate != "" || got.Effects[0].PeriodEndDate != "" {
 		t.Fatalf("unlinked actual effect = %+v", got.Effects)
 	}
-	if got.Totals[0].RecordedActualMinor != 10000 || got.Totals[0].EffectiveExpenseMinor == nil || *got.Totals[0].EffectiveExpenseMinor != 10000 || got.Totals[0].KnownExpectedMinor == nil || *got.Totals[0].KnownExpectedMinor != 0 || got.Totals[0].Status != "complete" {
+	if got.Totals[0].RecordedActualMinor == nil || *got.Totals[0].RecordedActualMinor != 10000 || got.Totals[0].EffectiveExpenseMinor == nil || *got.Totals[0].EffectiveExpenseMinor != 10000 || got.Totals[0].KnownExpectedMinor == nil || *got.Totals[0].KnownExpectedMinor != 0 || got.Totals[0].Status != "complete" {
 		t.Fatalf("unlinked actual totals = %+v", got.Totals)
 	}
 	if len(got.Effects[0].ContactPayments) != 1 || got.Effects[0].ContactPayments[0].AmountMinor != 10000 || len(got.Effects[0].ContactShares) != 2 {
@@ -318,7 +318,7 @@ func TestProjectSourceEffectsKeepsDuplicateCandidateDetailsButWithholdsBaseline(
 	if len(got.Effects) != 3 || got.Effects[0].Kind != "expected" || got.Effects[1].Kind != "expected" || got.Effects[0].Resolution != "duplicate" || got.Effects[1].Resolution != "duplicate" {
 		t.Fatalf("duplicate candidate detail lost: %+v", got.Effects)
 	}
-	if got.Totals[0].KnownExpectedMinor != nil || got.Totals[0].EffectiveExpenseMinor != nil || got.Totals[0].Status != "incomplete" || got.Totals[0].RecordedActualMinor != 11700 {
+	if got.Totals[0].KnownExpectedMinor != nil || got.Totals[0].EffectiveExpenseMinor != nil || got.Totals[0].Status != "incomplete" || got.Totals[0].RecordedActualMinor == nil || *got.Totals[0].RecordedActualMinor != 11700 {
 		t.Fatalf("duplicate candidate totals trusted: %+v", got.Totals)
 	}
 }

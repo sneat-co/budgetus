@@ -21,6 +21,10 @@ func populateSourceSummaries(projection *SourceProjection) error {
 	byCurrency := make(map[string]*sourceSummaryAccumulator, len(projection.Totals))
 	for i := range projection.Totals {
 		total := &projection.Totals[i]
+		if total.RecordedActualMinor == nil {
+			zero := int64(0)
+			total.RecordedActualMinor = &zero
+		}
 		total.Months = make([]SourcePeriodTotals, 0)
 		total.Contacts = make([]SourceAttributionTotals, 0)
 		total.Assets = make([]SourceAttributionTotals, 0)
@@ -108,8 +112,8 @@ func effectMonthISO(effect SourceEffect) string {
 func sourceMonth(target map[string]*SourcePeriodTotals, monthISO string) *SourcePeriodTotals {
 	month := target[monthISO]
 	if month == nil {
-		zeroExpected, zeroEffective := int64(0), int64(0)
-		month = &SourcePeriodTotals{MonthISO: monthISO, KnownExpectedMinor: &zeroExpected, EffectiveExpenseMinor: &zeroEffective, Status: "complete"}
+		zeroExpected, zeroActual, zeroEffective := int64(0), int64(0), int64(0)
+		month = &SourcePeriodTotals{MonthISO: monthISO, KnownExpectedMinor: &zeroExpected, RecordedActualMinor: &zeroActual, EffectiveExpenseMinor: &zeroEffective, Status: "complete"}
 		target[monthISO] = month
 	}
 	return month
@@ -126,7 +130,7 @@ func addEffectAmounts(target *SourcePeriodTotals, effect SourceEffect) error {
 		}
 	}
 	if effect.Kind == "actual" && effect.AmountMinor != nil {
-		if err := checkedAdd(&target.RecordedActualMinor, *effect.AmountMinor); err != nil {
+		if err := checkedAdd(target.RecordedActualMinor, *effect.AmountMinor); err != nil {
 			return err
 		}
 	}
@@ -146,8 +150,8 @@ func addAttributionAmounts(target map[string]*sourceAttributionAccumulator, expe
 		for _, allocation := range values.allocations {
 			acc := target[allocation.ID]
 			if acc == nil {
-				zeroExpected, zeroEffective := int64(0), int64(0)
-				acc = &sourceAttributionAccumulator{total: SourceAttributionTotals{ID: allocation.ID, KnownExpectedMinor: &zeroExpected, EffectiveExpenseMinor: &zeroEffective, Status: "complete"}, months: make(map[string]*SourcePeriodTotals)}
+				zeroExpected, zeroActual, zeroEffective := int64(0), int64(0), int64(0)
+				acc = &sourceAttributionAccumulator{total: SourceAttributionTotals{ID: allocation.ID, KnownExpectedMinor: &zeroExpected, RecordedActualMinor: &zeroActual, EffectiveExpenseMinor: &zeroEffective, Status: "complete"}, months: make(map[string]*SourcePeriodTotals)}
 				target[allocation.ID] = acc
 			}
 			month := sourceMonth(acc.months, monthISO)
@@ -167,10 +171,10 @@ func addAttributionAmounts(target map[string]*sourceAttributionAccumulator, expe
 					}
 				}
 			} else {
-				if err := checkedAdd(&acc.total.RecordedActualMinor, allocation.AmountMinor); err != nil {
+				if err := checkedAdd(acc.total.RecordedActualMinor, allocation.AmountMinor); err != nil {
 					return err
 				}
-				if err := checkedAdd(&month.RecordedActualMinor, allocation.AmountMinor); err != nil {
+				if err := checkedAdd(month.RecordedActualMinor, allocation.AmountMinor); err != nil {
 					return err
 				}
 				if effect.Resolution == "reconciled" || effect.Resolution == "not_applicable" {

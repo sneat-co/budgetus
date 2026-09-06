@@ -3,6 +3,7 @@ package facade4budgetus
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -174,7 +175,7 @@ func TestOutlookServiceComputesCompleteSummaryBeforePaging(t *testing.T) {
 		t.Fatalf("manual summary = %+v", one.ManualOutlook)
 	}
 	total := one.SourceOutlook.ByCurrency[0]
-	if total.RecordedActualMinor != 10000 || total.EffectiveExpenseMinor == nil || *total.EffectiveExpenseMinor != 22000 || total.KnownExpectedMinor == nil || *total.KnownExpectedMinor != 24000 {
+	if total.RecordedActualMinor == nil || *total.RecordedActualMinor != 10000 || total.EffectiveExpenseMinor == nil || *total.EffectiveExpenseMinor != 22000 || total.KnownExpectedMinor == nil || *total.KnownExpectedMinor != 24000 {
 		t.Fatalf("source totals = %+v", total)
 	}
 	request.PageSize, request.Cursor = 1, one.Details.NextCursor
@@ -400,7 +401,7 @@ func seedOutlookEntry(t *testing.T, ctx context.Context, db dal.DB, id string, s
 }
 
 func sameOutlookTotal(a, b projection4budgetus.CurrencySourceTotals) bool {
-	if a.Currency != b.Currency || a.RecordedActualMinor != b.RecordedActualMinor || a.Status != b.Status || (a.KnownExpectedMinor == nil) != (b.KnownExpectedMinor == nil) || (a.EffectiveExpenseMinor == nil) != (b.EffectiveExpenseMinor == nil) {
+	if a.Currency != b.Currency || !reflect.DeepEqual(a.RecordedActualMinor, b.RecordedActualMinor) || a.Status != b.Status || (a.KnownExpectedMinor == nil) != (b.KnownExpectedMinor == nil) || (a.EffectiveExpenseMinor == nil) != (b.EffectiveExpenseMinor == nil) {
 		return false
 	}
 	return (a.KnownExpectedMinor == nil || *a.KnownExpectedMinor == *b.KnownExpectedMinor) && (a.EffectiveExpenseMinor == nil || *a.EffectiveExpenseMinor == *b.EffectiveExpenseMinor)

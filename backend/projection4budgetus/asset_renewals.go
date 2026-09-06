@@ -151,8 +151,8 @@ func AddAssetRenewals(projection *SourceProjection, spaceID string, renewals []d
 		effect.AssetShares = []MoneyAllocation{{ID: renewal.AssetID, AmountMinor: amount}}
 		totalIndex, found := totals[effect.Currency]
 		if !found {
-			zeroExpected, zeroEffective := int64(0), int64(0)
-			projection.Totals = append(projection.Totals, CurrencySourceTotals{Currency: effect.Currency, KnownExpectedMinor: &zeroExpected, EffectiveExpenseMinor: &zeroEffective, Status: "complete"})
+			zeroExpected, zeroActual, zeroEffective := int64(0), int64(0), int64(0)
+			projection.Totals = append(projection.Totals, CurrencySourceTotals{Currency: effect.Currency, KnownExpectedMinor: &zeroExpected, RecordedActualMinor: &zeroActual, EffectiveExpenseMinor: &zeroEffective, Status: "complete"})
 			totalIndex = len(projection.Totals) - 1
 			totals[effect.Currency] = totalIndex
 		}
