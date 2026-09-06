@@ -3,6 +3,7 @@ package facade4budgetus
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/dal-go/dalgo/dal"
@@ -60,6 +61,9 @@ func TestPreviewEntryAllocationsUsesPersistedWeightsAndRejectsStaleRevision(t *t
 		t.Fatal(err)
 	}
 	request := previewRequest()
+	if _, err := PreviewEntryAllocations(userCtx(ctx, testUserID), request); !errors.Is(err, ErrEntryConflict) {
+		t.Fatalf("create preview over existing entry error = %v", err)
+	}
 	request.ExpectedRevision = 1
 	response, err := PreviewEntryAllocations(userCtx(ctx, testUserID), request)
 	if err != nil {
@@ -133,5 +137,74 @@ func TestPreviewEntryAllocationsDeniesMissingSpace(t *testing.T) {
 	}
 	if _, err := PreviewEntryAllocations(userCtx(ctx, testUserID), dto4budgetus.PreviewEntryAllocationsRequest{SpaceRequest: validEntryRequest().SpaceRequest, EntryID: "entry", AmountMinor: 1, Currency: "EUR"}); !errors.Is(err, facade.ErrUnauthorized) {
 		t.Fatalf("missing Space error = %v", err)
+	}
+}
+
+func TestPreviewEntryAllocationsFailureBoundaries(t *testing.T) {
+	t.Run("invalid request", func(t *testing.T) {
+		ctx, _ := newTestDBWithSpace(t, testUserID)
+		request := previewRequest()
+		request.AmountMinor = 0
+		if _, err := PreviewEntryAllocations(userCtx(ctx, testUserID), request); !errors.Is(err, ErrInvalidEntryRequest) {
+			t.Fatalf("invalid request error = %v", err)
+		}
+	})
+	t.Run("database missing", func(t *testing.T) {
+		boom := errors.New("database unavailable")
+		ctx := facade.WithSneatDBProvider(context.Background(), func(context.Context) (dal.DB, error) { return nil, boom })
+		if _, err := PreviewEntryAllocations(userCtx(ctx, testUserID), previewRequest()); !errors.Is(err, boom) {
+			t.Fatal("expected database provider error")
+		}
+	})
+	t.Run("missing actor", func(t *testing.T) {
+		ctx, db := newTestDBWithSpace(t, testUserID)
+		actor := dbo4userus.NewUserEntry(testUserID)
+		if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error { return tx.Delete(ctx, actor.Key) }); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := PreviewEntryAllocations(userCtx(ctx, testUserID), previewRequest()); !errors.Is(err, facade.ErrUnauthorized) {
+			t.Fatalf("missing actor error = %v", err)
+		}
+	})
+	for name, failedPath := range map[string]string{"Space outage": "spaces/space1", "actor outage": "users/user1", "entry outage": "entries/preview-entry"} {
+		t.Run(name, func(t *testing.T) {
+			ctx, db := newTestDBWithSpace(t, testUserID)
+			boom := errors.New("read unavailable")
+			ctx = facade.WithSneatDB(ctx, failingWriteDB{DB: db, failGet: func(r record.Record) error {
+				if strings.Contains(r.Key().String(), failedPath) {
+					return boom
+				}
+				return nil
+			}})
+			if _, err := PreviewEntryAllocations(userCtx(ctx, testUserID), previewRequest()); !errors.Is(err, boom) {
+				t.Fatalf("outage error = %v", err)
+			}
+		})
+	}
+}
+
+func TestPreviewEntryAllocationsCoversAssetIntentAndAllocationFailures(t *testing.T) {
+	ctx, db := newTestDBWithSpace(t, testUserID)
+	seedAllocationReference(t, ctx, db, "assetus", "assets", "house")
+	request := previewRequest()
+	request.ContactIDs = nil
+	request.AssetIDs = []string{"house"}
+	request.Intent = &dto4budgetus.EntryAllocationIntent{PreviousAmountMinor: 100, Assets: []dto4budgetus.SaveEntryAllocation{{ID: "house", AmountMinor: 100}}}
+	response, err := PreviewEntryAllocations(userCtx(ctx, testUserID), request)
+	if err != nil || response.Strategies.Assets != "preserved_proportion" || response.Allocations.Assets[0].AmountMinor != 121 {
+		t.Fatalf("asset preview = %+v, %v", response, err)
+	}
+
+	request.Intent = nil
+	request.AmountMinor = 1
+	request.ContactIDs = []string{"a", "b"}
+	request.AssetIDs = nil
+	if _, err := PreviewEntryAllocations(userCtx(ctx, testUserID), request); !errors.Is(err, ErrInvalidEntryRequest) {
+		t.Fatalf("contact projection error = %v", err)
+	}
+	request.ContactIDs = nil
+	request.AssetIDs = []string{"house", "car"}
+	if _, err := PreviewEntryAllocations(userCtx(ctx, testUserID), request); !errors.Is(err, ErrInvalidEntryRequest) {
+		t.Fatalf("asset projection error = %v", err)
 	}
 }
