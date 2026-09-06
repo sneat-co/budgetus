@@ -19,7 +19,9 @@ const (
 
 // RebalanceEntryAllocations allocates total across selected IDs. Existing
 // positive weights are preserved only when they describe the same selected
-// set; otherwise the result is equal. Output and remainder ties are ID-sorted.
+// set; otherwise the result is equal. Weights preserve a dimensionless ratio
+// even when the entry currency changes; this function does not perform foreign
+// exchange. Output and remainder ties are ID-sorted.
 func RebalanceEntryAllocations(total int64, selectedIDs []string, weights []dbo4budgetus.Allocation) ([]dbo4budgetus.Allocation, string, error) {
 	if total <= 0 || total > dbo4budgetus.MaxSafeMoneyMinor {
 		return nil, "", errors.New("amountMinor must be a positive JavaScript-safe integer")

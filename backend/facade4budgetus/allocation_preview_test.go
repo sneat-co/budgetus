@@ -44,6 +44,9 @@ func TestPreviewEntryAllocationsUsesUntrustedExactIntentWithoutWriting(t *testin
 	if err := db.Get(ctx, dal4budgetus.NewEntryRecord(testSpaceID, request.EntryID, nil)); !record.IsNotFound(err) {
 		t.Fatalf("preview wrote entry: %v", err)
 	}
+	if err := db.Get(ctx, dal4budgetus.NewEntryRevisionRecord(testSpaceID, request.EntryID, 1, nil)); !record.IsNotFound(err) {
+		t.Fatalf("preview wrote revision: %v", err)
+	}
 }
 
 func TestPreviewEntryAllocationsUsesPersistedWeightsAndRejectsStaleRevision(t *testing.T) {
@@ -104,5 +107,31 @@ func TestPreviewEntryAllocationsAllowsAdminAndDeniesOrdinaryMember(t *testing.T)
 	setRole(const4contactus.SpaceMemberRoleMember)
 	if _, err := PreviewEntryAllocations(userCtx(ctx, testUserID), request); !errors.Is(err, facade.ErrUnauthorized) {
 		t.Fatalf("member error = %v", err)
+	}
+}
+
+func TestPreviewEntryAllocationsDeniesStaleRoleAfterSpaceRevocation(t *testing.T) {
+	ctx, db := newTestDBWithSpace(t, testUserID)
+	space := dbo4spaceus.NewSpaceEntry(testSpaceID)
+	if err := db.Get(ctx, space.Record); err != nil {
+		t.Fatal(err)
+	}
+	space.Data.UserIDs = nil
+	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error { return tx.Set(ctx, space.Record) }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := PreviewEntryAllocations(userCtx(ctx, testUserID), dto4budgetus.PreviewEntryAllocationsRequest{SpaceRequest: validEntryRequest().SpaceRequest, EntryID: "entry", AmountMinor: 1, Currency: "EUR"}); !errors.Is(err, facade.ErrUnauthorized) {
+		t.Fatalf("revoked member error = %v", err)
+	}
+}
+
+func TestPreviewEntryAllocationsDeniesMissingSpace(t *testing.T) {
+	ctx, db := newTestDBWithSpace(t, testUserID)
+	space := dbo4spaceus.NewSpaceEntry(testSpaceID)
+	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error { return tx.Delete(ctx, space.Key) }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := PreviewEntryAllocations(userCtx(ctx, testUserID), dto4budgetus.PreviewEntryAllocationsRequest{SpaceRequest: validEntryRequest().SpaceRequest, EntryID: "entry", AmountMinor: 1, Currency: "EUR"}); !errors.Is(err, facade.ErrUnauthorized) {
+		t.Fatalf("missing Space error = %v", err)
 	}
 }

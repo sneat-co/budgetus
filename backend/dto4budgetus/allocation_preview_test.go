@@ -1,6 +1,7 @@
 package dto4budgetus
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
@@ -40,5 +41,17 @@ func TestPreviewEntryAllocationsRequestValidatesCurrencyAndIDs(t *testing.T) {
 				t.Fatal("expected validation error")
 			}
 		})
+	}
+}
+
+func TestPreviewEntryAllocationsRequestBoundsIntentBeforeSumming(t *testing.T) {
+	v := validAllocationPreviewRequest()
+	v.ContactIDs = make([]string, 100)
+	for i := range v.ContactIDs {
+		v.ContactIDs[i] = fmt.Sprintf("contact-%03d", i)
+	}
+	v.Intent = &EntryAllocationIntent{PreviousAmountMinor: 100, Contacts: make([]SaveEntryAllocation, 101)}
+	if err := v.Validate(); err == nil {
+		t.Fatal("expected oversized intent to fail")
 	}
 }
