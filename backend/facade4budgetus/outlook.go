@@ -12,12 +12,15 @@ import (
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
+	"github.com/sneat-co/assetus/backend/dto4assetus"
 	"github.com/sneat-co/budgetus/backend/const4budgetus"
+	"github.com/sneat-co/budgetus/backend/dal4budgetus"
 	"github.com/sneat-co/budgetus/backend/dbo4budgetus"
 	"github.com/sneat-co/budgetus/backend/dto4budgetus"
 	"github.com/sneat-co/budgetus/backend/projection4budgetus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
 	"github.com/sneat-co/sneat-ext-contracts/splitus/contract4splitus"
@@ -30,6 +33,10 @@ const maxOutlookOwnerRecords = 1000
 var outlookOwnerRecordLimit = maxOutlookOwnerRecords
 var executeOutlookQuery = dal.ExecuteQueryAndReadAllToRecords
 var applyRegularMonthlySummary = projection4budgetus.ApplyRegularMonthlySummary
+var applyHappeningOverrides = projection4budgetus.ApplyHappeningOverrides
+var addAssetRenewals = projection4budgetus.AddAssetRenewals
+var pageSourceProjection = projection4budgetus.PageSourceProjection
+var loadOutlookOverridesForService = loadOutlookOverrides
 
 var ErrInvalidOutlookRequest = errors.New("invalid Budgetus outlook request")
 var errAmbiguousBillPeriod = errors.New("utility bill spans multiple calendar months")
@@ -38,17 +45,19 @@ type BillDetailsProvider interface {
 	ListBillDetails(context.Context, string, contract4splitus.ListBillsV1Request) ([]contract4splitus.BillV1, *string, error)
 }
 
+type FinancialRenewalProvider interface {
+	ListFinancialRenewals(facade.ContextWithUser, dto4assetus.FinancialRenewalsRequest) (dto4assetus.FinancialRenewalsResponse, error)
+}
+
 type OutlookService struct {
 	FinancialCommitments calendariusmodels.FinancialCommitmentSource
 	Bills                BillDetailsProvider
+	FinancialRenewals    FinancialRenewalProvider
 }
 
 func (s OutlookService) Get(ctx facade.ContextWithUser, request dto4budgetus.OutlookRequest) (dto4budgetus.OutlookResponse, error) {
 	if err := request.Validate(); err != nil {
 		return dto4budgetus.OutlookResponse{}, fmt.Errorf("%w: %v", ErrInvalidOutlookRequest, err)
-	}
-	if s.FinancialCommitments == nil || s.Bills == nil {
-		return dto4budgetus.OutlookResponse{}, errors.New("Budgetus outlook owner providers are not configured")
 	}
 	entries, manualComplete, err := loadOutlookEntries(ctx, request.SpaceID)
 	if err != nil {
@@ -73,9 +82,18 @@ func (s OutlookService) Get(ctx facade.ContextWithUser, request dto4budgetus.Out
 	userID := ctx.User().GetUserID()
 	candidates, calendarComplete, calendarReason := s.loadCommitments(ctx, userID, request)
 	bills, billsComplete, billsReason := s.loadBills(ctx, userID, request)
+	renewals, renewalsComplete, renewalsReason := s.loadFinancialRenewals(ctx, request)
+	overrides, overridesComplete, overrideErr := loadOutlookOverridesForService(ctx, request.SpaceID)
+	if overrideErr != nil {
+		return dto4budgetus.OutlookResponse{}, overrideErr
+	}
+	if !overridesComplete {
+		renewalsComplete, renewalsReason = false, "override_record_limit"
+	}
 	response.SourceOutlook.SourceStatuses = append(response.SourceOutlook.SourceStatuses,
 		ownerStatus("calendarius", calendarComplete, calendarReason),
 		ownerStatus("splitus", billsComplete, billsReason),
+		ownerStatus("assetus", renewalsComplete, renewalsReason),
 	)
 	if !calendarComplete || !billsComplete {
 		if request.Cursor != "" {
@@ -89,6 +107,17 @@ func (s OutlookService) Get(ctx facade.ContextWithUser, request dto4budgetus.Out
 	}
 	if err = applyRegularMonthlySummary(&projection, request.FromMonthISO, request.Months); err != nil {
 		return dto4budgetus.OutlookResponse{}, fmt.Errorf("summarize regular owner financial effects: %w", err)
+	}
+	projection4budgetus.SetProjectionSpaceOwner(&projection, string(request.SpaceID))
+	if err = applyHappeningOverrides(&projection, overrides); err != nil {
+		return dto4budgetus.OutlookResponse{}, fmt.Errorf("apply Budgetus happening overrides: %w", err)
+	}
+	if err = addAssetRenewals(&projection, string(request.SpaceID), renewals, overrides); err != nil {
+		return dto4budgetus.OutlookResponse{}, fmt.Errorf("project Assetus renewals: %w", err)
+	}
+	if !renewalsComplete {
+		projection.IncompleteReasons = append(projection.IncompleteReasons, renewalsReason)
+		projection4budgetus.WithholdSourceTotals(&projection)
 	}
 	reconciliationStatus := dto4budgetus.OutlookSourceStatus{Source: "reconciliation", Status: "complete"}
 	if calendarReason != "" {
@@ -117,7 +146,7 @@ func (s OutlookService) Get(ctx facade.ContextWithUser, request dto4budgetus.Out
 	if err != nil {
 		return dto4budgetus.OutlookResponse{}, fmt.Errorf("%w: %v", ErrInvalidOutlookRequest, err)
 	}
-	page, err := projection4budgetus.PageSourceProjection(projection, request.PageSize, offset)
+	page, err := pageSourceProjection(projection, request.PageSize, offset)
 	if err != nil {
 		return dto4budgetus.OutlookResponse{}, fmt.Errorf("%w: %v", ErrInvalidOutlookRequest, err)
 	}
@@ -126,6 +155,27 @@ func (s OutlookService) Get(ctx facade.ContextWithUser, request dto4budgetus.Out
 		response.Details.NextCursor = encodeOutlookCursor(request, *page.NextOffset, digest)
 	}
 	return response, nil
+}
+
+func (s OutlookService) loadFinancialRenewals(ctx facade.ContextWithUser, request dto4budgetus.OutlookRequest) ([]dto4assetus.RenewalItem, bool, string) {
+	if s.FinancialRenewals == nil {
+		return []dto4assetus.RenewalItem{}, false, "provider_unavailable"
+	}
+	start, _ := time.Parse("2006-01", request.FromMonthISO)
+	end := start.AddDate(0, request.Months, -1)
+	response, err := s.FinancialRenewals.ListFinancialRenewals(ctx, dto4assetus.FinancialRenewalsRequest{
+		SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: request.SpaceID}, FromDate: start.Format(time.DateOnly), ToDate: end.Format(time.DateOnly), PageSize: dto4assetus.MaxFinancialRenewalsPageSize,
+	})
+	if err != nil {
+		return []dto4assetus.RenewalItem{}, false, "owner_query_failed"
+	}
+	if response.Renewals == nil || response.OverdueRenewals == nil {
+		return []dto4assetus.RenewalItem{}, false, "invalid_owner_record"
+	}
+	if !response.SnapshotConsistent {
+		return response.Renewals, false, response.IncompleteReason
+	}
+	return response.Renewals, true, ""
 }
 
 func loadOutlookEntries(ctx facade.ContextWithUser, spaceID coretypes.SpaceID) (entries []dbo4budgetus.EntrySnapshot, complete bool, err error) {
@@ -167,7 +217,53 @@ func loadOutlookEntries(ctx facade.ContextWithUser, spaceID coretypes.SpaceID) (
 	return entries, complete, err
 }
 
+func loadOutlookOverrides(ctx facade.ContextWithUser, spaceID coretypes.SpaceID) (overrides map[string]dbo4budgetus.BudgetOverrideDbo, complete bool, err error) {
+	overrides = make(map[string]dbo4budgetus.BudgetOverrideDbo)
+	err = dal4spaceus.RunSpaceWorkerWithUserContext(ctx, spaceID, func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, _ *dal4spaceus.SpaceWorkerParams) error {
+		actor := dbo4userus.NewUserEntry(ctx.User().GetUserID())
+		if actorErr := tx.Get(ctx, actor.Record); actorErr != nil {
+			if record.IsNotFound(actorErr) {
+				return facade.ErrUnauthorized
+			}
+			return fmt.Errorf("load Budgetus outlook override actor: %w", actorErr)
+		}
+		if actor.Data.Spaces[string(spaceID)] == nil {
+			return facade.ErrUnauthorized
+		}
+		parent := dal4budgetus.NewOverrideKey(spaceID, "override").Parent()
+		collection := dal.NewCollectionRef(const4budgetus.OverridesCollection, "", parent)
+		query := dal.From(collection).NewQuery().OrderBy(dal.Ascending(dal.DocumentID())).Limit(outlookOwnerRecordLimit + 1)
+		structured := query.SelectIntoRecord(func() record.Record {
+			return record.NewRecordWithData(record.NewIncompleteKey(const4budgetus.OverridesCollection, reflect.String, parent), new(dbo4budgetus.BudgetOverrideDbo))
+		})
+		records, queryErr := executeOutlookQuery(ctx, structured, tx, dal.WithLimit(outlookOwnerRecordLimit+1))
+		if queryErr != nil && !errors.Is(queryErr, dal.ErrLimitReached) {
+			return queryErr
+		}
+		complete = len(records) <= outlookOwnerRecordLimit
+		if !complete {
+			return nil
+		}
+		for _, item := range records {
+			value := item.Data().(*dbo4budgetus.BudgetOverrideDbo)
+			id, ok := item.Key().ID.(string)
+			if !ok || id == "" {
+				return errors.New("Budgetus override query returned an invalid document ID")
+			}
+			if validateErr := value.Validate(); validateErr != nil {
+				return fmt.Errorf("invalid persisted Budgetus override %s: %w", id, validateErr)
+			}
+			overrides[id] = *value
+		}
+		return nil
+	})
+	return overrides, complete, err
+}
+
 func (s OutlookService) loadCommitments(ctx context.Context, userID string, request dto4budgetus.OutlookRequest) ([]calendariusmodels.FinancialOccurrenceCandidate, bool, string) {
+	if s.FinancialCommitments == nil {
+		return []calendariusmodels.FinancialOccurrenceCandidate{}, false, "provider_unavailable"
+	}
 	facts := make([]calendariusmodels.FinancialCommitmentFact, 0)
 	query := calendariusmodels.FinancialCommitmentQuery{SpaceID: string(request.SpaceID), FromMonthISO: request.FromMonthISO, Months: request.Months, PageSize: calendariusmodels.MaxFinancialCommitmentPageSize}
 	seenCursors := make(map[string]struct{})
@@ -208,6 +304,9 @@ func (s OutlookService) loadCommitments(ctx context.Context, userID string, requ
 }
 
 func (s OutlookService) loadBills(ctx context.Context, userID string, request dto4budgetus.OutlookRequest) ([]contract4splitus.BillV1, bool, string) {
+	if s.Bills == nil {
+		return []contract4splitus.BillV1{}, false, "provider_unavailable"
+	}
 	start, _ := time.Parse("2006-01", request.FromMonthISO)
 	exclusiveEnd := start.AddDate(0, request.Months, 0)
 	items := make([]contract4splitus.BillV1, 0)

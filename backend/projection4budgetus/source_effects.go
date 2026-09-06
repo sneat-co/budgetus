@@ -18,6 +18,19 @@ type SourceIdentity struct {
 	PriceID      string `json:"priceID,omitempty"`
 }
 
+type SourceOwner struct {
+	ExtensionID string `json:"extensionID"`
+	EntityType  string `json:"entityType"`
+	EntityID    string `json:"entityID"`
+	SpaceID     string `json:"spaceID"`
+}
+
+type SourceOverride struct {
+	OverrideID         string `json:"overrideID"`
+	CurrentTargetMinor *int64 `json:"currentTargetMinor,omitempty"`
+	Editable           bool   `json:"editable"`
+}
+
 type sourceOccurrenceIdentity struct {
 	HappeningID  string
 	OccurrenceID string
@@ -29,9 +42,12 @@ type MoneyAllocation struct {
 }
 
 type SourceEffect struct {
+	EffectID               string                           `json:"effectID"`
 	Kind                   string                           `json:"kind"`
 	Resolution             string                           `json:"resolution"`
 	Source                 SourceIdentity                   `json:"source"`
+	Owner                  SourceOwner                      `json:"owner"`
+	Override               *SourceOverride                  `json:"override,omitempty"`
 	BillID                 string                           `json:"billID,omitempty"`
 	Title                  string                           `json:"title"`
 	Currency               string                           `json:"currency,omitempty"`
@@ -95,6 +111,21 @@ type SourceProjectionPage struct {
 	Effects    []SourceEffect         `json:"effects"`
 	Totals     []CurrencySourceTotals `json:"totals"`
 	NextOffset *int                   `json:"-"`
+}
+
+// SetProjectionSpaceOwner adds request-scoped owner identities after the
+// facade has verified that every owner record belongs to the same Space.
+func SetProjectionSpaceOwner(projection *SourceProjection, spaceID string) {
+	for i := range projection.Effects {
+		effect := &projection.Effects[i]
+		if effect.Kind == "actual" {
+			effect.EffectID = "splitus:bill:" + effect.BillID
+			effect.Owner = SourceOwner{ExtensionID: "splitus", EntityType: "bill", EntityID: effect.BillID, SpaceID: spaceID}
+		} else {
+			effect.EffectID = "calendarius:happening:" + effect.Source.HappeningID + ":" + effect.Source.OccurrenceID + ":" + effect.Source.PriceID
+			effect.Owner = SourceOwner{ExtensionID: "calendarius", EntityType: "happening", EntityID: effect.Source.HappeningID, SpaceID: spaceID}
+		}
+	}
 }
 
 // PageSourceProjection slices presentation detail only. Totals always remain

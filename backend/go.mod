@@ -21,6 +21,7 @@ require (
 	github.com/bits-and-blooms/bitset v1.24.6 // indirect
 	github.com/bots-go-framework/bots-fw-store v0.14.1 // indirect
 	github.com/mschoch/smat v0.2.0 // indirect
+	github.com/sneat-co/assetus/backend v0.8.7-0.20260906134205-bde306304f4b // indirect
 	github.com/sneat-co/sneat-ext-contracts/calendarius v0.27.8-0.20260906130619-2ae58faaa541 // indirect
 	github.com/sneat-co/sneat-ext-contracts/splitus v0.2.3-0.20260906135508-d1aa76686854 // indirect
 	github.com/strongo/analytics v0.2.8 // indirect

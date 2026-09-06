@@ -6,8 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/crediterra/money"
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
+	"github.com/sneat-co/assetus/backend/dto4assetus"
 	"github.com/sneat-co/budgetus/backend/dal4budgetus"
 	"github.com/sneat-co/budgetus/backend/dbo4budgetus"
 	"github.com/sneat-co/budgetus/backend/dto4budgetus"
@@ -17,6 +19,7 @@ import (
 	"github.com/sneat-co/sneat-ext-contracts/splitus/contract4splitus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
+	"github.com/strongo/decimal"
 )
 
 type outlookOccurrenceSource struct {
@@ -70,6 +73,25 @@ type outlookBillSource struct {
 	pages [][]contract4splitus.BillV1
 	err   error
 	calls []contract4splitus.ListBillsV1Request
+}
+
+type outlookRenewalSource struct {
+	response    dto4assetus.FinancialRenewalsResponse
+	err         error
+	preserveNil bool
+}
+
+func (s outlookRenewalSource) ListFinancialRenewals(_ facade.ContextWithUser, _ dto4assetus.FinancialRenewalsRequest) (dto4assetus.FinancialRenewalsResponse, error) {
+	if !s.preserveNil && s.response.Renewals == nil {
+		s.response.Renewals = []dto4assetus.RenewalItem{}
+	}
+	if !s.preserveNil && s.response.OverdueRenewals == nil {
+		s.response.OverdueRenewals = []dto4assetus.RenewalItem{}
+	}
+	if s.err == nil && s.response.IncompleteReason == "" {
+		s.response.SnapshotConsistent = true
+	}
+	return s.response, s.err
 }
 
 type repeatingOutlookBillSource struct {
@@ -128,7 +150,7 @@ func TestOutlookServiceComputesCompleteSummaryBeforePaging(t *testing.T) {
 		{HappeningID: "h2", OccurrenceID: "o2", Title: "Two", PeriodStartDate: "2026-10-01", PeriodEndDate: "2026-10-31", Currency: "EUR", ExpectedMinor: &expected, PricingAvailability: calendariusmodels.FinancialPricingAvailable},
 	}}
 	bills := &outlookBillSource{pages: [][]contract4splitus.BillV1{{outlookTestBill("bill-1", "o1", "100.00")}, {}}}
-	service := OutlookService{FinancialCommitments: occurrences, Bills: bills}
+	service := OutlookService{FinancialCommitments: occurrences, Bills: bills, FinancialRenewals: outlookRenewalSource{}}
 	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 2, PageSize: 1}
 	one, err := service.Get(userCtx(ctx, testUserID), request)
 	if err != nil {
@@ -171,6 +193,166 @@ func TestOutlookServiceComputesCompleteSummaryBeforePaging(t *testing.T) {
 	}
 }
 
+func TestOutlookServiceIncludesAssetRenewalAndBudgetusOverride(t *testing.T) {
+	ctx, db := newTestDBWithSpace(t, testUserID)
+	now := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
+	overrideID := "asset-renewal:domain:contract:2026-10-10"
+	override := &dbo4budgetus.BudgetOverrideDbo{TargetAmountMinor: 1500, Currency: "EUR", UpdatedAt: now, UpdatedBy: testUserID}
+	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Insert(ctx, record.NewRecordWithData(dal4budgetus.NewOverrideKey(testSpaceID, overrideID), override))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	renewal := dto4assetus.RenewalItem{AssetID: "domain", AssetName: "Family domain", Kind: "contract", DueOn: "2026-10-10", Amount: &money.Amount{Currency: "EUR", Value: decimal.Decimal64p2(1200)}}
+	service := OutlookService{FinancialCommitments: &outlookOccurrenceSource{}, Bills: &outlookBillSource{}, FinancialRenewals: outlookRenewalSource{response: dto4assetus.FinancialRenewalsResponse{Renewals: []dto4assetus.RenewalItem{renewal}, OverdueRenewals: []dto4assetus.RenewalItem{}, SnapshotConsistent: true}}}
+	got, err := service.Get(userCtx(ctx, testUserID), dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 2, PageSize: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.SourceOutlook.ByCurrency) != 1 || got.SourceOutlook.ByCurrency[0].KnownExpectedMinor == nil || *got.SourceOutlook.ByCurrency[0].KnownExpectedMinor != 1500 {
+		t.Fatalf("asset renewal summary = %+v", got.SourceOutlook)
+	}
+	if len(got.Details.Items) != 1 || got.Details.Items[0].Owner.ExtensionID != "assetus" || got.Details.Items[0].Override == nil || got.Details.Items[0].Override.CurrentTargetMinor == nil || *got.Details.Items[0].Override.CurrentTargetMinor != 1500 {
+		t.Fatalf("asset renewal detail = %+v", got.Details)
+	}
+}
+
+func TestLoadFinancialRenewalsDisclosesProviderFailuresAndSnapshotLimits(t *testing.T) {
+	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10}
+	ctx := facade.NewContextWithUserID(context.Background(), testUserID)
+	for name, service := range map[string]OutlookService{
+		"missing":      {},
+		"outage":       {FinancialRenewals: outlookRenewalSource{err: errors.New("outage")}},
+		"nil arrays":   {FinancialRenewals: outlookRenewalSource{response: dto4assetus.FinancialRenewalsResponse{SnapshotConsistent: true}, preserveNil: true}},
+		"mutable page": {FinancialRenewals: outlookRenewalSource{response: dto4assetus.FinancialRenewalsResponse{Renewals: []dto4assetus.RenewalItem{}, OverdueRenewals: []dto4assetus.RenewalItem{}, IncompleteReason: "asset_collection_mutable_between_pages"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, complete, reason := service.loadFinancialRenewals(ctx, request)
+			if complete || reason == "" {
+				t.Fatalf("complete=%v reason=%q", complete, reason)
+			}
+		})
+	}
+}
+
+func TestLoadOutlookOverridesEnforcesAuthorityAndStorageIntegrity(t *testing.T) {
+	ctx, db := newTestDBWithSpace(t, testUserID)
+	if _, _, err := loadOutlookOverrides(userCtx(ctx, otherUserID), testSpaceID); !errors.Is(err, facade.ErrUnauthorized) {
+		t.Fatalf("missing actor error = %v", err)
+	}
+	outage := errors.New("storage outage")
+	failingCtx := facade.WithSneatDB(ctx, failingWriteDB{DB: db, failGet: func(r record.Record) error {
+		if r.Key().Collection() == "users" {
+			return outage
+		}
+		return nil
+	}})
+	if _, _, err := loadOutlookOverrides(userCtx(failingCtx, testUserID), testSpaceID); !errors.Is(err, outage) {
+		t.Fatalf("actor storage error = %v", err)
+	}
+	oldExecute := executeOutlookQuery
+	t.Cleanup(func() { executeOutlookQuery = oldExecute })
+	executeOutlookQuery = func(context.Context, dal.Query, dal.QueryExecutor, ...dal.ReaderOption) ([]record.Record, error) {
+		return nil, outage
+	}
+	if _, _, err := loadOutlookOverrides(userCtx(ctx, testUserID), testSpaceID); !errors.Is(err, outage) {
+		t.Fatalf("query storage error = %v", err)
+	}
+	executeOutlookQuery = oldExecute
+
+	invalid := &dbo4budgetus.BudgetOverrideDbo{TargetAmountMinor: -1, Currency: "EUR", UpdatedAt: time.Now(), UpdatedBy: testUserID}
+	executeOutlookQuery = func(context.Context, dal.Query, dal.QueryExecutor, ...dal.ReaderOption) ([]record.Record, error) {
+		return []record.Record{record.NewRecordWithData(dal4budgetus.NewOverrideKey(testSpaceID, "invalid"), invalid)}, nil
+	}
+	if _, _, err := loadOutlookOverrides(userCtx(ctx, testUserID), testSpaceID); err == nil {
+		t.Fatal("invalid persisted override accepted")
+	}
+	parent := dal4budgetus.NewOverrideKey(testSpaceID, "invalid").Parent()
+	executeOutlookQuery = func(context.Context, dal.Query, dal.QueryExecutor, ...dal.ReaderOption) ([]record.Record, error) {
+		return []record.Record{record.NewRecordWithData(record.NewKeyWithParentAndID(parent, "overrides", 1), &dbo4budgetus.BudgetOverrideDbo{TargetAmountMinor: 1, Currency: "EUR", UpdatedAt: time.Now(), UpdatedBy: testUserID})}, nil
+	}
+	if _, _, err := loadOutlookOverrides(userCtx(ctx, testUserID), testSpaceID); err == nil {
+		t.Fatal("non-string override ID accepted")
+	}
+	executeOutlookQuery = oldExecute
+	valid := &dbo4budgetus.BudgetOverrideDbo{TargetAmountMinor: 1, Currency: "EUR", UpdatedAt: time.Now(), UpdatedBy: testUserID}
+	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Insert(ctx, record.NewRecordWithData(dal4budgetus.NewOverrideKey(testSpaceID, "valid"), valid))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	oldLimit := outlookOwnerRecordLimit
+	outlookOwnerRecordLimit = 0
+	t.Cleanup(func() { outlookOwnerRecordLimit = oldLimit })
+	if _, complete, err := loadOutlookOverrides(userCtx(ctx, testUserID), testSpaceID); err != nil || complete {
+		t.Fatalf("bounded override query complete=%v err=%v", complete, err)
+	}
+	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		actor := dbo4userus.NewUserEntry(testUserID)
+		if err := tx.Get(ctx, actor.Record); err != nil {
+			return err
+		}
+		actor.Data.Spaces, actor.Data.SpaceIDs = nil, nil
+		return tx.Set(ctx, actor.Record)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := loadOutlookOverrides(userCtx(ctx, testUserID), testSpaceID); !errors.Is(err, facade.ErrUnauthorized) {
+		t.Fatalf("actor without Space error = %v", err)
+	}
+}
+
+func TestOutlookServiceSurfacesProjectionStageFailures(t *testing.T) {
+	ctx, _ := newTestDBWithSpace(t, testUserID)
+	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10}
+	service := OutlookService{FinancialCommitments: &outlookOccurrenceSource{}, Bills: &outlookBillSource{}, FinancialRenewals: outlookRenewalSource{}}
+	boom := errors.New("projection failed")
+	oldApply, oldAdd, oldPage := applyHappeningOverrides, addAssetRenewals, pageSourceProjection
+	t.Cleanup(func() { applyHappeningOverrides, addAssetRenewals, pageSourceProjection = oldApply, oldAdd, oldPage })
+	applyHappeningOverrides = func(*projection4budgetus.SourceProjection, map[string]dbo4budgetus.BudgetOverrideDbo) error {
+		return boom
+	}
+	if _, err := service.Get(userCtx(ctx, testUserID), request); !errors.Is(err, boom) {
+		t.Fatalf("happening projection error = %v", err)
+	}
+	applyHappeningOverrides = oldApply
+	addAssetRenewals = func(*projection4budgetus.SourceProjection, string, []dto4assetus.RenewalItem, map[string]dbo4budgetus.BudgetOverrideDbo) error {
+		return boom
+	}
+	if _, err := service.Get(userCtx(ctx, testUserID), request); !errors.Is(err, boom) {
+		t.Fatalf("asset projection error = %v", err)
+	}
+	addAssetRenewals = oldAdd
+	pageSourceProjection = func(projection4budgetus.SourceProjection, int, int) (projection4budgetus.SourceProjectionPage, error) {
+		return projection4budgetus.SourceProjectionPage{}, boom
+	}
+	if _, err := service.Get(userCtx(ctx, testUserID), request); !errors.Is(err, ErrInvalidOutlookRequest) {
+		t.Fatalf("page projection error = %v", err)
+	}
+}
+
+func TestOutlookServiceSurfacesOverrideReadFailureAndLimit(t *testing.T) {
+	ctx, _ := newTestDBWithSpace(t, testUserID)
+	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10}
+	service := OutlookService{FinancialCommitments: &outlookOccurrenceSource{}, Bills: &outlookBillSource{}, FinancialRenewals: outlookRenewalSource{}}
+	old := loadOutlookOverridesForService
+	t.Cleanup(func() { loadOutlookOverridesForService = old })
+	boom := errors.New("override read failed")
+	loadOutlookOverridesForService = func(facade.ContextWithUser, coretypes.SpaceID) (map[string]dbo4budgetus.BudgetOverrideDbo, bool, error) {
+		return nil, false, boom
+	}
+	if _, err := service.Get(userCtx(ctx, testUserID), request); !errors.Is(err, boom) {
+		t.Fatalf("override read error = %v", err)
+	}
+	loadOutlookOverridesForService = func(facade.ContextWithUser, coretypes.SpaceID) (map[string]dbo4budgetus.BudgetOverrideDbo, bool, error) {
+		return map[string]dbo4budgetus.BudgetOverrideDbo{}, false, nil
+	}
+	got, err := service.Get(userCtx(ctx, testUserID), request)
+	if err != nil || got.SourceOutlook.SourceStatuses[3].Reason != "override_record_limit" {
+		t.Fatalf("override limit = %+v, %v", got.SourceOutlook.SourceStatuses, err)
+	}
+}
+
 func seedOutlookEntry(t *testing.T, ctx context.Context, db dal.DB, id string, snapshot dbo4budgetus.EntrySnapshot) {
 	t.Helper()
 	now := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
@@ -206,14 +388,15 @@ func outlookTestBill(id, occurrenceID string, amount contract4splitus.ExactDecim
 	}
 }
 
-func TestOutlookServiceRejectsInvalidScopeAndProviderConfiguration(t *testing.T) {
+func TestOutlookServiceRejectsInvalidScopeAndDisclosesProviderConfiguration(t *testing.T) {
 	ctx, _ := newTestDBWithSpace(t, testUserID)
 	valid := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10}
 	if _, err := (OutlookService{}).Get(userCtx(ctx, testUserID), dto4budgetus.OutlookRequest{}); !errors.Is(err, ErrInvalidOutlookRequest) {
 		t.Fatalf("invalid request error = %v", err)
 	}
-	if _, err := (OutlookService{}).Get(userCtx(ctx, testUserID), valid); err == nil {
-		t.Fatal("missing providers accepted")
+	missing, err := (OutlookService{}).Get(userCtx(ctx, testUserID), valid)
+	if err != nil || len(missing.SourceOutlook.SourceStatuses) != 4 || missing.SourceOutlook.SourceStatuses[1].Reason != "provider_unavailable" {
+		t.Fatalf("missing provider disclosure = %+v, %v", missing.SourceOutlook.SourceStatuses, err)
 	}
 	occurrences := &outlookOccurrenceSource{}
 	bills := &outlookBillSource{}
