@@ -113,7 +113,13 @@ interface BudgetActualBillView {
     readonly capturedExpectedAmount?: IMoney;
     readonly variance?: IMoney;
   };
+  readonly projectionResolution?: BudgetProjectionResolutionView;
   readonly relatedAssets?: readonly BudgetRelatedAssetView[];
+}
+export interface BudgetProjectionResolutionView {
+  readonly state: 'matched' | 'unmatched' | 'ambiguous';
+  readonly affectedLineItemIDs?: readonly string[];
+  readonly replacedExpectedAmount?: IMoney;
 }
 
 // The Budget tab: a read-only rollup of derived budget lines (asset renewals +
@@ -445,6 +451,12 @@ export class BudgetPageComponent extends SpaceBaseComponent {
     return { sourceNamespace: 'splitus', sourceRecordID: billID };
   }
 
+  protected projectionResolutionMessage(
+    resolution: BudgetProjectionResolutionView | undefined,
+  ): string {
+    return budgetProjectionResolutionMessage(resolution);
+  }
+
   protected iconFor(item: IBudgetLineItem): string {
     switch (item.source) {
       case 'asset-renewal':
@@ -513,6 +525,19 @@ export function contactNames(
       brief.shortTitle?.trim() || brief.title?.trim() || id,
     ]),
   );
+}
+
+export function budgetProjectionResolutionMessage(
+  resolution: BudgetProjectionResolutionView | undefined,
+): string {
+  switch (resolution?.state) {
+    case 'matched':
+      return 'Matched to its linked expected cost. The actual replaces that expectation for this period.';
+    case 'ambiguous':
+      return 'More than one projected cost could match this bill. No expectation was replaced.';
+    default:
+      return 'This bill is not matched to a projected cost. No expectation was replaced.';
+  }
 }
 
 function currentMonthISO(): string {

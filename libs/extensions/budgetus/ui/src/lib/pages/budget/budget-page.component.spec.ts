@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { contactNames } from './budget-page.component';
+import {
+  budgetProjectionResolutionMessage,
+  contactNames,
+} from './budget-page.component';
 
 describe('BudgetPage helpers', () => {
   it('names shared bill participants from Space contacts', () => {
@@ -26,4 +29,25 @@ describe('BudgetPage helpers', () => {
       contactNames([{ id: 'contact-1', brief: { type: 'person' } }]),
     ).toEqual({ 'contact-1': 'contact-1' });
   });
+});
+
+describe('budgetProjectionResolutionMessage', () => {
+  it('explains that only an exact source match replaces expected cost', () => {
+    expect(
+      budgetProjectionResolutionMessage({
+        state: 'matched',
+        affectedLineItemIDs: ['calendar:utility:2026-09'],
+        replacedExpectedAmount: { currency: 'EUR', value: 12000 },
+      }),
+    ).toContain('actual replaces that expectation');
+  });
+
+  it.each(['unmatched', 'ambiguous'] as const)(
+    'does not claim replacement for an %s bill',
+    (state) => {
+      expect(budgetProjectionResolutionMessage({ state })).toContain(
+        'No expectation was replaced',
+      );
+    },
+  );
 });

@@ -143,16 +143,35 @@
               <ion-label>
                 <b>Recorded whole Space cost</b>
                 <p>This cost is counted once for the Space.</p>
+                <p>
+                  {{ projectionResolutionMessage(bill.projectionResolution) }}
+                </p>
+                @if (
+                  bill.projectionResolution?.state === 'matched' &&
+                  bill.projectionResolution.replacedExpectedAmount;
+                  as replaced
+                ) {
+                  <p>
+                    Expected amount replaced:
+                    {{
+                      replaced.value | decimal64p2 | currency: replaced.currency
+                    }}
+                  </p>
+                }
                 @if (
                   bill.recurringSource?.capturedExpectedAmount;
                   as expected
                 ) {
                   <p>
-                    Expected when recorded:
+                    Expected reference captured with the bill:
                     {{
                       expected.value | decimal64p2 | currency: expected.currency
                     }}
-                    @if (bill.recurringSource.variance; as variance) {
+                    @if (
+                      bill.projectionResolution?.state === 'matched' &&
+                        bill.recurringSource.variance;
+                      as variance
+                    ) {
                       · variance
                       {{
                         variance.value
@@ -272,20 +291,22 @@
     <ion-card>
       <ion-card-header>
         <ion-card-title>
-          Regular monthly expenses:
-          {{
-            currency.regularMonthlyTotal.value
-              | decimal64p2
-              | currency: currency.currency
-          }}/month
-        </ion-card-title>
-        <ion-card-subtitle>
+          Effective known costs:
           {{
             currency.windowTotal.value
               | decimal64p2
               | currency: currency.currency
           }}
           over {{ $rollup()?.window?.months }} months
+        </ion-card-title>
+        <ion-card-subtitle>
+          Regular commitments:
+          {{
+            currency.regularMonthlyTotal.value
+              | decimal64p2
+              | currency: currency.currency
+          }}/month. Matched actual bills replace only their linked expectation
+          for the resolved period.
         </ion-card-subtitle>
       </ion-card-header>
       @if (currency.mostExpensiveMonthISO) {
