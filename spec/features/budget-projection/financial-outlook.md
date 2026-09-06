@@ -420,6 +420,25 @@ of Calendarius schedules or Splitus bills. No derived transaction collection or
 aggregate cache is introduced. Reconciliation mutations added later must use
 audited server commands with source-revision and allocation-capacity guards.
 
+An accepted Splitus bill retains server-resolved price IDs, price revisions and
+expected amounts as immutable acceptance provenance. The bill command resolves
+these through Calendarius inside its authorized transaction; the client cannot
+assert them. This bounded snapshot explains the accepted bill and is not a
+second schedule. Matching also identifies the covered price effect: adding a
+second selected expense price later must not let the original bill suppress both
+prices. Older bills without this snapshot remain readable and require an
+unambiguous compatible source effect before replacing an expectation. A later
+revision of the same price retains the accepted bill, with captured and current
+baselines shown separately; it does not recreate the settled expectation.
+
+Calendarius exposes selected expense prices and occurrence facts through an
+owner read port, preserving active bounds, per-occurrence contacts, cancellations
+and adjustment uncertainty. Budgetus derives term-normalized economic cost from
+those facts. Multiple explicitly expense-marked prices remain additive; an
+unsupported term stays visible with its exclusion reason. Owner query chunking
+must not become a rounding boundary: normalize and allocate a standing price
+over the whole requested window after identifying each source fact once.
+
 Space totals remain Space totals regardless of who views them. A shared-Space
 bill costs that Space EUR 100; its participants' EUR 60/EUR 40 allocations are
 separate dimensions. An authenticated viewer's share must not silently replace
