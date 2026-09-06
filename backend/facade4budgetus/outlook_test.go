@@ -145,6 +145,9 @@ func TestOutlookServiceComputesCompleteSummaryBeforePaging(t *testing.T) {
 	if len(one.SourceOutlook.ByCurrency) != 1 || len(fifty.SourceOutlook.ByCurrency) != 1 || !sameOutlookTotal(one.SourceOutlook.ByCurrency[0], fifty.SourceOutlook.ByCurrency[0]) {
 		t.Fatalf("summary changed with page size: one=%+v fifty=%+v", one.SourceOutlook, fifty.SourceOutlook)
 	}
+	if len(one.SourceOutlook.ActualBills) != 1 || len(one.SourceOutlook.TopExpenses) != 2 || len(one.SourceOutlook.ByCurrency[0].Months) != 2 {
+		t.Fatalf("server summaries = %+v", one.SourceOutlook)
+	}
 	if len(one.ManualOutlook) != 1 || one.ManualOutlook[0].Expected.IncomeMinor != 600000 || len(one.ManualOutlook[0].Months) != 2 {
 		t.Fatalf("manual summary = %+v", one.ManualOutlook)
 	}
@@ -303,6 +306,28 @@ func TestOutlookServiceReportsIncompleteReconciliation(t *testing.T) {
 	}
 }
 
+func TestOutlookServicePreservesReadableOwnerDiagnostics(t *testing.T) {
+	ctx, _ := newTestDBWithSpace(t, testUserID)
+	service := OutlookService{FinancialCommitments: &outlookOccurrenceSource{items: []calendariusmodels.FinancialOccurrenceCandidate{{HappeningID: "source", OccurrenceID: "month", Currency: "EUR", PricingAvailability: calendariusmodels.FinancialPricingUnsupported}}}, Bills: &outlookBillSource{}}
+	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10}
+	got, err := service.Get(userCtx(ctx, testUserID), request)
+	if err != nil || got.SourceOutlook.SourceStatuses[1].Reason != "owner_facts_incomplete" || len(got.Details.Items) != 1 || got.SourceOutlook.ByCurrency[0].Status != "incomplete" {
+		t.Fatalf("readable diagnostic = %+v, %v", got, err)
+	}
+}
+
+func TestOutlookServicePropagatesSummaryFailure(t *testing.T) {
+	ctx, _ := newTestDBWithSpace(t, testUserID)
+	previous := applyRegularMonthlySummary
+	applyRegularMonthlySummary = func(*projection4budgetus.SourceProjection, string, int) error { return errors.New("summary failed") }
+	t.Cleanup(func() { applyRegularMonthlySummary = previous })
+	service := OutlookService{FinancialCommitments: &outlookOccurrenceSource{}, Bills: &outlookBillSource{}}
+	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10}
+	if _, err := service.Get(userCtx(ctx, testUserID), request); err == nil {
+		t.Fatal("summary failure ignored")
+	}
+}
+
 func TestOutlookServiceWithholdsCappedSourcesAndManualEntries(t *testing.T) {
 	ctx, db := newTestDBWithSpace(t, testUserID)
 	seedOutlookEntry(t, ctx, db, "one", dbo4budgetus.EntrySnapshot{Title: "One", Direction: "expense", State: "expected", AmountMinor: 1, Currency: "EUR", Frequency: "once", StartDate: "2026-09-01"})
@@ -441,6 +466,10 @@ func TestBillInOutlookWindowUsesServicePeriodOrRecordedAt(t *testing.T) {
 	if _, err := billInOutlookWindow(utility, start, exclusiveEnd); !errors.Is(err, errAmbiguousBillPeriod) {
 		t.Fatalf("multi-month utility error = %v", err)
 	}
+	utility.Utility.Period.StartDate, utility.Utility.Period.EndDate = "2026-01-01", "2026-02-28"
+	if included, err := billInOutlookWindow(utility, start, exclusiveEnd); err != nil || included {
+		t.Fatalf("disjoint multi-month utility included=%v err=%v", included, err)
+	}
 	utility.Utility.Period.StartDate = "bad"
 	if _, err := billInOutlookWindow(utility, start, exclusiveEnd); err == nil {
 		t.Fatal("invalid utility start date accepted")
@@ -547,7 +576,7 @@ func TestLoadCommitmentsRejectsIncompleteInvalidAndLoopingPages(t *testing.T) {
 	diagnostic := validFact
 	diagnostic.Diagnostics = []string{"unknown"}
 	service.FinancialCommitments = &pagedCommitmentSource{pages: []calendariusmodels.FinancialCommitmentPage{{Facts: []calendariusmodels.FinancialCommitmentFact{diagnostic}}}}
-	if _, complete, reason := service.loadCommitments(context.Background(), testUserID, request); complete || reason != "owner_facts_incomplete" {
+	if got, complete, reason := service.loadCommitments(context.Background(), testUserID, request); !complete || reason != "owner_facts_incomplete" || got == nil {
 		t.Fatalf("diagnostic complete=%v reason=%q", complete, reason)
 	}
 	overflowFact := validFact
@@ -584,5 +613,17 @@ func TestOutlookServiceRejectsUnsafeOwnerAggregate(t *testing.T) {
 	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10}
 	if _, err := service.Get(userCtx(ctx, testUserID), request); err == nil {
 		t.Fatal("unsafe aggregate accepted")
+	}
+}
+
+func TestOutlookServiceRejectsCrossSpaceBillFromOwnerPort(t *testing.T) {
+	ctx, _ := newTestDBWithSpace(t, testUserID)
+	bill := outlookTestBill("foreign", "occurrence", "100.00")
+	bill.SpaceID = "other"
+	service := OutlookService{FinancialCommitments: &outlookOccurrenceSource{}, Bills: &outlookBillSource{pages: [][]contract4splitus.BillV1{{bill}}}}
+	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10}
+	got, err := service.Get(userCtx(ctx, testUserID), request)
+	if err != nil || got.SourceOutlook.SourceStatuses[2].Reason != "invalid_owner_record" || len(got.SourceOutlook.ByCurrency) != 0 {
+		t.Fatalf("cross-Space owner bill = %+v, %v", got, err)
 	}
 }

@@ -29,6 +29,7 @@ const maxOutlookOwnerRecords = 1000
 
 var outlookOwnerRecordLimit = maxOutlookOwnerRecords
 var executeOutlookQuery = dal.ExecuteQueryAndReadAllToRecords
+var applyRegularMonthlySummary = projection4budgetus.ApplyRegularMonthlySummary
 
 var ErrInvalidOutlookRequest = errors.New("invalid Budgetus outlook request")
 var errAmbiguousBillPeriod = errors.New("utility bill spans multiple calendar months")
@@ -57,7 +58,7 @@ func (s OutlookService) Get(ctx facade.ContextWithUser, request dto4budgetus.Out
 		FromMonthISO:  request.FromMonthISO,
 		Months:        request.Months,
 		ManualOutlook: make([]projection4budgetus.ManualCurrencyOutlook, 0),
-		SourceOutlook: dto4budgetus.OutlookSource{ByCurrency: make([]projection4budgetus.CurrencySourceTotals, 0), SourceStatuses: make([]dto4budgetus.OutlookSourceStatus, 0)},
+		SourceOutlook: dto4budgetus.OutlookSource{ByCurrency: make([]projection4budgetus.CurrencySourceTotals, 0), SourceStatuses: make([]dto4budgetus.OutlookSourceStatus, 0), ActualBills: make([]projection4budgetus.SourceEffect, 0), TopExpenses: make([]projection4budgetus.SourceEffect, 0)},
 		Details:       dto4budgetus.OutlookDetails{Items: make([]projection4budgetus.SourceEffect, 0)},
 	}
 	if manualComplete {
@@ -86,7 +87,14 @@ func (s OutlookService) Get(ctx facade.ContextWithUser, request dto4budgetus.Out
 	if err != nil {
 		return dto4budgetus.OutlookResponse{}, fmt.Errorf("project owner financial effects: %w", err)
 	}
+	if err = applyRegularMonthlySummary(&projection, request.FromMonthISO, request.Months); err != nil {
+		return dto4budgetus.OutlookResponse{}, fmt.Errorf("summarize regular owner financial effects: %w", err)
+	}
 	reconciliationStatus := dto4budgetus.OutlookSourceStatus{Source: "reconciliation", Status: "complete"}
+	if calendarReason != "" {
+		projection.IncompleteReasons = append(projection.IncompleteReasons, calendarReason)
+		projection4budgetus.WithholdSourceTotals(&projection)
+	}
 	for _, total := range projection.Totals {
 		if total.Status != "complete" {
 			reconciliationStatus.Status = "incomplete"
@@ -100,6 +108,10 @@ func (s OutlookService) Get(ctx facade.ContextWithUser, request dto4budgetus.Out
 	}
 	response.SourceOutlook.SourceStatuses = append(response.SourceOutlook.SourceStatuses, reconciliationStatus)
 	response.SourceOutlook.ByCurrency = projection.Totals
+	response.SourceOutlook.ActualBills = projection4budgetus.ActualBillEffects(projection)
+	if calendarReason == "" {
+		response.SourceOutlook.TopExpenses = projection4budgetus.TopExpenseEffects(projection, 10)
+	}
 	digest := outlookContentDigest(response.ManualOutlook, projection)
 	offset, err := decodeOutlookCursor(request, digest)
 	if err != nil {
@@ -190,7 +202,7 @@ func (s OutlookService) loadCommitments(ctx context.Context, userID string, requ
 		return nil, false, "invalid_owner_record"
 	}
 	if len(diagnostics) > 0 {
-		return nil, false, "owner_facts_incomplete"
+		return items, true, "owner_facts_incomplete"
 	}
 	return items, true, ""
 }
@@ -212,6 +224,9 @@ func (s OutlookService) loadBills(ctx context.Context, userID string, request dt
 		}
 		scanned += len(page)
 		for _, bill := range page {
+			if bill.SpaceID != string(request.SpaceID) {
+				return nil, false, "invalid_owner_record"
+			}
 			included, filterErr := billInOutlookWindow(bill, start, exclusiveEnd)
 			if filterErr != nil {
 				if errors.Is(filterErr, errAmbiguousBillPeriod) {
@@ -247,10 +262,14 @@ func billInOutlookWindow(bill contract4splitus.BillV1, start, exclusiveEnd time.
 		if err != nil {
 			return false, err
 		}
+		overlaps := !periodEnd.Before(start) && periodStart.Before(exclusiveEnd)
+		if !overlaps {
+			return false, nil
+		}
 		if periodStart.Year() != periodEnd.Year() || periodStart.Month() != periodEnd.Month() {
 			return false, errAmbiguousBillPeriod
 		}
-		return !periodEnd.Before(start) && periodStart.Before(exclusiveEnd), nil
+		return true, nil
 	}
 	recordedAt, err := time.Parse(time.RFC3339, bill.CreatedAt)
 	if err != nil {
@@ -262,7 +281,7 @@ func billInOutlookWindow(bill contract4splitus.BillV1, start, exclusiveEnd time.
 }
 
 func ownerStatus(source string, complete bool, reason string) dto4budgetus.OutlookSourceStatus {
-	if complete {
+	if complete && reason == "" {
 		return dto4budgetus.OutlookSourceStatus{Source: source, Status: "complete"}
 	}
 	return dto4budgetus.OutlookSourceStatus{Source: source, Status: "incomplete", Reason: reason}

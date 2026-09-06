@@ -27,6 +27,13 @@ func ProjectFinancialCommitments(facts []calendariusmodels.FinancialCommitmentFa
 			switch price.Term.Unit {
 			case "single":
 				for _, occurrence := range fact.Occurrences {
+					if price.Term.Length != 1 {
+						candidate := commitmentCandidate(fact, price, occurrence.OccurrenceID, occurrence.ScheduledDate, occurrence.ScheduledDate, nil, occurrence.ContactLinks)
+						candidate.SlotID, candidate.ScheduledDate = occurrence.SlotID, occurrence.ScheduledDate
+						markCommitmentUnavailable(&candidate, "unsupported_term")
+						result = append(result, candidate)
+						continue
+					}
 					expected, err := checkedProduct(price.AmountMinor, price.ExpenseQuantity)
 					if err != nil {
 						return nil, nil, err

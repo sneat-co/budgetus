@@ -42,17 +42,21 @@ func TestProjectFinancialCommitmentsKeepsZeroAndRejectsUnsupportedCurrencyAsTrus
 		SpaceID: "space1", HappeningID: "fee", Title: "Fee", Prices: []calendariusmodels.FinancialCommitmentPriceFact{
 			{PriceID: "zero", AmountMinor: 0, Currency: "EUR", ExpenseQuantity: 1, Term: calendariusmodels.FinancialCommitmentTerm{Unit: "single", Length: 1}, Periods: []calendariusmodels.FinancialCommitmentPeriodFact{}},
 			{PriceID: "cad", AmountMinor: 100, Currency: "CAD", ExpenseQuantity: 1, Term: calendariusmodels.FinancialCommitmentTerm{Unit: "single", Length: 1}, Periods: []calendariusmodels.FinancialCommitmentPeriodFact{}},
+			{PriceID: "single2", AmountMinor: 100, Currency: "EUR", ExpenseQuantity: 1, Term: calendariusmodels.FinancialCommitmentTerm{Unit: "single", Length: 2}, Periods: []calendariusmodels.FinancialCommitmentPeriodFact{}},
 		}, Occurrences: []calendariusmodels.FinancialCommitmentOccurrenceFact{{OccurrenceID: "slot@2026-09-01", ScheduledDate: "2026-09-01", EffectiveDate: "2026-09-01"}},
 	}
 	got, _, err := ProjectFinancialCommitments([]calendariusmodels.FinancialCommitmentFact{fact})
-	if err != nil || len(got) != 2 {
+	if err != nil || len(got) != 3 {
 		t.Fatalf("got=%+v err=%v", got, err)
 	}
-	if got[1].PriceID != "zero" || got[1].ExpectedMinor == nil || *got[1].ExpectedMinor != 0 {
-		t.Fatalf("zero price = %+v", got[1])
+	if got[2].PriceID != "zero" || got[2].ExpectedMinor == nil || *got[2].ExpectedMinor != 0 {
+		t.Fatalf("zero price = %+v", got[2])
 	}
 	if got[0].PriceID != "cad" || got[0].ExpectedMinor != nil || got[0].PricingAvailability != calendariusmodels.FinancialPricingUnsupported || got[0].PricingUnavailableReason != "unsupported_currency" {
 		t.Fatalf("unsupported currency = %+v", got[0])
+	}
+	if got[1].PriceID != "single2" || got[1].ExpectedMinor != nil || got[1].PricingUnavailableReason != "unsupported_term" {
+		t.Fatalf("unsupported single length = %+v", got[1])
 	}
 }
 

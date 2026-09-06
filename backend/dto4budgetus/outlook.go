@@ -47,6 +47,8 @@ type OutlookSourceStatus struct {
 type OutlookSource struct {
 	ByCurrency     []projection4budgetus.CurrencySourceTotals `json:"byCurrency"`
 	SourceStatuses []OutlookSourceStatus                      `json:"sourceStatuses"`
+	ActualBills    []projection4budgetus.SourceEffect         `json:"actualBills"`
+	TopExpenses    []projection4budgetus.SourceEffect         `json:"topExpenses"`
 }
 
 type OutlookDetails struct {

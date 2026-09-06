@@ -1,6 +1,7 @@
 package projection4budgetus
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
@@ -32,6 +33,21 @@ func TestProjectSourceEffectsReconcilesExactIdentityAndPreservesSpaceEconomics(t
 	}
 	if got.Effects[0].ContactPayments[0].AmountMinor != 11700 || got.Effects[0].ContactShares[0].AmountMinor != 4680 || got.Effects[0].ContactShares[1].AmountMinor != 7020 {
 		t.Fatalf("paid/owed allocations = %+v/%+v", got.Effects[0].ContactPayments, got.Effects[0].ContactShares)
+	}
+	if len(got.Totals[0].Months) != 1 || got.Totals[0].Months[0].RecordedActualMinor != 11700 || got.Totals[0].Months[0].EffectiveExpenseMinor == nil || *got.Totals[0].Months[0].EffectiveExpenseMinor != 11700 || got.Totals[0].MostExpensiveMonthISO != "2026-09" {
+		t.Fatalf("monthly summary = %+v", got.Totals[0])
+	}
+	if len(got.Totals[0].Contacts) != 3 || len(got.Totals[0].Assets) != 1 || got.Totals[0].Assets[0].KnownExpectedMinor == nil || *got.Totals[0].Assets[0].KnownExpectedMinor != 12000 || got.Totals[0].Assets[0].RecordedActualMinor != 11700 {
+		t.Fatalf("attribution summary = %+v", got.Totals[0])
+	}
+	if err := ApplyRegularMonthlySummary(&got, "2026-09", 1); err != nil || got.Totals[0].RegularMonthlyMinor == nil || *got.Totals[0].RegularMonthlyMinor != 11700 {
+		t.Fatalf("regular summary = %+v, %v", got.Totals[0], err)
+	}
+	if actual := ActualBillEffects(got); len(actual) != 1 || actual[0].BillID != "bill-1" {
+		t.Fatalf("actual bills = %+v", actual)
+	}
+	if top := TopExpenseEffects(got, 1); len(top) != 1 || top[0].BillID != "bill-1" {
+		t.Fatalf("top expenses = %+v", top)
 	}
 }
 
@@ -112,6 +128,9 @@ func TestProjectSourceEffectsCanceledKnownAmountWithoutBillIsIncomplete(t *testi
 	}
 	if len(got.Effects) != 1 || got.Totals[0].Status != "incomplete" || got.Totals[0].KnownExpectedMinor != nil || got.Totals[0].EffectiveExpenseMinor != nil || len(got.IncompleteReasons) != 1 {
 		t.Fatalf("canceled source presented as complete: %+v", got)
+	}
+	if len(got.Totals[0].Months) != 1 || got.Totals[0].Months[0].Status != "incomplete" || got.Totals[0].Months[0].KnownExpectedMinor != nil || got.Totals[0].Months[0].EffectiveExpenseMinor != nil {
+		t.Fatalf("incomplete monthly summary trusted: %+v", got.Totals[0].Months)
 	}
 }
 
@@ -244,7 +263,7 @@ func TestSourceProjectionTotalsDoNotDependOnDetailPageSize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if one.Totals[0] != fifty.Totals[0] || len(one.Effects) != 1 || len(fifty.Effects) != 2 || one.NextOffset == nil || fifty.NextOffset != nil {
+	if !reflect.DeepEqual(one.Totals[0], fifty.Totals[0]) || len(one.Effects) != 1 || len(fifty.Effects) != 2 || one.NextOffset == nil || fifty.NextOffset != nil {
 		t.Fatalf("page1=%+v page50=%+v", one, fifty)
 	}
 }
