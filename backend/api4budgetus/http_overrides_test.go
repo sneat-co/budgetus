@@ -100,14 +100,27 @@ func TestRegisterHttpRoutes_registersBudgetusWriteRoutes(t *testing.T) {
 }
 
 func TestRegisterHttpRoutes_registersNoReadRoutes(t *testing.T) {
-	// Reads are member-gated client Firestore reads, not HTTP. A GET appearing
-	// here would mean that convention had quietly been abandoned.
+	// Every Budgetus mutation and server-authoritative aggregate uses POST.
 	handle := func(method, path string, _ http.HandlerFunc) {
 		if method != http.MethodPost {
 			t.Errorf("route %s %s is not a POST; reads go through client Firestore", method, path)
 		}
 	}
 	RegisterHttpRoutes(handle)
+}
+
+func TestRegisterHttpRoutesRegistersConfiguredOutlook(t *testing.T) {
+	var found bool
+	RegisterHttpRoutes(func(method, path string, _ http.HandlerFunc) {
+		if method == http.MethodPost && path == "/v0/budgetus/outlook" {
+			found = true
+		}
+	}, outlookGetterFunc(func(facade.ContextWithUser, dto4budgetus.OutlookRequest) (dto4budgetus.OutlookResponse, error) {
+		return dto4budgetus.OutlookResponse{}, nil
+	}))
+	if !found {
+		t.Fatal("configured outlook route was not registered")
+	}
 }
 
 // --- overrides_set -----------------------------------------------------------

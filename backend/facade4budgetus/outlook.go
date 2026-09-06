@@ -1,0 +1,216 @@
+package facade4budgetus
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"reflect"
+	"time"
+
+	"github.com/dal-go/dalgo/dal"
+	"github.com/dal-go/record"
+	"github.com/sneat-co/budgetus/backend/const4budgetus"
+	"github.com/sneat-co/budgetus/backend/dbo4budgetus"
+	"github.com/sneat-co/budgetus/backend/dto4budgetus"
+	"github.com/sneat-co/budgetus/backend/projection4budgetus"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
+	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
+	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
+	"github.com/sneat-co/sneat-ext-contracts/splitus/contract4splitus"
+	"github.com/sneat-co/sneat-go-core/coretypes"
+	"github.com/sneat-co/sneat-go-core/facade"
+)
+
+const maxOutlookOwnerRecords = 1000
+
+var outlookOwnerRecordLimit = maxOutlookOwnerRecords
+var executeOutlookQuery = dal.ExecuteQueryAndReadAllToRecords
+
+var ErrInvalidOutlookRequest = errors.New("invalid Budgetus outlook request")
+
+type BillDetailsProvider interface {
+	ListBillDetails(context.Context, string, contract4splitus.ListBillsV1Request) ([]contract4splitus.BillV1, *string, error)
+}
+
+type OutlookService struct {
+	FinancialOccurrences calendariusmodels.FinancialOccurrenceSource
+	Bills                BillDetailsProvider
+}
+
+func (s OutlookService) Get(ctx facade.ContextWithUser, request dto4budgetus.OutlookRequest) (dto4budgetus.OutlookResponse, error) {
+	if err := request.Validate(); err != nil {
+		return dto4budgetus.OutlookResponse{}, fmt.Errorf("%w: %v", ErrInvalidOutlookRequest, err)
+	}
+	if s.FinancialOccurrences == nil || s.Bills == nil {
+		return dto4budgetus.OutlookResponse{}, errors.New("Budgetus outlook owner providers are not configured")
+	}
+	entries, manualComplete, err := loadOutlookEntries(ctx, request.SpaceID)
+	if err != nil {
+		return dto4budgetus.OutlookResponse{}, err
+	}
+	response := dto4budgetus.OutlookResponse{
+		FromMonthISO:  request.FromMonthISO,
+		Months:        request.Months,
+		ManualOutlook: make([]projection4budgetus.ManualCurrencyOutlook, 0),
+		SourceOutlook: dto4budgetus.OutlookSource{ByCurrency: make([]projection4budgetus.CurrencySourceTotals, 0), SourceStatuses: make([]dto4budgetus.OutlookSourceStatus, 0)},
+		Details:       dto4budgetus.OutlookDetails{Items: make([]projection4budgetus.SourceEffect, 0)},
+	}
+	if manualComplete {
+		response.ManualOutlook, err = projection4budgetus.ProjectManualEntries(entries, projection4budgetus.ManualEntryWindow{FromMonth: request.FromMonthISO, Months: request.Months})
+		if err != nil {
+			return dto4budgetus.OutlookResponse{}, fmt.Errorf("project Budgetus entries: %w", err)
+		}
+		response.SourceOutlook.SourceStatuses = append(response.SourceOutlook.SourceStatuses, dto4budgetus.OutlookSourceStatus{Source: "budgetus_entries", Status: "complete"})
+	} else {
+		response.SourceOutlook.SourceStatuses = append(response.SourceOutlook.SourceStatuses, dto4budgetus.OutlookSourceStatus{Source: "budgetus_entries", Status: "incomplete", Reason: "record_limit"})
+	}
+	userID := ctx.User().GetUserID()
+	candidates, calendarComplete, calendarReason := s.loadOccurrences(ctx, userID, request)
+	bills, billsComplete, billsReason := s.loadBills(ctx, userID, request)
+	response.SourceOutlook.SourceStatuses = append(response.SourceOutlook.SourceStatuses,
+		ownerStatus("calendarius", calendarComplete, calendarReason),
+		ownerStatus("splitus", billsComplete, billsReason),
+	)
+	if !calendarComplete || !billsComplete {
+		return response, nil
+	}
+	projection, err := projection4budgetus.ProjectSourceEffects(candidates, bills)
+	if err != nil {
+		return dto4budgetus.OutlookResponse{}, fmt.Errorf("project owner financial effects: %w", err)
+	}
+	response.SourceOutlook.ByCurrency = projection.Totals
+	offset, err := decodeOutlookCursor(request)
+	if err != nil {
+		return dto4budgetus.OutlookResponse{}, fmt.Errorf("%w: %v", ErrInvalidOutlookRequest, err)
+	}
+	page, err := projection4budgetus.PageSourceProjection(projection, request.PageSize, offset)
+	if err != nil {
+		return dto4budgetus.OutlookResponse{}, fmt.Errorf("%w: %v", ErrInvalidOutlookRequest, err)
+	}
+	response.Details.Items = page.Effects
+	if page.NextOffset != nil {
+		response.Details.NextCursor = encodeOutlookCursor(request, *page.NextOffset)
+	}
+	return response, nil
+}
+
+func loadOutlookEntries(ctx facade.ContextWithUser, spaceID coretypes.SpaceID) (entries []dbo4budgetus.EntrySnapshot, complete bool, err error) {
+	err = dal4spaceus.RunSpaceWorkerWithUserContext(ctx, spaceID, func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, _ *dal4spaceus.SpaceWorkerParams) error {
+		actor := dbo4userus.NewUserEntry(ctx.User().GetUserID())
+		if actorErr := tx.Get(ctx, actor.Record); actorErr != nil {
+			if record.IsNotFound(actorErr) {
+				return facade.ErrUnauthorized
+			}
+			return fmt.Errorf("load Budgetus outlook actor: %w", actorErr)
+		}
+		if actor.Data.Spaces[string(spaceID)] == nil {
+			return facade.ErrUnauthorized
+		}
+		parent := dbo4spaceus.NewSpaceModuleItemKey(spaceID, const4budgetus.ExtensionID, const4budgetus.EntriesCollection, "entry").Parent()
+		collection := dal.NewCollectionRef(const4budgetus.EntriesCollection, "", parent)
+		query := dal.From(collection).NewQuery().OrderBy(dal.Ascending(dal.DocumentID())).Limit(outlookOwnerRecordLimit + 1)
+		structured := query.SelectIntoRecord(func() record.Record {
+			return record.NewRecordWithData(record.NewIncompleteKey(const4budgetus.EntriesCollection, reflect.String, parent), new(dbo4budgetus.EntryDbo))
+		})
+		records, queryErr := executeOutlookQuery(ctx, structured, tx, dal.WithLimit(outlookOwnerRecordLimit+1))
+		if queryErr != nil && !errors.Is(queryErr, dal.ErrLimitReached) {
+			return queryErr
+		}
+		complete = len(records) <= outlookOwnerRecordLimit
+		if !complete {
+			return nil
+		}
+		entries = make([]dbo4budgetus.EntrySnapshot, 0, len(records))
+		for _, item := range records {
+			entry := item.Data().(*dbo4budgetus.EntryDbo)
+			if err := entry.Validate(); err != nil {
+				return fmt.Errorf("invalid persisted Budgetus entry %s: %w", item.Key().ID, err)
+			}
+			entries = append(entries, entry.EntrySnapshot)
+		}
+		return nil
+	})
+	return entries, complete, err
+}
+
+func (s OutlookService) loadOccurrences(ctx context.Context, userID string, request dto4budgetus.OutlookRequest) ([]calendariusmodels.FinancialOccurrenceCandidate, bool, string) {
+	start, _ := time.Parse("2006-01", request.FromMonthISO)
+	end := start.AddDate(0, request.Months, -1)
+	items := make([]calendariusmodels.FinancialOccurrenceCandidate, 0)
+	for from := start; !from.After(end); {
+		to := from.AddDate(0, 0, 92)
+		if to.After(end) {
+			to = end
+		}
+		query := calendariusmodels.FinancialOccurrenceQuery{SpaceID: string(request.SpaceID), FromDate: from.Format("2006-01-02"), ToDate: to.Format("2006-01-02")}
+		page, err := s.FinancialOccurrences.ListFinancialOccurrences(ctx, userID, query)
+		if err != nil {
+			return nil, false, "owner_query_failed"
+		}
+		if len(items) > outlookOwnerRecordLimit-len(page) {
+			return nil, false, "record_limit"
+		}
+		items = append(items, page...)
+		from = to.AddDate(0, 0, 1)
+	}
+	return items, true, ""
+}
+
+func (s OutlookService) loadBills(ctx context.Context, userID string, request dto4budgetus.OutlookRequest) ([]contract4splitus.BillV1, bool, string) {
+	start, _ := time.Parse("2006-01", request.FromMonthISO)
+	end := start.AddDate(0, request.Months, -1)
+	period := &contract4splitus.BillingPeriodV1{StartDate: start.Format("2006-01-02"), EndDate: end.Format("2006-01-02")}
+	items := make([]contract4splitus.BillV1, 0)
+	var cursor *string
+	for {
+		page, next, err := s.Bills.ListBillDetails(ctx, userID, contract4splitus.ListBillsV1Request{ContractVersion: contract4splitus.BillContractVersion, SpaceID: string(request.SpaceID), PageSize: contract4splitus.MaxBillListPageSize, Cursor: cursor, Period: period})
+		if err != nil {
+			return nil, false, "owner_query_failed"
+		}
+		if len(items) > outlookOwnerRecordLimit-len(page) {
+			return nil, false, "record_limit"
+		}
+		items = append(items, page...)
+		if next == nil {
+			return items, true, ""
+		}
+		cursor = next
+	}
+}
+
+func ownerStatus(source string, complete bool, reason string) dto4budgetus.OutlookSourceStatus {
+	if complete {
+		return dto4budgetus.OutlookSourceStatus{Source: source, Status: "complete"}
+	}
+	return dto4budgetus.OutlookSourceStatus{Source: source, Status: "incomplete", Reason: reason}
+}
+
+type outlookCursor struct {
+	SpaceID      string `json:"spaceID"`
+	FromMonthISO string `json:"fromMonthISO"`
+	Months       int    `json:"months"`
+	Offset       int    `json:"offset"`
+}
+
+func encodeOutlookCursor(request dto4budgetus.OutlookRequest, offset int) string {
+	b, _ := json.Marshal(outlookCursor{SpaceID: string(request.SpaceID), FromMonthISO: request.FromMonthISO, Months: request.Months, Offset: offset})
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+func decodeOutlookCursor(request dto4budgetus.OutlookRequest) (int, error) {
+	if request.Cursor == "" {
+		return 0, nil
+	}
+	b, err := base64.RawURLEncoding.DecodeString(request.Cursor)
+	if err != nil {
+		return 0, errors.New("invalid outlook cursor")
+	}
+	var cursor outlookCursor
+	if err := json.Unmarshal(b, &cursor); err != nil || cursor.SpaceID != string(request.SpaceID) || cursor.FromMonthISO != request.FromMonthISO || cursor.Months != request.Months || cursor.Offset < 0 {
+		return 0, errors.New("outlook cursor does not match this request")
+	}
+	return cursor.Offset, nil
+}
