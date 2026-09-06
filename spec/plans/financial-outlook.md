@@ -161,8 +161,9 @@ explicit, not guessed. Separate monthly normalized cost from known due exposure.
 
 Priority clarified by the founder on 2026-09-06: “Regular happening payments are
 the most important part”. This slice now gates release, ahead of expanding manual
-recording. Standalone Budgetus and Sneat.app share one Calendarius contract-based
-reader and recurrence implementation. Existing calendar-day documents are queried
+recording. Standalone Budgetus and Sneat.app consume the same backend outlook;
+the backend reads Calendarius through its owner contract and recurrence
+implementation. Existing calendar-day documents are queried
 by their document IDs, because persisted Go documents have no `date` field.
 Cancelled attendance does not imply a waived charge; affected scheduled estimates
 must disclose the unknown financial effect. Fix the existing-day cancellation
@@ -210,6 +211,16 @@ ambiguous, or duplicate bill links remain visibly unresolved and prevent a
 claim of a complete combined total. A September bill cannot suppress October's
 commitment. This direct owner-link resolution is required in this slice;
 the broader bank/payment allocation protocol in Task 7 remains future work.
+
+Authoritative matching and effective totals run in the Budgetus backend, not
+`financial-occurrence-reconciliation.ts` in a client. Reuse the public full bill
+DTO behind a bounded Splitus owner read facade instead of adding a competing
+financial record or scanning Splitus storage. The authenticated actor authorizes
+the read; it does not change whole-Space totals to that actor's personal share.
+Return provenance, exact allocations, baseline/actual resolution and incomplete
+source states. Port the client financial regression cases to the backend and
+cut every live consumer over to the server response; UI retains formatting,
+navigation and draft validation. No copied source schedules are persisted.
 
 **Annotation Amendment:** actor=codex; at=2026-09-06T11:49:32Z; reason=Record real invitation acceptance and the direct source resolution review gap; before_sha256=516001523354a089305c2f4b0788a9ecfe45e85ba6eb9dcd780f8f0a5a127a92
 ### Task 7: Reconciliation and import-ready effect contracts

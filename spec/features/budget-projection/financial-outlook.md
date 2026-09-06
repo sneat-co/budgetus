@@ -41,7 +41,7 @@ versions remain rollout checks, not assumptions.
 
 | Area | Existing implementation | Implication |
 | --- | --- | --- |
-| Budgetus projection | `budgetus/libs/extensions/budgetus/runtime/src/lib/budget/{budget-projection,budgetus-source-types,happening-payers}.ts` | Pure derived monthly cost, currency segregation, stable happening/price/month identity; extend this seam |
+| Budgetus projection | `budgetus/libs/extensions/budgetus/runtime/src/lib/budget/{budget-projection,budgetus-source-types,happening-payers}.ts` | Existing client-derived monthly cost and attribution; preserve its validated behavior while moving authoritative computation to the backend |
 | Budgetus contract | `sneat-ext-contracts/libs/budgetus/src/dto/budget.ts` | `IMoney` is safe integer minor units; existing UI assumes two decimal places; no actual-transaction model |
 | Budgetus persistence | `budgetus/backend/{dbo4budgetus/budget_override.go,facade4budgetus/overrides.go,dal4budgetus/override_entry.go}` | Space-owned target overrides; current set overwrites and delete erases; timestamps alone are not history |
 | Unused obligation | `budgetus/backend/dbo4budgetus/obligation.go` | Direction plus `money.Amount`, validation only; no collection, API, schedule, state, attribution or history |
@@ -387,6 +387,50 @@ Current source debt APIs reject interest-bearing repayment and public later
 revisions: retain that refusal until owner-level correction semantics are built.
 Corrections after repayment must preserve historical cash and adjust outstanding
 principal/credit explicitly, never delete settled transfers.
+
+## Backend authority for outlook and reconciliation
+
+The Budgetus backend owns financial matching, effective amounts, allocations,
+override application and per-currency outlook totals. The initial client-side
+reconciliation implementation was withdrawn after review of this boundary.
+Existing client projection tests supply migration cases; they do not justify
+maintaining a second authoritative implementation in each client.
+
+The client sends a Space and bounded date window. It never supplies trusted
+candidate amounts, computed matches, allocation totals or membership claims.
+Budgetus obtains source facts through the owning extensions' public Go facades,
+with authenticated actor context. All persistence access uses DALgo. The host
+repository only mounts endpoints and supplies implementations of those ports.
+The response contains effective figures, source references, expected baselines,
+resolution state and completeness. UI, chat and future external agents consume
+the same response; the client formats and presents it rather than deciding what
+counts as spending.
+
+This is a derived read operation, not an instruction to create Budgetus copies
+of Calendarius schedules or Splitus bills. No derived transaction collection or
+aggregate cache is introduced. Reconciliation mutations added later must use
+audited server commands with source-revision and allocation-capacity guards.
+
+Space totals remain Space totals regardless of who views them. A shared-Space
+bill costs that Space EUR 100; its participants' EUR 60/EUR 40 allocations are
+separate dimensions. An authenticated viewer's share must not silently replace
+the Space's expense. Intra-Space receivables/payables are displayed separately
+and do not become external Space income or expense when settled.
+
+Owner queries and bill pages are bounded. A limit, missing provider or failed
+source remains visible and prevents a complete-total claim. A collection of
+separately authorized reads must not be described as a single transactional
+snapshot: preserve source revisions and observation metadata, and refuse
+uncertain matches. Where one consistent snapshot is needed, expose owner ports
+that participate in a caller-owned DALgo read transaction.
+
+The cutover inventory includes the client projection service, source adapters,
+target application, manual-entry calculation, Splitus aggregation, standalone
+Budgetus composition and the Sneat.app adapter. Preserve supported recurrence,
+rounding, cancellation uncertainty and contact/asset attribution cases in
+backend tests. Do not remove financial behavior merely to make this move easier.
+Retain only presentation responsibilities in the client once its corresponding
+backend path is verified; do not ship a client reconciliation fallback.
 
 ## Queries, security, migration and channels
 

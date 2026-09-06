@@ -20,8 +20,11 @@ per-month and per-member budget lines. This document records the three rules the
 rest of the extension depends on and must not diverge from: the **cost model**,
 **line identity**, and **units**.
 
-Implemented in
+The existing projection implementation is in
 `libs/extensions/budgetus/runtime/src/lib/budget/budget-projection.ts`.
+The financial outlook expansion moves authoritative calculations and
+reconciliation into the Budgetus backend. Its regression cases below remain
+requirements during that cutover; clients consume the server read model.
 
 ## Financial outlook expansion
 
