@@ -115,11 +115,17 @@ export class CalendariusBudgetusDataSource extends BudgetusDataSource {
     ));
   }
 
-  getAssetRenewals(): Observable<IAssetRenewalSourceItem[]> {
+  getAssetRenewals(
+    _space: ISpaceContext,
+    _window: IBudgetWindow,
+  ): Observable<IAssetRenewalSourceItem[]> {
     return of([]);
   }
 
-  override observeAssetRenewals(): Observable<
+  override observeAssetRenewals(
+    _space: ISpaceContext,
+    _window: IBudgetWindow,
+  ): Observable<
     IBudgetSourceObservation<IAssetRenewalSourceItem>
   > {
     return of({
