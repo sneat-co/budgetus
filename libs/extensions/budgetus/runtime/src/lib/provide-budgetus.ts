@@ -6,6 +6,7 @@ import {
   BudgetusProjectionService,
   UnconfiguredBudgetusDataSource,
   LocalBudgetusOverridesStore,
+  SplitusActualBillsSource,
 } from './budget';
 import { BudgetusService, ListService } from './services';
 
@@ -24,6 +25,7 @@ export function provideBudgetus(): Provider[] {
   return [
     ListService,
     BudgetusProjectionService,
+    SplitusActualBillsSource,
     // Per-device localStorage is the default, and the honest one: nothing here
     // reaches a server, so nothing here can fail on a route a host has not
     // mounted. A host whose API serves /v0/budgetus/overrides_* OVERRIDES this

@@ -14,6 +14,9 @@ export {
 export type {
   AssetRenewalKind,
   IAssetRenewalSourceItem,
+  IBudgetActualBillParticipantSource,
+  IBudgetActualBillSourceItem,
+  IBudgetSourceObservation,
   IHappeningPriceSourceItem,
   IHappeningSourceItem,
   IPriceTerm,
@@ -21,6 +24,22 @@ export type {
   PriceTermUnit,
   RepeatPeriod,
 } from './lib/budget/budgetus-source-types';
+export { SplitusActualBillsSource } from './lib/budget/splitus-actual-bills-source';
+export { CalendariusBudgetusDataSource } from './lib/budget/calendarius-budgetus-data-source';
+export {
+  applyOccurrenceAdjustments,
+  happeningOccurrences,
+  happeningOccurrenceDates,
+  localDateISO,
+  parseLocalDate,
+  slotOccurrenceDates,
+  slotsActiveRange,
+  windowDateRange,
+} from './lib/budget/happening-occurrences';
+export type {
+  DateRange,
+  IHappeningOccurrence,
+} from './lib/budget/happening-occurrences';
 
 // Guarded helpers a host needs when mapping real records into source items.
 export {

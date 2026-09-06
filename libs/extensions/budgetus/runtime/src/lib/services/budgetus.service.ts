@@ -5,12 +5,11 @@ import {
   IBudgetWindow,
 } from '@sneat/extension-budgetus-contract';
 import { ISpaceContext } from '@sneat/space-models';
-import { Observable } from 'rxjs';
-import { BudgetusProjectionService } from '../budget/budgetus-projection.service';
+import { map, Observable } from 'rxjs';
 import {
-  BudgetusDataSource,
-  BudgetusSourceStatus,
-} from '../budget/budgetus-data-source';
+  BudgetusOverridesStore,
+  BudgetusProjectionService,
+} from '../budget';
 import { ListService } from './list.service';
 
 // The single concrete implementation bound to BUDGETUS_SERVICE (see
@@ -23,10 +22,7 @@ import { ListService } from './list.service';
 @Injectable()
 export class BudgetusService extends ListService {
   private readonly projection = inject(BudgetusProjectionService);
-  private readonly dataSource = inject(BudgetusDataSource);
-  get sourceStatus(): BudgetusSourceStatus {
-    return this.dataSource.sourceStatus;
-  }
+  private readonly overridesStore = inject(BudgetusOverridesStore);
 
   watchBudget(
     spaceID: string,
@@ -45,6 +41,20 @@ export class BudgetusService extends ListService {
     window?: IBudgetWindow,
   ): Observable<IBudgetRollup> {
     return this.projection.watchBudget(space, window);
+  }
+
+  watchLocalCourtesyFlags(
+    spaceID: string,
+  ): Observable<Readonly<Record<string, boolean>>> {
+    return this.overridesStore.load(spaceID).pipe(
+      map((overrides) =>
+        Object.fromEntries(
+          Object.entries(overrides)
+            .filter(([, override]) => override.isSurprise === true)
+            .map(([overrideID]) => [overrideID, true]),
+        ),
+      ),
+    );
   }
 
   setOverride(

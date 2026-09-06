@@ -1,4 +1,46 @@
-import { IMoney } from '@sneat/extension-budgetus-contract';
+import {
+  IBudgetSourceStatus,
+  IMoney,
+} from '@sneat/extension-budgetus-contract';
+import { IHappeningOccurrence } from './happening-occurrences';
+
+/**
+ * Facts observed from an authorized owning source, with explicit completeness.
+ * Future AI estimates must remain distinct from these verified source facts and
+ * from recorded actuals; they must not overwrite either provenance category.
+ */
+export interface IBudgetSourceObservation<T> {
+  readonly items: readonly T[];
+  readonly status: IBudgetSourceStatus;
+}
+
+export interface IBudgetActualBillParticipantSource {
+  readonly memberID: string;
+  readonly paid: IMoney;
+  readonly owed: IMoney;
+  readonly initialReceivable: IMoney;
+  readonly initialPayable: IMoney;
+  readonly outstandingReceivable?: IMoney;
+  readonly outstandingPayable?: IMoney;
+}
+
+export interface IBudgetActualBillSourceItem {
+  readonly billID: string;
+  readonly title: string;
+  readonly actualAmount: IMoney;
+  readonly participants: readonly IBudgetActualBillParticipantSource[];
+  readonly recordedAt: string;
+  readonly dateBasis: 'service-period' | 'recorded-at';
+  readonly servicePeriod?: { readonly startDate: string; readonly endDate: string };
+  readonly settlementStatus?: 'unsettled' | 'part_settled' | 'settled';
+  readonly recurringSource?: {
+    readonly happeningID: string;
+    readonly occurrenceID: string;
+    readonly capturedExpectedAmount?: IMoney;
+    readonly variance?: { readonly currency: string; readonly value: number };
+  };
+  readonly relatedAssets?: readonly { readonly assetID: string; readonly spaceID?: string }[];
+}
 
 // The shapes a budgetus data source must produce.
 //
@@ -113,6 +155,13 @@ export interface IHappeningSourceItem {
    * 5-Tuesday month cost more than a 4-Tuesday one for a per-session price.
    */
   readonly occurrenceDatesISO: readonly string[];
+  /** Rich occurrence identity and adjustment state when the source supports it. */
+  readonly occurrences?: readonly IHappeningOccurrence[];
+  /** Assetus links retained for diagnostics; never treated as participants. */
+  readonly relatedAssets?: readonly {
+    readonly assetID: string;
+    readonly spaceID?: string;
+  }[];
   /**
    * When the happening's COMMITMENT starts, as an ISO date (inclusive).
    *
