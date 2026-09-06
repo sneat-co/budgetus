@@ -54,3 +54,6 @@ vitest.config.*.timestamp*
 .nx/polygraph
 .nx/self-healing
 __screenshots__/
+
+# SpecScore local lifecycle lock; not source evidence.
+.specscore-lifecycle.lock

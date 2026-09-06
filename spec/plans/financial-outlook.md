@@ -1,0 +1,209 @@
+---
+format: https://specscore.md/plan-specification
+status: Executing
+---
+
+# Plan: Source-owned financial outlook
+
+**Status:** Executing
+**Source Feature:** budget-projection
+**Date:** 2026-09-06
+**Owner:** alex
+**Supersedes:** —
+
+## Summary
+
+Deliver an honest financial outlook from a few known facts while retaining owner
+sources and exact money. The [architecture annex](../features/budget-projection/financial-outlook.md)
+contains the inventory, terminology, integration matrix, security and migration
+choices. This plan does not claim the entire future financial system is delivered
+by its first slice.
+
+## Journey
+
+1. Open Budget in an authorized Space: persisted facts or an honest empty/source
+   error state appears without demonstration data.
+2. Enter salary and mortgage: HTTPS saves through DALgo; the returned ID opens
+   details. Another Space member can read the same persisted current record.
+3. Do nothing else: the outlook derives future monthly occurrences automatically.
+4. Add a planned one-off or recorded actual: each appears in its own state group,
+   with dates, currency and source; no expectation/actual double-counted total.
+5. Attribute to multiple contacts/assets: independent allocations conserve each
+   dimension. Correct 10 to 12: details show 12, history shows both and actor/time.
+6. Close the tab: no extra write. Reopen a deep link: current record/history load
+   from its Space path. Retry a timed-out save: exactly one revision exists.
+7. Later integrate a calendar occurrence, shared bill and repayment: source links
+   explain the numbers; settlement clears receivable without becoming income.
+
+The first six stages require persisted UI acceptance before they can be called
+complete. Unit/integration tests do not substitute for that journey.
+
+## Approach
+
+Preserve the existing projection and override contracts. Add manual entries only
+for facts without another owner, improve honest UI and audit foundations first,
+then integrate cancellation-aware source projections and explicit reconciliation.
+Use separate WB worktrees for backend, frontend and documentation, review their
+combined candidate, validate once, land and clean through one WB merger lane.
+No direct Firestore writes: backend data access is DALgo; frontend mutations are
+HTTPS and authorized reads use the existing Space services.
+
+## Tasks
+
+### Task 1: Repository audit and architecture
+
+**Id:** task-1
+
+**Status:** in_progress
+**Verifies:** budget-projection#ac:honest-outlook
+
+Inventory actual money/storage/contracts/tests across owners, record the source
+matrix and terminology, then independently review the architecture before final
+integration. Document current limits rather than calling planned channels or
+source corrections implemented.
+
+### Task 2: Manual-entry backend and atomic history
+
+**Id:** task-2
+
+**Status:** in_progress
+**Verifies:** budget-projection#ac:auditable-entry-correction, budget-projection#ac:entry-space-authority, budget-projection#ac:entry-allocation-conservation
+
+Add entry DTO/DBO/DALgo/facade/HTTPS route, exact bounded money, once/monthly
+validation, same-Space target validation, revision compare-and-set, immutable
+before/after snapshots and operation receipts. Check authority on every replay.
+Tests must cover trusted owner/admin success, ordinary-member denial and
+revoked/demoted actor denial including replay, conflicting replay, stale writes,
+rollback on history/receipt failure, real dates, overflow and allocation totals.
+Existing money-package coverage floors remain in force.
+
+Depends on Task 1 design contract. Additive collection requires no existing-data
+backfill. No client writes and no direct backend Firestore SDK.
+
+### Task 3: Persisted first-use outlook and correction journey
+
+**Id:** task-3
+
+**Status:** in_progress
+**Verifies:** budget-projection#ac:manual-entry-journey, budget-projection#ac:honest-outlook, budget-projection#ac:entry-calendar-boundaries, budget-projection#ac:auditable-entry-correction
+
+Replace live demo binding with truthful source status. Add real current-entry
+reads and HTTPS saves; create to details to edit/history navigation; exact decimal
+input; distinct planned/expected/recorded per-currency income/expense outlook.
+Manual and owner source costs remain separate: a same-looking mortgage in both
+sources displays provenance/overlap warning and no combined net. Source failures
+and query caps expose complete/partial/unavailable status. Retain drafts on error,
+stable operation identity on retry and disabled pending
+submission. Test recurring income/expense, month ends/leap years, safe totals,
+state segregation, history and provider wiring.
+
+Depends on Task 2 wire contract; host backend pin/release and deployed rules are
+required for real persisted UI acceptance. Unavailable source data must not
+prevent manual records from being useful.
+
+### Task 4: Existing override audit and source honesty
+
+**Id:** task-4
+
+**Status:** planning
+**Verifies:** budget-projection#ac:auditable-entry-correction, budget-projection#ac:source-completeness
+
+Apply immutable history/CAS/replay to legacy shared target correction paths,
+including delete history and earliest-known legacy snapshots. Preserve documented
+local-target migration consent and per-device surprise behavior. Audit monthly
+average labels and disclosure of source caps/cancellation limitations. Do not
+claim untouched source records have new audit coverage.
+
+### Task 5: Calendarius owner projection
+
+**Id:** task-5
+
+**Status:** planning
+**Verifies:** budget-projection#ac:real-occurrences, budget-projection#ac:source-completeness
+
+Align Go/TypeScript recurrence vocabulary through owner contracts. Add bounded
+occurrence/adjustment query, stable slot occurrence identity, source revision and
+completeness. Test multiple same-day slots, multiple participants, cancellations,
+skipped dates, holidays, moved occurrences, exceptional price, month boundaries
+and term-priced versus attendance-priced charges. Missing charge policy is
+explicit, not guessed. Separate monthly normalized cost from known due exposure.
+
+Depends on reviewed Calendarius pricing/cancellation policy. No duplicated
+Budgetus schedule or stored projected transaction.
+
+### Task 6: Splitus/Debtus read integration and owner corrections
+
+**Id:** task-6
+
+**Status:** planning
+**Verifies:** budget-projection#ac:shared-expense-semantics
+
+Consume public paid/owed bill projections and authorized Debtus status/activity;
+keep posting attention visible. Cross-boundary tests assert whole-Space
+economic expense 100 and exclude intra-Space receivables from external Space net.
+Only with an explicitly authorized family cohort do they assert cash 100,
+economic expense 60, receivable 40; repayment produces zero income in both views. Extend the owner correction
+protocol before supporting edits to posted shared bills: immutable revision,
+settled cash preserved, principal delta/credit and replay receipt. Do not bypass
+current unsupported-revision guards.
+
+Depends on source identity and owner public contracts. Cross-Space participant
+visibility requires explicit authorized sharing, not record copying.
+
+### Task 7: Reconciliation and import-ready effect contracts
+
+**Id:** task-7
+
+**Status:** planning
+**Verifies:** budget-projection#ac:reconciled-effects
+
+Add audited many-to-many matching allocations and transactional capacity guards.
+Separate expected/incurred/due/paid/posted dates; tests cover full and partial
+matches, split payments, manual unmatch, concurrent capacity, refunds, reversals,
+provider replay/correction and unchanged economic classification on settlement.
+Only then expose a reconciled combined outlook. Publish reusable wire primitives
+through sneat-ext-contracts when there is a real second consumer.
+
+Bank connectivity, exchange rates and automated matching remain future work.
+Future channels invoke owner APIs after review; no provider-specific transport.
+
+### Task 8: Real acceptance, release and cleanup
+
+**Id:** task-8
+
+**Status:** planning
+**Verifies:** budget-projection#ac:manual-entry-journey, budget-projection#ac:entry-space-authority, budget-projection#ac:source-completeness
+
+Run the actual create/read/correct/history flow through the app, host HTTPS API,
+DALgo and Firestore emulator with real persisted test records, not intercepted
+UI responses. Exercise a second authorized member and a denied nonmember; record
+which mechanisms ran. Verify non-two-decimal legacy data is not reinterpreted.
+Review diffs including deletions; publish/pin authored backend/frontend artifacts
+without an unapproved major release. Verify exact remote target, target CI and
+runtime receipt; retire all effort worktrees/branches through WB.
+
+Do not label the whole journey complete if only local tests pass. Record exact
+nonterminal state and any external runtime blocker.
+
+### Task 9: Existing projection correctness and regression coverage
+
+**Id:** task-9
+**Status:** in_progress
+**Verifies:** budget-projection#ac:term-cadence-table, budget-projection#ac:standing-commitment-bills-every-month, budget-projection#ac:active-range-clips-billing, budget-projection#ac:months-sum-to-total, budget-projection#ac:line-identity, budget-projection#ac:minor-units-round-trip, budget-projection#ac:member-normalization, budget-projection#ac:currency-segregation, budget-projection#ac:guarded-related, budget-projection#ac:teacher-does-not-pay, budget-projection#ac:legacy-links-still-pay, budget-projection#ac:unknown-role-never-splits, budget-projection#ac:excluded-not-summed
+
+Use exact rational intermediates and checked output/sums; distribute rounded
+window cents without a negative final month. Retain active standing commitments
+without requiring attendance in the selected window. Reject invalid quantities,
+term lengths and unbounded windows. Run existing projection/attribution/override
+regressions so corrections do not change source identities or member semantics.
+This changes only derived cost estimates; no persisted source facts migrate.
+
+## Open Questions
+
+No founder decision blocks the additive first slice. Product questions and
+future source semantics stay in the owning Feature. Production document counts,
+deployed writer versions and runtime acceptance are evidence to collect, not
+assumed empty datasets.
+
+---
+*This document follows the https://specscore.md/plan-specification*

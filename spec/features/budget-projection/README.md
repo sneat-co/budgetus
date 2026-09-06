@@ -23,6 +23,18 @@ rest of the extension depends on and must not diverge from: the **cost model**,
 Implemented in
 `libs/extensions/budgetus/runtime/src/lib/budget/budget-projection.ts`.
 
+## Financial outlook expansion
+
+The [financial outlook architecture and audit](financial-outlook.md) extends this
+Feature with source ownership, manual income/expense entries, state separation,
+allocation, immutable correction history and the cross-extension roadmap. The
+[implementation plan](../../plans/financial-outlook.md) distinguishes the first
+additive slice from reconciliation and owner integration follow-ups.
+
+The existing term-normalized monthly cost below is an estimate of regular cost,
+not a prediction of cash payment dates. In particular, annual prices spread over
+months must not hide their eventual full payment.
+
 ## Problem
 
 A paid happening carries prices, not a budget. Turning one into the other needs
@@ -94,10 +106,12 @@ the five months that have no 31st.
 
 All arithmetic is in integer minor units; rounding is **half-up**.
 
-A term-based commitment spanning *k* months carries the same nominal figure in
-every month except the last, which absorbs the remainder, so the months always
-sum **exactly** to the window total. Without this, twelve independently-rounded
-months can drift up to six cents away from the annual figure printed beside them.
+A term-based commitment spanning *k* months rounds its exact rational window
+total once, then distributes whole minor units evenly. Earlier months win ties
+for remainder cents. Months sum exactly to the window total and cannot become
+negative. This replaces the old final-month remainder rule, which could yield a
+negative last month for a sub-cent monthly estimate. Multiplication, division
+and aggregate sums are checked before conversion to safe integer output.
 
 The "Regular monthly expenses: X/month" headline sums each regular commitment's
 **average** monthly cost, so a per-session price reports a representative month
@@ -201,42 +215,114 @@ rollup so no total can accidentally include them.
 
 ## Acceptance Criteria
 
-- **ac:term-cadence-table** — every row of the cost-model table above holds,
+### AC: honest-outlook
+
+production providers supply persisted records or an
+  explicit unavailable/empty state; planned, expected and recorded values are
+  distinct and no mixed-currency or expected-plus-actual spending total appears.
+### AC: manual-entry-journey
+
+a Space member enters income and a recurring
+  expense, saves through HTTPS/DALgo, reaches persisted details, and sees the
+  monthly outlook update; another authorized member reads the same values.
+### AC: auditable-entry-correction
+
+correcting 1000 to 1200 minor units keeps
+  immutable before/after, actor, time and reason; current reads show 1200; replay
+  does not create another revision and stale/concurrent input cannot overwrite.
+### AC: entry-allocation-conservation
+
+multiple contacts and assets may each
+  receive exact allocations; each independent dimension sums exactly to amount,
+  duplicate or cross-Space targets are rejected before any write.
+### AC: entry-calendar-boundaries
+
+once/monthly dates honor inclusive bounds,
+  leap years and anchored end-of-month clamping; actual records cannot recur.
+### AC: entry-space-authority
+
+nonmembers and revoked members cannot save or
+  replay commands; the current document, history and receipt commit atomically.
+### AC: source-completeness
+
+capped, failed, unsupported or cancellation-blind
+  source reads are disclosed and never presented as complete spending.
+### AC: reconciled-effects
+
+future expected/bill/payment/import matching counts
+  one economic effect and one cash movement, preserves variance and partial
+  residuals, and enforces capacity under concurrent matching.
+### AC: shared-expense-semantics
+
+a whole-Space 10000-minor-unit bill yields economic
+expense 10000; only an explicitly authorized family cohort with 6000 owed
+share yields cash -10000, expense 6000 and receivable 4000. Internal Space
+receivables are not external assets of the whole Space. Repayment is not income.
+
+### AC: term-cadence-table
+
+every row of the cost-model table above holds,
   including `term=month` on a weekly slot (charged once a month) and a
   fortnightly cadence with a weekly term (cadence ignored). Each row is driven by
   occurrence dates DERIVED FROM ITS OWN CADENCE; feeding every row the same dense
   set of dates hides exactly the bug this table exists to catch.
-- **ac:standing-commitment-bills-every-month** — a yearly membership, a quarterly
+### AC: standing-commitment-bills-every-month
+
+a yearly membership, a quarterly
   subscription and a monthly fee charged on the 31st each total their full annual
   cost over a 12-month window.
-- **ac:active-range-clips-billing** — a commitment with `activeToISO` in March
+### AC: active-range-clips-billing
+
+a commitment with `activeToISO` in March
   stops being billed after March, and one with `activeFromISO` in October is not
   billed before October; an annual amount is spread evenly across the clipped
   range.
-- **ac:real-occurrences** — a per-session price costs more in a five-occurrence
+### AC: real-occurrences
+
+a per-session price costs more in a five-occurrence
   month than a four-occurrence month, counted from real dates.
-- **ac:months-sum-to-total** — for any commitment and window, the per-month
+### AC: months-sum-to-total
+
+for any commitment and window, the per-month
   figures sum exactly to the window total.
-- **ac:line-identity** — a happening with two expense-flagged prices produces two
+### AC: line-identity
+
+a happening with two expense-flagged prices produces two
   distinct, stable lines per month; unflagged prices produce none.
-- **ac:minor-units-round-trip** — `12.34 → 1234 → 12.34` through the edit modal,
+### AC: minor-units-round-trip
+
+`12.34 → 1234 → 12.34` through the edit modal,
   with no cent lost to floating point.
-- **ac:member-normalization** — `contactID@spaceID` and `contactID` land in one
+### AC: member-normalization
+
+`contactID@spaceID` and `contactID` land in one
   bucket, and per-member totals sum exactly to the currency total.
-- **ac:currency-segregation** — a space with EUR and USD costs produces two
+### AC: currency-segregation
+
+a space with EUR and USD costs produces two
   rollups; no total mixes them.
-- **ac:guarded-related** — reading participants from a `related` map that has no
+### AC: guarded-related
+
+reading participants from a `related` map that has no
   `contactus` key returns no members instead of throwing.
-- **ac:teacher-does-not-pay** — a €40 lesson linked to one child and their
+### AC: teacher-does-not-pay
+
+a €40 lesson linked to one child and their
   teacher charges the child €40; add a second child and it is €20 each, teacher
   or not. A lesson linked only to its teacher shows its full €40 in the
   **Shared** bucket, split across nobody.
-- **ac:legacy-links-still-pay** — a happening whose contacts carry no
+### AC: legacy-links-still-pay
+
+a happening whose contacts carry no
   `rolesOfItem` at all attributes exactly as it did before roles existed.
-- **ac:unknown-role-never-splits** — a contact holding a role outside the
+### AC: unknown-role-never-splits
+
+a contact holding a role outside the
   vocabulary is excluded from the split and reported on every line the happening
   produces; a contact holding `participant` beside an unknown role still pays.
-- **ac:excluded-not-summed** — amountless and unsupported-term lines are visible
+### AC: excluded-not-summed
+
+amountless and unsupported-term lines are visible
   and absent from every total.
 
 Covered by `budget-projection.spec.ts` (100% statement/line/function coverage of
@@ -253,9 +339,12 @@ function and line coverage of the payer rule) and
   read via member-gated client Firestore. The projection surface did not change;
   `applyOverrides` gained series-key matching, and the store became an
   Observable seam so a change made by another member reaches an open page.
-- Per-member attribution splits a shared cost equally. A household may want
-  weighted shares (one child attends twice as often); that needs per-occurrence
-  attendance, which the source does not carry today.
+- Legacy happening attribution remains equal under the source participant rule.
+  Manual entries use conserved exact allocations; weighted attendance requires
+  source-owned per-occurrence data before that adapter can support it.
+- Reconciliation, Splitus/Debtus correction support, cancellation-aware owner
+  projection and real-member deployment acceptance remain explicit plan stages.
+  They are not covered by the existing projection test suite.
 - A standing commitment whose host supplies no `activeFromISO`/`activeToISO`
   keeps being billed to the end of the window even if it has ended. The channel
   now exists; filling it depends on each host knowing the dates.
