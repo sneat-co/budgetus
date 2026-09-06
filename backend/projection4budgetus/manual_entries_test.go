@@ -35,6 +35,9 @@ func TestProjectManualEntriesClampsMonthlyAnchorAndHonorsInclusiveEnd(t *testing
 	if got[0].Expected.IncomeMinor != 900000 || got[0].Expected.ExpenseMinor != 240000 || got[0].Expected.LikelyPositionMinor != 660000 {
 		t.Fatalf("unexpected expected totals: %+v", got[0].Expected)
 	}
+	if len(got[0].Months) != 3 || got[0].Months[0].MonthISO != "2026-01" || got[0].Months[0].Expected.ExpenseMinor != 120000 || got[0].Months[1].Expected.ExpenseMinor != 120000 || got[0].Months[2].Expected.ExpenseMinor != 0 {
+		t.Fatalf("monthly totals did not honor the clipped inclusive end: %+v", got[0].Months)
+	}
 }
 
 func TestProjectManualEntriesHandlesLeapDayAndOnceDateInclusion(t *testing.T) {
@@ -50,6 +53,9 @@ func TestProjectManualEntriesHandlesLeapDayAndOnceDateInclusion(t *testing.T) {
 	}
 	if got[0].Expected.IncomeMinor != 300000 || got[0].Actual.ExpenseMinor != 13700 {
 		t.Fatalf("unexpected leap-month totals: %+v", got[0])
+	}
+	if len(got[0].Months) != 1 || got[0].Months[0].MonthISO != "2028-02" || got[0].Months[0].Expected.IncomeMinor != 300000 || got[0].Months[0].Actual.ExpenseMinor != 13700 {
+		t.Fatalf("leap-month detail is wrong: %+v", got[0].Months)
 	}
 
 	outside, err := ProjectManualEntries([]dbo4budgetus.EntrySnapshot{once}, ManualEntryWindow{FromMonth: "2028-03", Months: 1})
@@ -87,6 +93,9 @@ func TestProjectManualEntriesSeparatesStateAndCurrencyAndSkipsArchived(t *testin
 	if got[0].Expected.IncomeMinor != 600000 || got[0].Planned.ExpenseMinor != 50000 || got[0].Actual.ExpenseMinor != 13700 {
 		t.Fatalf("evidence states were combined: %+v", got[0])
 	}
+	if len(got[0].Months) != 2 || got[0].Months[0].MonthISO != "2026-01" || got[0].Months[0].Expected.IncomeMinor != 300000 || got[0].Months[0].Actual.ExpenseMinor != 13700 || got[0].Months[1].MonthISO != "2026-02" || got[0].Months[1].Expected.IncomeMinor != 300000 || got[0].Months[1].Planned.ExpenseMinor != 50000 {
+		t.Fatalf("mixed once/monthly state detail is wrong: %+v", got[0].Months)
+	}
 }
 
 func TestProjectManualEntriesProjectsExactContactAndAssetAllocations(t *testing.T) {
@@ -104,6 +113,12 @@ func TestProjectManualEntriesProjectsExactContactAndAssetAllocations(t *testing.
 	}
 	if got[0].Assets[0].ID != "house" || got[0].Assets[0].Expected.ExpenseMinor != 14000 || got[0].Assets[1].ID != "personal" || got[0].Assets[1].Expected.ExpenseMinor != 6000 {
 		t.Fatalf("asset attribution is wrong or unsorted: %+v", got[0].Assets)
+	}
+	if len(got[0].Contacts[0].Months) != 2 || got[0].Contacts[0].Months[0].MonthISO != "2026-01" || got[0].Contacts[0].Months[0].Expected.ExpenseMinor != 6000 || got[0].Contacts[0].Months[1].Expected.ExpenseMinor != 6000 {
+		t.Fatalf("contact monthly attribution is wrong: %+v", got[0].Contacts[0].Months)
+	}
+	if len(got[0].Assets[0].Months) != 2 || got[0].Assets[0].Months[0].Expected.ExpenseMinor != 7000 || got[0].Assets[0].Months[1].Expected.ExpenseMinor != 7000 {
+		t.Fatalf("asset monthly attribution is wrong: %+v", got[0].Assets[0].Months)
 	}
 }
 
