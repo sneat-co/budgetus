@@ -14,6 +14,34 @@ export interface IBudgetSourceObservation<T> {
   readonly status: IBudgetSourceStatus;
 }
 
+export interface IBudgetActualBillParticipantSource {
+  readonly memberID: string;
+  readonly paid: IMoney;
+  readonly owed: IMoney;
+  readonly initialReceivable: IMoney;
+  readonly initialPayable: IMoney;
+  readonly outstandingReceivable?: IMoney;
+  readonly outstandingPayable?: IMoney;
+}
+
+export interface IBudgetActualBillSourceItem {
+  readonly billID: string;
+  readonly title: string;
+  readonly actualAmount: IMoney;
+  readonly participants: readonly IBudgetActualBillParticipantSource[];
+  readonly recordedAt: string;
+  readonly dateBasis: 'service-period' | 'recorded-at';
+  readonly servicePeriod?: { readonly fromISO: string; readonly toISO: string };
+  readonly settlementStatus?: 'unsettled' | 'part_settled' | 'settled';
+  readonly recurringSource?: {
+    readonly happeningID: string;
+    readonly occurrenceID: string;
+    readonly capturedExpectedAmount?: IMoney;
+    readonly variance?: { readonly currency: string; readonly value: number };
+  };
+  readonly relatedAssets?: readonly { readonly assetID: string; readonly spaceID?: string }[];
+}
+
 // The shapes a budgetus data source must produce.
 //
 // These are deliberately NOT the assetus/calendarius contract types: budgetus

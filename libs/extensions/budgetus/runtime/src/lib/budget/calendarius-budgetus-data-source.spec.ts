@@ -3,11 +3,17 @@ import {
   ICalendarDayDbo,
   IHappeningDbo,
 } from '@sneat/extension-calendarius-contract';
+import { Injectable } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { SneatApiService } from '@sneat/api';
+import { Firestore } from 'firebase/firestore';
+import { firstValueFrom, of } from 'rxjs';
 import { describe, expect, it } from 'vitest';
 import {
   legacyRelatedFallbackIDs,
   observePricedRecurrings,
   resolveLegacyRelated,
+  CalendariusBudgetusDataSource,
 } from './calendarius-budgetus-data-source';
 import {
   computeBudgetRollup,
@@ -52,6 +58,53 @@ function recurring(
 }
 
 describe('Calendarius Budgetus observation', () => {
+  it('preserves legacy participants through the injected subscription pipeline', async () => {
+    @Injectable()
+    class LegacySource extends CalendariusBudgetusDataSource {
+      protected override watchRecurringBriefs() {
+        return of(recurring({ related: undefined }));
+      }
+      protected override watchDays() {
+        return of({ days: [], failed: false });
+      }
+      protected override watchSingles() {
+        return of({ items: [], capped: false });
+      }
+      protected override watchLegacyHappening() {
+        return of({
+          id: 'utility',
+          dbo: {
+            type: 'recurring' as const,
+            status: 'active' as const,
+            kind: 'activity' as const,
+            title: 'Household utility',
+            related: { contactus: { contacts: { alice: {} } } },
+          },
+        });
+      }
+    }
+    TestBed.configureTestingModule({
+      providers: [
+        LegacySource,
+        { provide: Firestore, useValue: {} },
+        { provide: SneatApiService, useValue: {} },
+      ],
+    });
+    const observation = await firstValueFrom(
+      TestBed.inject(LegacySource).observeHappenings(
+        { id: 'space1' },
+        { fromMonthISO: '2026-09', months: 1 },
+      ),
+    );
+    const lines = projectBudgetLineItems([], observation.items, {
+      fromMonthISO: '2026-09',
+      months: 1,
+    });
+    expect(lines[0].memberAllocations).toEqual([
+      { memberID: 'alice', amount: { currency: 'EUR', value: 12000 } },
+    ]);
+  });
+
   it('resolves a legacy brief with no links from its full source document', () => {
     const briefs = recurring({ related: undefined });
     const item = observePricedRecurrings(

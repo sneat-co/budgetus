@@ -16,6 +16,7 @@ import {
 import { overrideKeyForLineID } from './budget-override-keys';
 import { BudgetusDataSource } from './budgetus-data-source';
 import { BudgetusOverridesStore } from './budgetus-overrides-store';
+import { SplitusActualBillsSource } from './splitus-actual-bills-source';
 
 // Composes the data source + overrides store + pure projection functions into
 // the watchBudget()/setOverride() surface IBudgetusService exposes. Kept
@@ -25,6 +26,7 @@ import { BudgetusOverridesStore } from './budgetus-overrides-store';
 export class BudgetusProjectionService {
   private readonly dataSource = inject(BudgetusDataSource);
   private readonly overridesStore = inject(BudgetusOverridesStore);
+  private readonly actualBillsSource = inject(SplitusActualBillsSource);
 
   watchBudget(
     space: ISpaceContext,
@@ -39,18 +41,36 @@ export class BudgetusProjectionService {
     return combineLatest([
       this.dataSource.observeAssetRenewals(space, rollupWindow),
       this.dataSource.observeHappenings(space, rollupWindow),
+      this.actualBillsSource.observe(space, rollupWindow),
       this.overridesStore.load(space.id),
     ]).pipe(
-      map(([renewals, happenings, overrides]) => {
+      map(([renewals, happenings, actualBills, overrides]) => {
         const items = projectBudgetLineItems(
           renewals.items,
           happenings.items,
           rollupWindow,
         );
         const withOverrides = applyOverrides(items, overrides);
+        const relatedAssetsByHappeningID = new Map(
+          happenings.items.map((item) => [item.happeningID, item.relatedAssets]),
+        );
         return {
           ...computeBudgetRollup(withOverrides, rollupWindow),
-          sourceStatuses: [renewals.status, happenings.status],
+          actualBills: actualBills.items.map((bill) => ({
+            ...bill,
+            ...(bill.recurringSource && !bill.relatedAssets
+              ? {
+                  relatedAssets: relatedAssetsByHappeningID.get(
+                    bill.recurringSource.happeningID,
+                  ),
+                }
+              : {}),
+          })),
+          sourceStatuses: [
+            renewals.status,
+            happenings.status,
+            actualBills.status,
+          ],
         };
       }),
     );
