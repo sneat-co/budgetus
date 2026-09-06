@@ -10,10 +10,15 @@ import (
 	"github.com/sneat-co/budgetus/backend/dal4budgetus"
 	"github.com/sneat-co/budgetus/backend/dbo4budgetus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
+	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
+	"github.com/strongo/strongoapp/person"
+	"github.com/strongo/strongoapp/with"
 )
 
 const (
@@ -45,7 +50,27 @@ func newTestDBWithSpace(t *testing.T, userIDs ...string) (context.Context, dal.D
 	}
 	ctx := context.Background()
 	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		return tx.Insert(ctx, space.Record)
+		if err := tx.Insert(ctx, space.Record); err != nil {
+			return err
+		}
+		for _, userID := range userIDs {
+			user := dbo4userus.NewUserEntry(userID)
+			user.Data.Type = briefs4contactus.ContactTypePerson
+			user.Data.Status = dbmodels.StatusActive
+			user.Data.Names = &person.NameFields{FirstName: "Test", LastName: userID}
+			user.Data.Gender = "unknown"
+			user.Data.AgeGroup = "unknown"
+			user.Data.CountryID = with.UnknownCountryID
+			user.Data.CreatedAt = now
+			user.Data.CreatedBy = "seed"
+			user.Data.Created = dbmodels.CreatedInfo{Client: dbmodels.RemoteClientInfo{HostOrApp: "unit-test", RemoteAddr: "127.0.0.1"}}
+			user.Data.Spaces = map[string]*dbo4userus.UserSpaceBrief{string(testSpaceID): {SpaceBrief: space.Data.SpaceBrief, UserContactID: userID + "_contact", Roles: []string{const4contactus.SpaceMemberRoleOwner}}}
+			user.Data.SpaceIDs = []string{string(testSpaceID)}
+			if err := tx.Insert(ctx, user.Record); err != nil {
+				return err
+			}
+		}
+		return nil
 	}); err != nil {
 		t.Fatalf("failed to seed space: %v", err)
 	}

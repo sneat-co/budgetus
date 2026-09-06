@@ -75,7 +75,7 @@ var errBoom = errors.New("boom")
 
 // --- Routes ------------------------------------------------------------------
 
-func TestRegisterHttpRoutes_registersBothOverrideRoutesUnderTheBudgetusPrefix(t *testing.T) {
+func TestRegisterHttpRoutes_registersBudgetusWriteRoutes(t *testing.T) {
 	type reg struct{ method, path string }
 	var got []reg
 	handle := func(method, path string, _ http.HandlerFunc) {
@@ -85,6 +85,7 @@ func TestRegisterHttpRoutes_registersBothOverrideRoutesUnderTheBudgetusPrefix(t 
 	RegisterHttpRoutes(handle)
 
 	want := []reg{
+		{http.MethodPost, "/v0/budgetus/entries_save"},
 		{http.MethodPost, "/v0/budgetus/overrides_set"},
 		{http.MethodPost, "/v0/budgetus/overrides_delete"},
 	}

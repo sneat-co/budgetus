@@ -23,20 +23,29 @@ import (
 
 type failingWriteDB struct {
 	dal.DB
-	failSet    error
-	failDelete error
+	failSet      error
+	failSetMulti error
+	failDelete   error
 }
 
 func (db failingWriteDB) RunReadwriteTransaction(ctx context.Context, f dal.RWTxWorker, options ...dal.TransactionOption) error {
 	return db.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		return f(ctx, failingWriteTx{ReadwriteTransaction: tx, failSet: db.failSet, failDelete: db.failDelete})
+		return f(ctx, failingWriteTx{ReadwriteTransaction: tx, failSet: db.failSet, failSetMulti: db.failSetMulti, failDelete: db.failDelete})
 	}, options...)
 }
 
 type failingWriteTx struct {
 	dal.ReadwriteTransaction
-	failSet    error
-	failDelete error
+	failSet      error
+	failSetMulti error
+	failDelete   error
+}
+
+func (tx failingWriteTx) SetMulti(ctx context.Context, records []record.Record) error {
+	if tx.failSetMulti != nil {
+		return tx.failSetMulti
+	}
+	return tx.ReadwriteTransaction.SetMulti(ctx, records)
 }
 
 func (tx failingWriteTx) Set(ctx context.Context, r record.Record) error {

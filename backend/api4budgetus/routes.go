@@ -15,6 +15,7 @@ import (
 
 // RegisterHttpRoutes registers budgetus HTTP routes.
 func RegisterHttpRoutes(handle extension.HTTPHandleFunc) {
+	handle(http.MethodPost, "/v0/budgetus/entries_save", httpPostSaveEntry)
 	handle(http.MethodPost, "/v0/budgetus/overrides_set", httpPostSetOverride)
 	handle(http.MethodPost, "/v0/budgetus/overrides_delete", httpPostDeleteOverride)
 }
