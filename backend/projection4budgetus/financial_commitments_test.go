@@ -37,6 +37,25 @@ func TestProjectFinancialCommitmentsPreservesExactTermTotalAndAttendance(t *test
 	}
 }
 
+func TestProjectFinancialCommitmentsKeepsZeroAndRejectsUnsupportedCurrencyAsTrusted(t *testing.T) {
+	fact := calendariusmodels.FinancialCommitmentFact{
+		SpaceID: "space1", HappeningID: "fee", Title: "Fee", Prices: []calendariusmodels.FinancialCommitmentPriceFact{
+			{PriceID: "zero", AmountMinor: 0, Currency: "EUR", ExpenseQuantity: 1, Term: calendariusmodels.FinancialCommitmentTerm{Unit: "single", Length: 1}, Periods: []calendariusmodels.FinancialCommitmentPeriodFact{}},
+			{PriceID: "cad", AmountMinor: 100, Currency: "CAD", ExpenseQuantity: 1, Term: calendariusmodels.FinancialCommitmentTerm{Unit: "single", Length: 1}, Periods: []calendariusmodels.FinancialCommitmentPeriodFact{}},
+		}, Occurrences: []calendariusmodels.FinancialCommitmentOccurrenceFact{{OccurrenceID: "slot@2026-09-01", ScheduledDate: "2026-09-01", EffectiveDate: "2026-09-01"}},
+	}
+	got, _, err := ProjectFinancialCommitments([]calendariusmodels.FinancialCommitmentFact{fact})
+	if err != nil || len(got) != 2 {
+		t.Fatalf("got=%+v err=%v", got, err)
+	}
+	if got[1].PriceID != "zero" || got[1].ExpectedMinor == nil || *got[1].ExpectedMinor != 0 {
+		t.Fatalf("zero price = %+v", got[1])
+	}
+	if got[0].PriceID != "cad" || got[0].ExpectedMinor != nil || got[0].PricingAvailability != calendariusmodels.FinancialPricingUnsupported || got[0].PricingUnavailableReason != "unsupported_currency" {
+		t.Fatalf("unsupported currency = %+v", got[0])
+	}
+}
+
 func twoDigits(value int) string {
 	if value < 10 {
 		return "0" + string(rune('0'+value))

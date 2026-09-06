@@ -23,6 +23,7 @@ func ProjectFinancialCommitments(facts []calendariusmodels.FinancialCommitmentFa
 		}
 		seenFacts[key] = struct{}{}
 		for _, price := range fact.Prices {
+			currencySupported := price.Currency == "EUR" || price.Currency == "GBP" || price.Currency == "USD"
 			switch price.Term.Unit {
 			case "single":
 				for _, occurrence := range fact.Occurrences {
@@ -31,6 +32,9 @@ func ProjectFinancialCommitments(facts []calendariusmodels.FinancialCommitmentFa
 						return nil, nil, err
 					}
 					candidate := commitmentCandidate(fact, price, occurrence.OccurrenceID, occurrence.ScheduledDate, occurrence.ScheduledDate, &expected, occurrence.ContactLinks)
+					if !currencySupported {
+						markCommitmentUnavailable(&candidate, "unsupported_currency")
+					}
 					candidate.SlotID, candidate.ScheduledDate = occurrence.SlotID, occurrence.ScheduledDate
 					if occurrence.CancellationFinancialEffect != "" || occurrence.DateAdjustmentFinancialEffect != "" {
 						candidate.CancellationFinancialEffect = calendariusmodels.CancellationFinancialEffectUnknown
@@ -38,13 +42,21 @@ func ProjectFinancialCommitments(facts []calendariusmodels.FinancialCommitmentFa
 					result = append(result, candidate)
 				}
 			case "week", "month", "quarter", "year":
-				amounts, err := AllocateTermCost(price.AmountMinor, price.ExpenseQuantity, price.Term.Unit, price.Term.Length, len(price.Periods))
-				if err != nil {
-					return nil, nil, err
+				amounts := make([]int64, len(price.Periods))
+				if price.AmountMinor > 0 {
+					var err error
+					amounts, err = AllocateTermCost(price.AmountMinor, price.ExpenseQuantity, price.Term.Unit, price.Term.Length, len(price.Periods))
+					if err != nil {
+						return nil, nil, err
+					}
 				}
 				for periodIndex, period := range price.Periods {
 					amount := amounts[periodIndex]
-					result = append(result, commitmentCandidate(fact, price, period.OccurrenceID, period.PeriodStartDate, period.PeriodEndDate, &amount, fact.ContactLinks))
+					candidate := commitmentCandidate(fact, price, period.OccurrenceID, period.PeriodStartDate, period.PeriodEndDate, &amount, fact.ContactLinks)
+					if !currencySupported {
+						markCommitmentUnavailable(&candidate, "unsupported_currency")
+					}
+					result = append(result, candidate)
 				}
 			default:
 				diagnostics = append(diagnostics, "unsupported_term:"+fact.HappeningID+":"+price.PriceID)
@@ -93,8 +105,14 @@ func commitmentCandidate(fact calendariusmodels.FinancialCommitmentFact, price c
 }
 
 func checkedProduct(amount, quantity int64) (int64, error) {
-	if amount <= 0 || quantity <= 0 || amount > maxTermCostMinor || quantity > maxTermCostMinor || amount > maxTermCostMinor/quantity {
+	if amount < 0 || quantity <= 0 || amount > maxTermCostMinor || quantity > maxTermCostMinor || amount > 0 && amount > maxTermCostMinor/quantity {
 		return 0, errors.New("financial commitment amount exceeds safe minor units")
 	}
 	return amount * quantity, nil
+}
+
+func markCommitmentUnavailable(candidate *calendariusmodels.FinancialOccurrenceCandidate, reason string) {
+	candidate.ExpectedMinor = nil
+	candidate.PricingAvailability = calendariusmodels.FinancialPricingUnsupported
+	candidate.PricingUnavailableReason = reason
 }
