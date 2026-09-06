@@ -118,8 +118,8 @@ func effectMonthISO(effect SourceEffect) string {
 func sourceMonth(target map[string]*SourcePeriodTotals, monthISO string) *SourcePeriodTotals {
 	month := target[monthISO]
 	if month == nil {
-		zeroExpected, zeroActual, zeroEffective := int64(0), int64(0), int64(0)
-		month = &SourcePeriodTotals{MonthISO: monthISO, KnownExpectedMinor: &zeroExpected, RecordedActualMinor: &zeroActual, EffectiveExpenseMinor: &zeroEffective, Status: "complete"}
+		zeroExpected, zeroActual, zeroEffective, zeroExpectedIncome, zeroActualIncome, zeroEffectiveIncome := int64(0), int64(0), int64(0), int64(0), int64(0), int64(0)
+		month = &SourcePeriodTotals{MonthISO: monthISO, KnownExpectedMinor: &zeroExpected, RecordedActualMinor: &zeroActual, EffectiveExpenseMinor: &zeroEffective, KnownExpectedIncomeMinor: &zeroExpectedIncome, RecordedActualIncomeMinor: &zeroActualIncome, EffectiveIncomeMinor: &zeroEffectiveIncome, Status: "complete"}
 		target[monthISO] = month
 	}
 	return month
@@ -133,19 +133,33 @@ func addEffectAmounts(target *SourcePeriodTotals, effect SourceEffect) error {
 	if effect.Kind == "expected" {
 		expected = effect.AmountMinor
 	}
-	if expected != nil {
+	if expected != nil && effect.Direction == "income" {
+		if err := checkedAdd(target.KnownExpectedIncomeMinor, *expected); err != nil {
+			return err
+		}
+	} else if expected != nil && effect.Direction != "transfer" {
 		if err := checkedAdd(target.KnownExpectedMinor, *expected); err != nil {
 			return err
 		}
 	}
-	if effect.Kind == "actual" && effect.AmountMinor != nil {
+	if effect.Kind == "actual" && effect.AmountMinor != nil && effect.Direction == "income" {
+		if err := checkedAdd(target.RecordedActualIncomeMinor, *effect.AmountMinor); err != nil {
+			return err
+		}
+	} else if effect.Kind == "actual" && effect.AmountMinor != nil && effect.Direction != "transfer" {
 		if err := checkedAdd(target.RecordedActualMinor, *effect.AmountMinor); err != nil {
 			return err
 		}
 	}
 	if effect.AmountMinor != nil && (effect.Kind == "expected" && effect.Resolution == "expected" || effect.Kind == "actual" && (effect.Resolution == "reconciled" || effect.Resolution == "not_applicable")) {
-		if err := checkedAdd(target.EffectiveExpenseMinor, *effect.AmountMinor); err != nil {
-			return err
+		if effect.Direction == "income" {
+			if err := checkedAdd(target.EffectiveIncomeMinor, *effect.AmountMinor); err != nil {
+				return err
+			}
+		} else if effect.Direction != "transfer" {
+			if err := checkedAdd(target.EffectiveExpenseMinor, *effect.AmountMinor); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -159,12 +173,32 @@ func addAttributionAmounts(target map[string]*sourceAttributionAccumulator, expe
 		for _, allocation := range values.allocations {
 			acc := target[allocation.ID]
 			if acc == nil {
-				zeroExpected, zeroActual, zeroEffective := int64(0), int64(0), int64(0)
-				acc = &sourceAttributionAccumulator{total: SourceAttributionTotals{ID: allocation.ID, KnownExpectedMinor: &zeroExpected, RecordedActualMinor: &zeroActual, EffectiveExpenseMinor: &zeroEffective, Status: "complete"}, months: make(map[string]*SourcePeriodTotals)}
+				zeroExpected, zeroActual, zeroEffective, zeroExpectedIncome, zeroActualIncome, zeroEffectiveIncome := int64(0), int64(0), int64(0), int64(0), int64(0), int64(0)
+				acc = &sourceAttributionAccumulator{total: SourceAttributionTotals{ID: allocation.ID, KnownExpectedMinor: &zeroExpected, RecordedActualMinor: &zeroActual, EffectiveExpenseMinor: &zeroEffective, KnownExpectedIncomeMinor: &zeroExpectedIncome, RecordedActualIncomeMinor: &zeroActualIncome, EffectiveIncomeMinor: &zeroEffectiveIncome, Status: "complete"}, months: make(map[string]*SourcePeriodTotals)}
 				target[allocation.ID] = acc
 			}
 			month := sourceMonth(acc.months, monthISO)
 			if values.expected {
+				if effect.Direction == "transfer" {
+					continue
+				}
+				if effect.Direction == "income" {
+					if err := checkedAdd(acc.total.KnownExpectedIncomeMinor, allocation.AmountMinor); err != nil {
+						return err
+					}
+					if err := checkedAdd(month.KnownExpectedIncomeMinor, allocation.AmountMinor); err != nil {
+						return err
+					}
+					if effect.Kind == "expected" && effect.Resolution == "expected" {
+						if err := checkedAdd(acc.total.EffectiveIncomeMinor, allocation.AmountMinor); err != nil {
+							return err
+						}
+						if err := checkedAdd(month.EffectiveIncomeMinor, allocation.AmountMinor); err != nil {
+							return err
+						}
+					}
+					continue
+				}
 				if err := checkedAdd(acc.total.KnownExpectedMinor, allocation.AmountMinor); err != nil {
 					return err
 				}
@@ -180,6 +214,26 @@ func addAttributionAmounts(target map[string]*sourceAttributionAccumulator, expe
 					}
 				}
 			} else {
+				if effect.Direction == "transfer" {
+					continue
+				}
+				if effect.Direction == "income" {
+					if err := checkedAdd(acc.total.RecordedActualIncomeMinor, allocation.AmountMinor); err != nil {
+						return err
+					}
+					if err := checkedAdd(month.RecordedActualIncomeMinor, allocation.AmountMinor); err != nil {
+						return err
+					}
+					if effect.Resolution == "reconciled" || effect.Resolution == "not_applicable" {
+						if err := checkedAdd(acc.total.EffectiveIncomeMinor, allocation.AmountMinor); err != nil {
+							return err
+						}
+						if err := checkedAdd(month.EffectiveIncomeMinor, allocation.AmountMinor); err != nil {
+							return err
+						}
+					}
+					continue
+				}
 				if err := checkedAdd(acc.total.RecordedActualMinor, allocation.AmountMinor); err != nil {
 					return err
 				}
@@ -205,7 +259,7 @@ func sortedSourceMonths(values map[string]*SourcePeriodTotals, status string) []
 	for _, value := range values {
 		copy := *value
 		if status != "complete" {
-			copy.Status, copy.KnownExpectedMinor, copy.EffectiveExpenseMinor = "incomplete", nil, nil
+			copy.Status, copy.KnownExpectedMinor, copy.EffectiveExpenseMinor, copy.KnownExpectedIncomeMinor, copy.EffectiveIncomeMinor = "incomplete", nil, nil, nil, nil
 		}
 		result = append(result, copy)
 	}
@@ -224,7 +278,7 @@ func sortedSourceAttributions(values map[string]*sourceAttributionAccumulator, c
 		copy.Status = status
 		copy.Months = sortedSourceMonths(value.months, status)
 		if status != "complete" {
-			copy.KnownExpectedMinor, copy.EffectiveExpenseMinor = nil, nil
+			copy.KnownExpectedMinor, copy.EffectiveExpenseMinor, copy.KnownExpectedIncomeMinor, copy.EffectiveIncomeMinor = nil, nil, nil, nil
 		}
 		result = append(result, copy)
 	}
@@ -241,7 +295,7 @@ func ApplyRegularMonthlySummary(projection *SourceProjection, fromMonthISO strin
 	contactMonths := make(map[string]map[string]map[string]int64)
 	assetMonths := make(map[string]map[string]map[string]int64)
 	for _, effect := range projection.Effects {
-		if !effect.Regular || effect.AmountMinor == nil || !(effect.Kind == "expected" && effect.Resolution == "expected" || effect.Kind == "actual" && effect.Resolution == "reconciled") {
+		if effect.Direction == "income" || effect.Direction == "transfer" || !effect.Regular || effect.AmountMinor == nil || !(effect.Kind == "expected" && effect.Resolution == "expected" || effect.Kind == "actual" && effect.Resolution == "reconciled") {
 			continue
 		}
 		monthISO := effectMonthISO(effect)
@@ -348,7 +402,7 @@ func ActualBillEffects(projection SourceProjection) []SourceEffect {
 func TopExpenseEffects(projection SourceProjection, limit int) []SourceEffect {
 	byCurrency := make(map[string][]SourceEffect)
 	for _, effect := range projection.Effects {
-		if effect.AmountMinor != nil && (effect.Kind == "expected" && effect.Resolution == "expected" || effect.Kind == "actual" && (effect.Resolution == "reconciled" || effect.Resolution == "not_applicable")) {
+		if effect.Direction != "income" && effect.Direction != "transfer" && effect.AmountMinor != nil && (effect.Kind == "expected" && effect.Resolution == "expected" || effect.Kind == "actual" && (effect.Resolution == "reconciled" || effect.Resolution == "not_applicable")) {
 			byCurrency[effect.Currency] = append(byCurrency[effect.Currency], effect)
 		}
 	}
@@ -377,15 +431,15 @@ func TopExpenseEffects(projection SourceProjection, limit int) []SourceEffect {
 func WithholdSourceTotals(projection *SourceProjection) {
 	for i := range projection.Totals {
 		total := &projection.Totals[i]
-		total.Status, total.KnownExpectedMinor, total.EffectiveExpenseMinor, total.RegularMonthlyMinor, total.MostExpensiveMonthISO = "incomplete", nil, nil, nil, ""
+		total.Status, total.KnownExpectedMinor, total.EffectiveExpenseMinor, total.KnownExpectedIncomeMinor, total.EffectiveIncomeMinor, total.RegularMonthlyMinor, total.MostExpensiveMonthISO = "incomplete", nil, nil, nil, nil, nil, ""
 		for monthIndex := range total.Months {
-			total.Months[monthIndex].Status, total.Months[monthIndex].KnownExpectedMinor, total.Months[monthIndex].EffectiveExpenseMinor = "incomplete", nil, nil
+			total.Months[monthIndex].Status, total.Months[monthIndex].KnownExpectedMinor, total.Months[monthIndex].EffectiveExpenseMinor, total.Months[monthIndex].KnownExpectedIncomeMinor, total.Months[monthIndex].EffectiveIncomeMinor = "incomplete", nil, nil, nil, nil
 		}
 		for _, values := range [][]SourceAttributionTotals{total.Contacts, total.Assets} {
 			for attributionIndex := range values {
-				values[attributionIndex].Status, values[attributionIndex].KnownExpectedMinor, values[attributionIndex].EffectiveExpenseMinor = "incomplete", nil, nil
+				values[attributionIndex].Status, values[attributionIndex].KnownExpectedMinor, values[attributionIndex].EffectiveExpenseMinor, values[attributionIndex].KnownExpectedIncomeMinor, values[attributionIndex].EffectiveIncomeMinor = "incomplete", nil, nil, nil, nil
 				for monthIndex := range values[attributionIndex].Months {
-					values[attributionIndex].Months[monthIndex].Status, values[attributionIndex].Months[monthIndex].KnownExpectedMinor, values[attributionIndex].Months[monthIndex].EffectiveExpenseMinor = "incomplete", nil, nil
+					values[attributionIndex].Months[monthIndex].Status, values[attributionIndex].Months[monthIndex].KnownExpectedMinor, values[attributionIndex].Months[monthIndex].EffectiveExpenseMinor, values[attributionIndex].Months[monthIndex].KnownExpectedIncomeMinor, values[attributionIndex].Months[monthIndex].EffectiveIncomeMinor = "incomplete", nil, nil, nil, nil
 				}
 			}
 		}

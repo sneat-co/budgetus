@@ -13,6 +13,10 @@ import (
 )
 
 type SourceIdentity struct {
+	OwnerSpaceID string `json:"ownerSpaceID,omitempty"`
+	AgreementID  string `json:"agreementID,omitempty"`
+	EnrollmentID string `json:"enrollmentID,omitempty"`
+	ChargeID     string `json:"chargeID,omitempty"`
 	HappeningID  string `json:"happeningID"`
 	OccurrenceID string `json:"occurrenceID"`
 	PriceID      string `json:"priceID,omitempty"`
@@ -47,6 +51,7 @@ type MoneyAllocation struct {
 type SourceEffect struct {
 	EffectID                         string                           `json:"effectID"`
 	Kind                             string                           `json:"kind"`
+	Direction                        string                           `json:"direction,omitempty"`
 	Resolution                       string                           `json:"resolution"`
 	Source                           SourceIdentity                   `json:"source"`
 	Owner                            SourceOwner                      `json:"owner"`
@@ -64,6 +69,10 @@ type SourceEffect struct {
 	PeriodEndDate                    string                           `json:"periodEndDate"`
 	BasisDate                        string                           `json:"basisDate,omitempty"`
 	TemporalBasis                    string                           `json:"temporalBasis,omitempty"`
+	BillingTiming                    string                           `json:"billingTiming,omitempty"`
+	DueDate                          string                           `json:"dueDate,omitempty"`
+	InvoiceReconciliationEligible    bool                             `json:"invoiceReconciliationEligible,omitempty"`
+	Diagnostics                      []string                         `json:"diagnostics,omitempty"`
 	Regular                          bool                             `json:"regular,omitempty"`
 	ContactShares                    []MoneyAllocation                `json:"contactShares,omitempty"`
 	ExpectedContactShares            []MoneyAllocation                `json:"expectedContactShares,omitempty"`
@@ -99,34 +108,43 @@ func AttachOccurrenceProvenance(projection *SourceProjection, provenance map[Sou
 }
 
 type CurrencySourceTotals struct {
-	Currency              string                    `json:"currency"`
-	KnownExpectedMinor    *int64                    `json:"knownExpectedMinor,omitempty"`
-	RecordedActualMinor   *int64                    `json:"recordedActualMinor,omitempty"`
-	EffectiveExpenseMinor *int64                    `json:"effectiveExpenseMinor,omitempty"`
-	Status                string                    `json:"status"`
-	RegularMonthlyMinor   *int64                    `json:"regularMonthlyMinor,omitempty"`
-	MostExpensiveMonthISO string                    `json:"mostExpensiveMonthISO,omitempty"`
-	Months                []SourcePeriodTotals      `json:"months"`
-	Contacts              []SourceAttributionTotals `json:"contacts"`
-	Assets                []SourceAttributionTotals `json:"assets"`
+	Currency                  string                    `json:"currency"`
+	KnownExpectedMinor        *int64                    `json:"knownExpectedMinor,omitempty"`
+	RecordedActualMinor       *int64                    `json:"recordedActualMinor,omitempty"`
+	EffectiveExpenseMinor     *int64                    `json:"effectiveExpenseMinor,omitempty"`
+	KnownExpectedIncomeMinor  *int64                    `json:"knownExpectedIncomeMinor,omitempty"`
+	RecordedActualIncomeMinor *int64                    `json:"recordedActualIncomeMinor,omitempty"`
+	EffectiveIncomeMinor      *int64                    `json:"effectiveIncomeMinor,omitempty"`
+	Status                    string                    `json:"status"`
+	RegularMonthlyMinor       *int64                    `json:"regularMonthlyMinor,omitempty"`
+	MostExpensiveMonthISO     string                    `json:"mostExpensiveMonthISO,omitempty"`
+	Months                    []SourcePeriodTotals      `json:"months"`
+	Contacts                  []SourceAttributionTotals `json:"contacts"`
+	Assets                    []SourceAttributionTotals `json:"assets"`
 }
 
 type SourcePeriodTotals struct {
-	MonthISO              string `json:"monthISO"`
-	KnownExpectedMinor    *int64 `json:"knownExpectedMinor,omitempty"`
-	RecordedActualMinor   *int64 `json:"recordedActualMinor,omitempty"`
-	EffectiveExpenseMinor *int64 `json:"effectiveExpenseMinor,omitempty"`
-	Status                string `json:"status"`
+	MonthISO                  string `json:"monthISO"`
+	KnownExpectedMinor        *int64 `json:"knownExpectedMinor,omitempty"`
+	RecordedActualMinor       *int64 `json:"recordedActualMinor,omitempty"`
+	EffectiveExpenseMinor     *int64 `json:"effectiveExpenseMinor,omitempty"`
+	KnownExpectedIncomeMinor  *int64 `json:"knownExpectedIncomeMinor,omitempty"`
+	RecordedActualIncomeMinor *int64 `json:"recordedActualIncomeMinor,omitempty"`
+	EffectiveIncomeMinor      *int64 `json:"effectiveIncomeMinor,omitempty"`
+	Status                    string `json:"status"`
 }
 
 type SourceAttributionTotals struct {
-	ID                    string               `json:"id"`
-	KnownExpectedMinor    *int64               `json:"knownExpectedMinor,omitempty"`
-	RecordedActualMinor   *int64               `json:"recordedActualMinor,omitempty"`
-	EffectiveExpenseMinor *int64               `json:"effectiveExpenseMinor,omitempty"`
-	Status                string               `json:"status"`
-	RegularMonthlyMinor   *int64               `json:"regularMonthlyMinor,omitempty"`
-	Months                []SourcePeriodTotals `json:"months"`
+	ID                        string               `json:"id"`
+	KnownExpectedMinor        *int64               `json:"knownExpectedMinor,omitempty"`
+	RecordedActualMinor       *int64               `json:"recordedActualMinor,omitempty"`
+	EffectiveExpenseMinor     *int64               `json:"effectiveExpenseMinor,omitempty"`
+	KnownExpectedIncomeMinor  *int64               `json:"knownExpectedIncomeMinor,omitempty"`
+	RecordedActualIncomeMinor *int64               `json:"recordedActualIncomeMinor,omitempty"`
+	EffectiveIncomeMinor      *int64               `json:"effectiveIncomeMinor,omitempty"`
+	Status                    string               `json:"status"`
+	RegularMonthlyMinor       *int64               `json:"regularMonthlyMinor,omitempty"`
+	Months                    []SourcePeriodTotals `json:"months"`
 }
 
 type SourceProjection struct {
@@ -272,7 +290,7 @@ func ProjectSourceEffects(candidates []calendariusmodels.FinancialOccurrenceCand
 		if err != nil {
 			return SourceProjection{}, err
 		}
-		effect := SourceEffect{Kind: "actual", Resolution: resolution, Source: key, BillID: bill.BillID, Currency: string(bill.Currency), AmountMinor: &amount, AttributionStatus: "complete", Debtus: bill.Debtus, BasisDate: bill.CreatedAt}
+		effect := SourceEffect{Kind: "actual", Direction: calendariusmodels.FinancialChargeDirectionExpense, Resolution: resolution, Source: key, BillID: bill.BillID, Currency: string(bill.Currency), AmountMinor: &amount, AttributionStatus: "complete", Debtus: bill.Debtus, BasisDate: bill.CreatedAt}
 		if bill.Utility != nil {
 			effect.PeriodStartDate = bill.Utility.Period.StartDate
 			effect.PeriodEndDate = bill.Utility.Period.EndDate
@@ -393,7 +411,7 @@ func compatibleBills(candidate calendariusmodels.FinancialOccurrenceCandidate, b
 }
 
 func expectedSourceEffect(candidate calendariusmodels.FinancialOccurrenceCandidate, key SourceIdentity, resolution string) SourceEffect {
-	effect := SourceEffect{Kind: "expected", Resolution: resolution, Source: key, Title: candidate.Title, Currency: candidate.Currency, AmountMinor: candidate.ExpectedMinor, PeriodStartDate: candidate.PeriodStartDate, PeriodEndDate: candidate.PeriodEndDate, AttributionStatus: "complete", ContactAttributionStatus: "complete", AssetAttributionStatus: "complete", Regular: true}
+	effect := SourceEffect{Kind: "expected", Direction: calendariusmodels.FinancialChargeDirectionExpense, Resolution: resolution, Source: key, Title: candidate.Title, Currency: candidate.Currency, AmountMinor: candidate.ExpectedMinor, PeriodStartDate: candidate.PeriodStartDate, PeriodEndDate: candidate.PeriodEndDate, AttributionStatus: "complete", ContactAttributionStatus: "complete", AssetAttributionStatus: "complete", Regular: true}
 	payers := make([]string, 0)
 	for _, link := range candidate.ContactLinks {
 		payer, unknown := sourcePayer(link.Roles)
@@ -526,8 +544,8 @@ func checkedAdd(target *int64, value int64) error {
 }
 func currencyTotals(values map[string]*CurrencySourceTotals, currency string) *CurrencySourceTotals {
 	if values[currency] == nil {
-		expected, actual, effective := int64(0), int64(0), int64(0)
-		values[currency] = &CurrencySourceTotals{Currency: currency, KnownExpectedMinor: &expected, RecordedActualMinor: &actual, EffectiveExpenseMinor: &effective, Status: "complete"}
+		expected, actual, effective, expectedIncome, actualIncome, effectiveIncome := int64(0), int64(0), int64(0), int64(0), int64(0), int64(0)
+		values[currency] = &CurrencySourceTotals{Currency: currency, KnownExpectedMinor: &expected, RecordedActualMinor: &actual, EffectiveExpenseMinor: &effective, KnownExpectedIncomeMinor: &expectedIncome, RecordedActualIncomeMinor: &actualIncome, EffectiveIncomeMinor: &effectiveIncome, Status: "complete"}
 	}
 	return values[currency]
 }
