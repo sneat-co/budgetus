@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import path from 'node:path';
 
 const required = (name: string): string => {
   const value = process.env[name]?.trim();
@@ -24,6 +25,7 @@ test('real @authenticated salary and mortgage -> detail -> correction history ->
   const password = required('BUDGETUS_E2E_PASSWORD');
   const spaceID = required('BUDGETUS_E2E_SPACE_ID');
   const apiBase = required('BUDGETUS_E2E_API_BASE');
+  const screenshotDir = process.env['BUDGETUS_E2E_SCREENSHOT_DIR']?.trim();
   const stamp = Date.now();
   const pageErrors: string[] = [];
   page.on('pageerror', (error) => pageErrors.push(String(error)));
@@ -117,10 +119,19 @@ test('real @authenticated salary and mortgage -> detail -> correction history ->
     .filter({ hasText: 'Save correction' })
     .click();
   expect((await (await correctionResponse).json()).revision).toBe(2);
+  await page.waitForURL((url) => !url.pathname.endsWith('/edit'));
+  await expect(
+    page.locator('ion-title').filter({ hasText: 'Correct known item' }),
+  ).toBeHidden();
   await expect(
     page.getByRole('paragraph').filter({ hasText: 'Payroll correction' }),
   ).toBeVisible();
   await expect(page.getByText('Revision 2', { exact: true })).toBeVisible();
+  if (screenshotDir)
+    await page.screenshot({
+      path: path.join(screenshotDir, 'budgetus-correction-history.png'),
+      fullPage: true,
+    });
 
   await page.goto(
     `/space/family/${spaceID}/new-entry?apiBase=${encodeURIComponent(apiBase)}`,
@@ -149,4 +160,9 @@ test('real @authenticated salary and mortgage -> detail -> correction history ->
   await expect(
     page.getByText('Known expected', { exact: true }).first(),
   ).toBeVisible();
+  if (screenshotDir)
+    await page.screenshot({
+      path: path.join(screenshotDir, 'budgetus-persisted-outlook.png'),
+      fullPage: true,
+    });
 });
