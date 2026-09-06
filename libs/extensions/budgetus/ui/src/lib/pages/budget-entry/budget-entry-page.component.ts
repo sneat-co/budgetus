@@ -30,6 +30,10 @@ import {
 } from '@ionic/angular';
 import { Decimal64p2Pipe } from '@sneat/components';
 import {
+  CONTACTUS_SPACE_SERVICE,
+  IContactWithBrief,
+} from '@sneat/extension-contactus-contract';
+import {
   BudgetEntryStore,
   IBudgetEntry,
   IBudgetEntryRevisionDbo,
@@ -86,6 +90,8 @@ export class BudgetEntryPageComponent extends SpaceBaseComponent {
   protected readonly revisionsTruncated = signal(false);
   protected readonly loading = signal(true);
   protected readonly error = signal('');
+  private readonly actorNames = signal<Readonly<Record<string, string>>>({});
+  private readonly contactusSpaceService = inject(CONTACTUS_SPACE_SERVICE);
   private readonly userSpaces = signal<
     Record<string, { readonly roles: readonly string[] }>
   >({});
@@ -98,6 +104,7 @@ export class BudgetEntryPageComponent extends SpaceBaseComponent {
     this.spacePageUrl(`entry/${this.entryID}/edit`),
   );
   private entrySub?: Subscription;
+  private contactsSub?: Subscription;
   constructor() {
     super();
     this.userService.userState
@@ -107,12 +114,21 @@ export class BudgetEntryPageComponent extends SpaceBaseComponent {
       .pipe(this.takeUntilDestroyed())
       .subscribe((spaceID) => {
         this.entrySub?.unsubscribe();
+        this.contactsSub?.unsubscribe();
         this.entry.set(undefined);
         this.revisions.set([]);
+        this.actorNames.set({});
         this.revisionsTruncated.set(false);
         this.error.set('');
         this.loading.set(!!spaceID);
         if (!spaceID || !this.entryID) return;
+        this.contactsSub = this.contactusSpaceService
+          .watchContactBriefs(spaceID)
+          .pipe(this.takeUntilDestroyed())
+          .subscribe({
+            next: (contacts) => this.actorNames.set(contactActorNames(contacts)),
+            error: () => this.actorNames.set({}),
+          });
         this.entrySub = combineLatest([
           this.store.watchEntry(spaceID, this.entryID),
           this.store.watchRevisions(spaceID, this.entryID),
@@ -136,6 +152,9 @@ export class BudgetEntryPageComponent extends SpaceBaseComponent {
           });
       });
   }
+  protected actorName(actor: string): string {
+    return this.actorNames()[actor] || actor;
+  }
   protected refList(
     items: readonly { id: string; amountMinor: number }[] | undefined,
   ): string {
@@ -152,4 +171,15 @@ export class BudgetEntryPageComponent extends SpaceBaseComponent {
     if (typeof value === 'string') return new Date(value);
     return undefined;
   }
+}
+
+export function contactActorNames(
+  contacts: readonly IContactWithBrief[],
+): Readonly<Record<string, string>> {
+  return Object.fromEntries(
+    contacts.flatMap(({ brief }) => {
+      const name = brief.shortTitle?.trim() || brief.title?.trim();
+      return brief.userID && name ? [[brief.userID, name]] : [];
+    }),
+  );
 }

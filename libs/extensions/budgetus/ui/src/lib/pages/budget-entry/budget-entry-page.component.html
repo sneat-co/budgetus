@@ -57,7 +57,7 @@
       ><ion-card-header
         ><ion-card-title>Change history</ion-card-title
         ><ion-card-subtitle
-          >Immutable revisions, newest first</ion-card-subtitle
+          >Changes, newest first</ion-card-subtitle
         ></ion-card-header
       ><ion-list>
         @if (revisionsTruncated()) {
@@ -80,7 +80,7 @@
               </p>
               <p>
                 @if (revision.actor) {
-                  {{ revision.actor }} ·
+                  {{ actorName(revision.actor) }} ·
                 }
                 {{ timestamp(revision.at) | date: 'medium' }}
               </p></ion-label
