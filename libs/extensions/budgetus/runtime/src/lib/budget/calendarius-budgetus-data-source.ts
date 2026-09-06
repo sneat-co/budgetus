@@ -150,14 +150,10 @@ export class CalendariusBudgetusDataSource extends BudgetusDataSource {
           range,
           space.id,
         );
-        const missingRelatedIDs = recurrings.items
-          .filter((item) => {
-            const brief = record.dbo?.recurringHappenings?.[item.happeningID];
-            return !hasLinkedContacts(
-              happeningPayersFromRelated(brief?.related),
-            );
-          })
-          .map((item) => item.happeningID);
+        const missingRelatedIDs = legacyRelatedFallbackIDs(
+          record.dbo?.recurringHappenings,
+          recurrings.items,
+        );
         const resolved$ = missingRelatedIDs.length
           ? combineLatest(
               missingRelatedIDs.map((happeningID) =>
@@ -182,17 +178,10 @@ export class CalendariusBudgetusDataSource extends BudgetusDataSource {
             const resolvedByID = new Map(
               resolved.map((entry) => [entry.happeningID, entry.dbo]),
             );
-            const recurringItems = recurrings.items.map((item) => {
-              const dbo = resolvedByID.get(item.happeningID);
-              if (!dbo) return item;
-              const payers = happeningPayersFromRelated(dbo.related);
-              return {
-                ...item,
-                memberIDs: payers.payerContactIDs,
-                unrecognizedRoleLinks: payers.unrecognizedRoleLinks,
-                relatedAssets: assetRefsFromRelated(dbo.related),
-              };
-            });
+            const recurringItems = resolveLegacyRelated(
+              recurrings.items,
+              resolvedByID,
+            );
             const reasons = [
               ...(recurrings.status.reasons ?? []),
               ...(resolutionFailed
@@ -312,6 +301,39 @@ export class CalendariusBudgetusDataSource extends BudgetusDataSource {
         })),
       );
   }
+}
+
+/** IDs whose old recurring brief lost every contact link and needs one bounded DBO read. */
+export function legacyRelatedFallbackIDs(
+  briefs: Readonly<CalendarHappeningBriefsByID> | undefined,
+  items: readonly IHappeningSourceItem[],
+): string[] {
+  return items
+    .filter(
+      (item) =>
+        !hasLinkedContacts(
+          happeningPayersFromRelated(briefs?.[item.happeningID]?.related),
+        ),
+    )
+    .map((item) => item.happeningID);
+}
+
+/** Applies source-owned related links from the bounded legacy fallback reads. */
+export function resolveLegacyRelated(
+  items: readonly IHappeningSourceItem[],
+  dbosByID: ReadonlyMap<string, IHappeningDbo | null | undefined>,
+): readonly IHappeningSourceItem[] {
+  return items.map((item) => {
+    const dbo = dbosByID.get(item.happeningID);
+    if (!dbo) return item;
+    const payers = happeningPayersFromRelated(dbo.related);
+    return {
+      ...item,
+      memberIDs: payers.payerContactIDs,
+      unrecognizedRoleLinks: payers.unrecognizedRoleLinks,
+      relatedAssets: assetRefsFromRelated(dbo.related),
+    };
+  });
 }
 
 export function observePricedRecurrings(

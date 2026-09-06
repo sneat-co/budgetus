@@ -1,9 +1,14 @@
 import {
   CalendarHappeningBriefsByID,
   ICalendarDayDbo,
+  IHappeningDbo,
 } from '@sneat/extension-calendarius-contract';
 import { describe, expect, it } from 'vitest';
-import { observePricedRecurrings } from './calendarius-budgetus-data-source';
+import {
+  legacyRelatedFallbackIDs,
+  observePricedRecurrings,
+  resolveLegacyRelated,
+} from './calendarius-budgetus-data-source';
 
 const RANGE = {
   from: new Date(2026, 8, 1),
@@ -43,6 +48,60 @@ function recurring(
 }
 
 describe('Calendarius Budgetus observation', () => {
+  it('resolves a legacy brief with no links from its full source document', () => {
+    const briefs = recurring({ related: undefined });
+    const item = observePricedRecurrings(
+      briefs,
+      { days: [], failed: false },
+      RANGE,
+      'space1',
+    ).items[0];
+    expect(legacyRelatedFallbackIDs(briefs, [item])).toEqual(['utility']);
+    const [resolved] = resolveLegacyRelated(
+      [item],
+      new Map<string, IHappeningDbo>([
+        [
+          'utility',
+          {
+            type: 'recurring',
+            status: 'active',
+            kind: 'activity',
+            title: 'Household utility',
+            related: {
+              contactus: { contacts: { alice: {} } },
+              assetus: { assets: { house: {} } },
+            },
+          },
+        ],
+      ]),
+    );
+    expect(resolved.memberIDs).toEqual(['alice']);
+    expect(resolved.relatedAssets).toEqual([{ assetID: 'house' }]);
+  });
+
+  it('does not re-read a teacher-only brief as if its links were lost', () => {
+    const briefs = recurring({
+      related: {
+        contactus: {
+          contacts: {
+            teacher: {
+              rolesOfItem: {
+                teacher: { created: { at: '2026-01-01', by: 'u1' } },
+              },
+            },
+          },
+        },
+      },
+    });
+    const item = observePricedRecurrings(
+      briefs,
+      { days: [], failed: false },
+      RANGE,
+      'space1',
+    ).items[0];
+    expect(legacyRelatedFallbackIDs(briefs, [item])).toEqual([]);
+  });
+
   it('keeps cancellation cost as a pre-adjustment estimate and reports uncertainty', () => {
     const day: ICalendarDayDbo = {
       happeningAdjustments: {
