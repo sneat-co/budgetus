@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/sneat-co/budgetus/backend/dbo4budgetus"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
 	"github.com/sneat-co/sneat-ext-contracts/splitus/contract4splitus"
 )
@@ -22,20 +23,24 @@ type MoneyAllocation struct {
 }
 
 type SourceEffect struct {
-	Kind             string                           `json:"kind"`
-	Resolution       string                           `json:"resolution"`
-	Source           SourceIdentity                   `json:"source"`
-	BillID           string                           `json:"billID,omitempty"`
-	Title            string                           `json:"title"`
-	Currency         string                           `json:"currency,omitempty"`
-	AmountMinor      *int64                           `json:"amountMinor,omitempty"`
-	PeriodStartDate  string                           `json:"periodStartDate"`
-	PeriodEndDate    string                           `json:"periodEndDate"`
-	ContactShares    []MoneyAllocation                `json:"contactShares,omitempty"`
-	ContactPayments  []MoneyAllocation                `json:"contactPayments,omitempty"`
-	AssetShares      []MoneyAllocation                `json:"assetShares,omitempty"`
-	UnknownRoleLinks []string                         `json:"unknownRoleLinks,omitempty"`
-	Debtus           *contract4splitus.DebtusStatusV1 `json:"debtus,omitempty"`
+	Kind                  string                           `json:"kind"`
+	Resolution            string                           `json:"resolution"`
+	Source                SourceIdentity                   `json:"source"`
+	BillID                string                           `json:"billID,omitempty"`
+	Title                 string                           `json:"title"`
+	Currency              string                           `json:"currency,omitempty"`
+	AmountMinor           *int64                           `json:"amountMinor,omitempty"`
+	ExpectedMinor         *int64                           `json:"expectedMinor,omitempty"`
+	CapturedExpectedMinor *int64                           `json:"capturedExpectedMinor,omitempty"`
+	VarianceMinor         *int64                           `json:"varianceMinor,omitempty"`
+	CurrentVarianceMinor  *int64                           `json:"currentVarianceMinor,omitempty"`
+	PeriodStartDate       string                           `json:"periodStartDate"`
+	PeriodEndDate         string                           `json:"periodEndDate"`
+	ContactShares         []MoneyAllocation                `json:"contactShares,omitempty"`
+	ContactPayments       []MoneyAllocation                `json:"contactPayments,omitempty"`
+	AssetShares           []MoneyAllocation                `json:"assetShares,omitempty"`
+	UnknownRoleLinks      []string                         `json:"unknownRoleLinks,omitempty"`
+	Debtus                *contract4splitus.DebtusStatusV1 `json:"debtus,omitempty"`
 }
 
 type CurrencySourceTotals struct {
@@ -47,8 +52,9 @@ type CurrencySourceTotals struct {
 }
 
 type SourceProjection struct {
-	Effects []SourceEffect         `json:"effects"`
-	Totals  []CurrencySourceTotals `json:"totals"`
+	Effects           []SourceEffect         `json:"effects"`
+	Totals            []CurrencySourceTotals `json:"totals"`
+	IncompleteReasons []string               `json:"incompleteReasons,omitempty"`
 }
 
 type SourceProjectionPage struct {
@@ -67,7 +73,7 @@ func PageSourceProjection(projection SourceProjection, pageSize, offset int) (So
 	if end > len(projection.Effects) {
 		end = len(projection.Effects)
 	}
-	page := SourceProjectionPage{Effects: append([]SourceEffect(nil), projection.Effects[offset:end]...), Totals: append([]CurrencySourceTotals(nil), projection.Totals...)}
+	page := SourceProjectionPage{Effects: append(make([]SourceEffect, 0, end-offset), projection.Effects[offset:end]...), Totals: append(make([]CurrencySourceTotals, 0, len(projection.Totals)), projection.Totals...)}
 	if end < len(projection.Effects) {
 		page.NextOffset = &end
 	}
@@ -76,6 +82,11 @@ func PageSourceProjection(projection SourceProjection, pageSize, offset int) (So
 
 func ProjectSourceEffects(candidates []calendariusmodels.FinancialOccurrenceCandidate, bills []contract4splitus.BillV1) (SourceProjection, error) {
 	billsBySource := make(map[SourceIdentity][]int)
+	candidatesBySource := make(map[SourceIdentity][]int)
+	for i, candidate := range candidates {
+		key := SourceIdentity{HappeningID: candidate.HappeningID, OccurrenceID: candidate.OccurrenceID}
+		candidatesBySource[key] = append(candidatesBySource[key], i)
+	}
 	for i, bill := range bills {
 		if err := bill.Validate(); err != nil {
 			return SourceProjection{}, fmt.Errorf("invalid Splitus bill: %w", err)
@@ -86,24 +97,30 @@ func ProjectSourceEffects(candidates []calendariusmodels.FinancialOccurrenceCand
 		}
 	}
 	totals := map[string]*CurrencySourceTotals{}
-	result := SourceProjection{Effects: make([]SourceEffect, 0, len(candidates)+len(bills))}
+	result := SourceProjection{Effects: make([]SourceEffect, 0, len(candidates)+len(bills)), Totals: make([]CurrencySourceTotals, 0)}
 	for _, candidate := range candidates {
+		if err := validateSourceCandidate(candidate); err != nil {
+			return SourceProjection{}, err
+		}
 		key := SourceIdentity{HappeningID: candidate.HappeningID, OccurrenceID: candidate.OccurrenceID}
-		matches := billsBySource[key]
+		if candidate.ExpectedMinor != nil {
+			t := currencyTotals(totals, candidate.Currency)
+			if err := checkedAdd(&t.KnownExpectedMinor, *candidate.ExpectedMinor); err != nil {
+				return SourceProjection{}, err
+			}
+		}
+		matches := compatibleBills(candidate, bills, billsBySource[key])
 		resolution := "expected"
-		if len(matches) == 1 {
-			resolution = "reconciled"
-		} else if len(matches) > 1 {
+		if len(candidatesBySource[key]) > 1 || len(billsBySource[key]) > 1 {
 			resolution = "duplicate"
+		} else if len(matches) == 1 {
+			resolution = "reconciled"
 		}
 		if len(matches) != 1 {
 			effect := expectedSourceEffect(candidate, key, resolution)
 			result.Effects = append(result.Effects, effect)
 			if effect.AmountMinor != nil {
 				t := currencyTotals(totals, effect.Currency)
-				if err := checkedAdd(&t.KnownExpectedMinor, *effect.AmountMinor); err != nil {
-					return SourceProjection{}, err
-				}
 				if resolution == "duplicate" {
 					t.Status, t.EffectiveExpenseMinor = "incomplete", nil
 				} else if t.EffectiveExpenseMinor != nil {
@@ -111,6 +128,9 @@ func ProjectSourceEffects(candidates []calendariusmodels.FinancialOccurrenceCand
 						return SourceProjection{}, err
 					}
 				}
+			}
+			if candidate.PricingAvailability != calendariusmodels.FinancialPricingAvailable || candidate.CancellationFinancialEffect != "" {
+				result.IncompleteReasons = append(result.IncompleteReasons, "source_effect_unresolved:"+candidate.HappeningID+":"+candidate.OccurrenceID)
 			}
 		}
 	}
@@ -120,10 +140,16 @@ func ProjectSourceEffects(candidates []calendariusmodels.FinancialOccurrenceCand
 		}
 		key := SourceIdentity{HappeningID: bill.RecurringOccurrence.HappeningID, OccurrenceID: bill.RecurringOccurrence.OccurrenceID}
 		resolution := "unreconciled"
-		if len(billsBySource[key]) > 1 {
+		candidateIndexes := candidatesBySource[key]
+		var matchedCandidate *calendariusmodels.FinancialOccurrenceCandidate
+		if len(candidateIndexes) == 1 && len(billsBySource[key]) == 1 {
+			candidate := &candidates[candidateIndexes[0]]
+			if len(compatibleBills(*candidate, bills, billsBySource[key])) == 1 {
+				matchedCandidate, resolution = candidate, "reconciled"
+			}
+		}
+		if len(billsBySource[key]) > 1 || len(candidateIndexes) > 1 {
 			resolution = "duplicate"
-		} else if hasCandidate(candidates, key) {
-			resolution = "reconciled"
 		}
 		amount, err := decimalMinor(bill.ActualAmount)
 		if err != nil {
@@ -133,6 +159,15 @@ func ProjectSourceEffects(candidates []calendariusmodels.FinancialOccurrenceCand
 		if bill.Title != nil {
 			effect.Title = *bill.Title
 		}
+		if bill.RecurringOccurrence.ExpectedAmount != nil {
+			captured, capturedErr := decimalMinor(*bill.RecurringOccurrence.ExpectedAmount)
+			if capturedErr != nil {
+				return SourceProjection{}, capturedErr
+			}
+			effect.CapturedExpectedMinor = &captured
+			variance := amount - captured
+			effect.VarianceMinor = &variance
+		}
 		effect.ContactShares, err = billAllocations(bill.OwedAllocations)
 		if err != nil {
 			return SourceProjection{}, err
@@ -141,12 +176,20 @@ func ProjectSourceEffects(candidates []calendariusmodels.FinancialOccurrenceCand
 		if err != nil {
 			return SourceProjection{}, err
 		}
+		if matchedCandidate != nil {
+			effect.ExpectedMinor = matchedCandidate.ExpectedMinor
+			if matchedCandidate.ExpectedMinor != nil {
+				variance := amount - *matchedCandidate.ExpectedMinor
+				effect.CurrentVarianceMinor = &variance
+				effect.AssetShares = equalAllocations(matchedCandidate.AssetIDs, amount)
+			}
+		}
 		result.Effects = append(result.Effects, effect)
 		t := currencyTotals(totals, effect.Currency)
 		if err := checkedAdd(&t.RecordedActualMinor, amount); err != nil {
 			return SourceProjection{}, err
 		}
-		if resolution == "duplicate" {
+		if resolution == "duplicate" || resolution == "unreconciled" {
 			t.Status, t.EffectiveExpenseMinor = "incomplete", nil
 		} else if t.EffectiveExpenseMinor != nil {
 			if err := checkedAdd(t.EffectiveExpenseMinor, amount); err != nil {
@@ -158,7 +201,22 @@ func ProjectSourceEffects(candidates []calendariusmodels.FinancialOccurrenceCand
 		result.Totals = append(result.Totals, *total)
 	}
 	sort.Slice(result.Totals, func(i, j int) bool { return result.Totals[i].Currency < result.Totals[j].Currency })
+	sort.Strings(result.IncompleteReasons)
 	return result, nil
+}
+
+func compatibleBills(candidate calendariusmodels.FinancialOccurrenceCandidate, bills []contract4splitus.BillV1, indexes []int) []int {
+	if candidate.PricingAvailability != calendariusmodels.FinancialPricingAvailable || candidate.ExpectedMinor == nil || candidate.CancellationFinancialEffect != "" {
+		return nil
+	}
+	result := make([]int, 0, len(indexes))
+	for _, i := range indexes {
+		bill := bills[i]
+		if bill.Utility != nil && string(bill.Currency) == candidate.Currency && bill.Utility.Period.StartDate == candidate.PeriodStartDate && bill.Utility.Period.EndDate == candidate.PeriodEndDate {
+			result = append(result, i)
+		}
+	}
+	return result
 }
 
 func expectedSourceEffect(candidate calendariusmodels.FinancialOccurrenceCandidate, key SourceIdentity, resolution string) SourceEffect {
@@ -180,6 +238,33 @@ func expectedSourceEffect(candidate calendariusmodels.FinancialOccurrenceCandida
 		effect.AssetShares = equalAllocations(candidate.AssetIDs, *candidate.ExpectedMinor)
 	}
 	return effect
+}
+
+func validateSourceCandidate(candidate calendariusmodels.FinancialOccurrenceCandidate) error {
+	if candidate.ExpectedMinor != nil && (*candidate.ExpectedMinor < 0 || *candidate.ExpectedMinor > dbo4budgetus.MaxSafeMoneyMinor) {
+		return errors.New("source expected money is outside the supported range")
+	}
+	for name, ids := range map[string][]string{"contact": contactIDs(candidate.ContactLinks), "asset": candidate.AssetIDs} {
+		seen := make(map[string]struct{}, len(ids))
+		for _, id := range ids {
+			if id == "" {
+				return fmt.Errorf("source %s ID is required", name)
+			}
+			if _, exists := seen[id]; exists {
+				return fmt.Errorf("duplicate source %s ID", name)
+			}
+			seen[id] = struct{}{}
+		}
+	}
+	return nil
+}
+
+func contactIDs(links []calendariusmodels.FinancialOccurrenceContactLink) []string {
+	ids := make([]string, len(links))
+	for i, link := range links {
+		ids[i] = link.ContactID
+	}
+	return ids
 }
 
 func sourcePayer(roles []string) (payer, unknown bool) {
@@ -243,13 +328,13 @@ func decimalMinor(value contract4splitus.ExactDecimalString) (int64, error) {
 	if err != nil {
 		return 0, errors.New("invalid money")
 	}
-	if major > (int64(^uint64(0)>>1)-cents)/100 {
+	if major > (dbo4budgetus.MaxSafeMoneyMinor-cents)/100 {
 		return 0, errors.New("money overflow")
 	}
 	return major*100 + cents, nil
 }
 func checkedAdd(target *int64, value int64) error {
-	if value < 0 || *target > int64(^uint64(0)>>1)-value {
+	if value < 0 || value > dbo4budgetus.MaxSafeMoneyMinor || *target > dbo4budgetus.MaxSafeMoneyMinor-value {
 		return errors.New("money total overflow")
 	}
 	*target += value
@@ -261,12 +346,4 @@ func currencyTotals(values map[string]*CurrencySourceTotals, currency string) *C
 		values[currency] = &CurrencySourceTotals{Currency: currency, EffectiveExpenseMinor: &zero, Status: "complete"}
 	}
 	return values[currency]
-}
-func hasCandidate(values []calendariusmodels.FinancialOccurrenceCandidate, key SourceIdentity) bool {
-	for _, v := range values {
-		if v.HappeningID == key.HappeningID && v.OccurrenceID == key.OccurrenceID {
-			return true
-		}
-	}
-	return false
 }

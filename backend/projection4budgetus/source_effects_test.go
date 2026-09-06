@@ -12,7 +12,8 @@ func TestProjectSourceEffectsReconcilesExactIdentityAndPreservesSpaceEconomics(t
 	candidate := calendariusmodels.FinancialOccurrenceCandidate{
 		HappeningID: "electricity", OccurrenceID: "owner-month", Title: "Electricity",
 		PeriodStartDate: "2026-09-01", PeriodEndDate: "2026-09-30", Currency: "EUR", ExpectedMinor: &expected,
-		ContactLinks: []calendariusmodels.FinancialOccurrenceContactLink{{ContactID: "child", Roles: []string{"participant"}}, {ContactID: "teacher", Roles: []string{"teacher"}}}, AssetIDs: []string{"home"},
+		PricingAvailability: calendariusmodels.FinancialPricingAvailable,
+		ContactLinks:        []calendariusmodels.FinancialOccurrenceContactLink{{ContactID: "child", Roles: []string{"participant"}}, {ContactID: "teacher", Roles: []string{"teacher"}}}, AssetIDs: []string{"home"},
 	}
 	bill := validSourceBill("bill-1", "owner-month", "117.00")
 
@@ -23,17 +24,90 @@ func TestProjectSourceEffectsReconcilesExactIdentityAndPreservesSpaceEconomics(t
 	if len(got.Effects) != 1 || got.Effects[0].Kind != "actual" || got.Effects[0].Resolution != "reconciled" || *got.Effects[0].AmountMinor != 11700 {
 		t.Fatalf("effects = %+v", got.Effects)
 	}
-	if got.Totals[0].KnownExpectedMinor != 0 || got.Totals[0].RecordedActualMinor != 11700 || got.Totals[0].EffectiveExpenseMinor == nil || *got.Totals[0].EffectiveExpenseMinor != 11700 || got.Totals[0].Status != "complete" {
+	if got.Totals[0].KnownExpectedMinor != 12000 || got.Totals[0].RecordedActualMinor != 11700 || got.Totals[0].EffectiveExpenseMinor == nil || *got.Totals[0].EffectiveExpenseMinor != 11700 || got.Totals[0].Status != "complete" {
 		t.Fatalf("totals = %+v", got.Totals)
+	}
+	if got.Effects[0].ExpectedMinor == nil || *got.Effects[0].ExpectedMinor != 12000 || got.Effects[0].CapturedExpectedMinor == nil || *got.Effects[0].CapturedExpectedMinor != 12000 || got.Effects[0].VarianceMinor == nil || *got.Effects[0].VarianceMinor != -300 || got.Effects[0].CurrentVarianceMinor == nil || *got.Effects[0].CurrentVarianceMinor != -300 || len(got.Effects[0].AssetShares) != 1 || got.Effects[0].AssetShares[0].AmountMinor != 11700 {
+		t.Fatalf("reconciled baseline/variance/asset attribution = %+v", got.Effects[0])
 	}
 	if got.Effects[0].ContactPayments[0].AmountMinor != 11700 || got.Effects[0].ContactShares[0].AmountMinor != 4680 || got.Effects[0].ContactShares[1].AmountMinor != 7020 {
 		t.Fatalf("paid/owed allocations = %+v/%+v", got.Effects[0].ContactPayments, got.Effects[0].ContactShares)
 	}
 }
 
+func TestProjectSourceEffectsChangedCurrentPriceKeepsCapturedBaseline(t *testing.T) {
+	currentExpected := int64(13700)
+	candidate := calendariusmodels.FinancialOccurrenceCandidate{HappeningID: "electricity", OccurrenceID: "owner-month", Title: "Electricity", PeriodStartDate: "2026-09-01", PeriodEndDate: "2026-09-30", Currency: "EUR", ExpectedMinor: &currentExpected, PricingAvailability: calendariusmodels.FinancialPricingAvailable}
+	bill := validSourceBill("bill-1", "owner-month", "117.00")
+	got, err := ProjectSourceEffects([]calendariusmodels.FinancialOccurrenceCandidate{candidate}, []contract4splitus.BillV1{bill})
+	if err != nil {
+		t.Fatal(err)
+	}
+	effect := got.Effects[0]
+	if effect.Resolution != "reconciled" || effect.CapturedExpectedMinor == nil || *effect.CapturedExpectedMinor != 12000 || effect.ExpectedMinor == nil || *effect.ExpectedMinor != 13700 || effect.VarianceMinor == nil || *effect.VarianceMinor != -300 || effect.CurrentVarianceMinor == nil || *effect.CurrentVarianceMinor != -2000 {
+		t.Fatalf("changed source baseline = %+v", effect)
+	}
+}
+
+func TestProjectSourceEffectsDoesNotReconcileIncompatibleOrUnknownSource(t *testing.T) {
+	expected := int64(12000)
+	base := calendariusmodels.FinancialOccurrenceCandidate{HappeningID: "electricity", OccurrenceID: "owner-month", Title: "Electricity", PeriodStartDate: "2026-09-01", PeriodEndDate: "2026-09-30", Currency: "EUR", ExpectedMinor: &expected, PricingAvailability: calendariusmodels.FinancialPricingAvailable}
+	for _, mutate := range []func(*calendariusmodels.FinancialOccurrenceCandidate){
+		func(candidate *calendariusmodels.FinancialOccurrenceCandidate) { candidate.Currency = "GBP" },
+		func(candidate *calendariusmodels.FinancialOccurrenceCandidate) {
+			candidate.PeriodEndDate = "2026-10-01"
+		},
+		func(candidate *calendariusmodels.FinancialOccurrenceCandidate) {
+			candidate.CancellationFinancialEffect = "unknown"
+		},
+	} {
+		candidate := base
+		mutate(&candidate)
+		got, err := ProjectSourceEffects([]calendariusmodels.FinancialOccurrenceCandidate{candidate}, []contract4splitus.BillV1{validSourceBill("bill-1", "owner-month", "117.00")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, total := range got.Totals {
+			if total.RecordedActualMinor > 0 && (total.Status != "incomplete" || total.EffectiveExpenseMinor != nil) {
+				t.Fatalf("unresolved actual total trusted: %+v", got)
+			}
+		}
+		if got.Effects[len(got.Effects)-1].Resolution != "unreconciled" {
+			t.Fatalf("incompatible source reconciled: %+v", got)
+		}
+	}
+}
+
+func TestProjectSourceEffectsRejectsUnsafeOrDuplicateSourceAttribution(t *testing.T) {
+	unsafe := int64(9007199254740992)
+	for _, candidate := range []calendariusmodels.FinancialOccurrenceCandidate{
+		{HappeningID: "h", OccurrenceID: "o", Currency: "EUR", ExpectedMinor: &unsafe},
+		{HappeningID: "h", OccurrenceID: "o", Currency: "EUR", ContactLinks: []calendariusmodels.FinancialOccurrenceContactLink{{ContactID: "same"}, {ContactID: "same"}}},
+		{HappeningID: "h", OccurrenceID: "o", Currency: "EUR", AssetIDs: []string{"same", "same"}},
+	} {
+		if _, err := ProjectSourceEffects([]calendariusmodels.FinancialOccurrenceCandidate{candidate}, nil); err == nil {
+			t.Fatalf("invalid candidate accepted: %+v", candidate)
+		}
+	}
+}
+
+func TestSourceProjectionEmptyCollectionsEncodeAsArrays(t *testing.T) {
+	got, err := ProjectSourceEffects(nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := PageSourceProjection(got, 1, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Effects == nil || got.Totals == nil || page.Effects == nil || page.Totals == nil {
+		t.Fatalf("empty collections must be non-nil: projection=%+v page=%+v", got, page)
+	}
+}
+
 func TestProjectSourceEffectsKeepsExpectedWhenActualIdentityIsDuplicate(t *testing.T) {
 	expected := int64(12001)
-	candidate := calendariusmodels.FinancialOccurrenceCandidate{HappeningID: "electricity", OccurrenceID: "opaque", Title: "Lesson", PeriodStartDate: "2026-09-01", PeriodEndDate: "2026-09-01", Currency: "EUR", ExpectedMinor: &expected, ContactLinks: []calendariusmodels.FinancialOccurrenceContactLink{{ContactID: "b"}, {ContactID: "a"}, {ContactID: "coach", Roles: []string{"coach"}}}}
+	candidate := calendariusmodels.FinancialOccurrenceCandidate{HappeningID: "electricity", OccurrenceID: "opaque", Title: "Lesson", PeriodStartDate: "2026-09-01", PeriodEndDate: "2026-09-01", Currency: "EUR", ExpectedMinor: &expected, PricingAvailability: calendariusmodels.FinancialPricingAvailable, ContactLinks: []calendariusmodels.FinancialOccurrenceContactLink{{ContactID: "b"}, {ContactID: "a"}, {ContactID: "coach", Roles: []string{"coach"}}}}
 	bill1, bill2 := validSourceBill("bill-1", "opaque", "100.00"), validSourceBill("bill-2", "opaque", "101.00")
 	got, err := ProjectSourceEffects([]calendariusmodels.FinancialOccurrenceCandidate{candidate}, []contract4splitus.BillV1{bill1, bill2})
 	if err != nil {
@@ -52,7 +126,7 @@ func TestProjectSourceEffectsKeepsExpectedWhenActualIdentityIsDuplicate(t *testi
 
 func TestSourceProjectionTotalsDoNotDependOnDetailPageSize(t *testing.T) {
 	expected := int64(100)
-	candidates := []calendariusmodels.FinancialOccurrenceCandidate{{HappeningID: "h1", OccurrenceID: "o1", Title: "One", PeriodStartDate: "2026-09-01", PeriodEndDate: "2026-09-01", Currency: "EUR", ExpectedMinor: &expected}, {HappeningID: "h2", OccurrenceID: "o2", Title: "Two", PeriodStartDate: "2026-09-02", PeriodEndDate: "2026-09-02", Currency: "EUR", ExpectedMinor: &expected}}
+	candidates := []calendariusmodels.FinancialOccurrenceCandidate{{HappeningID: "h1", OccurrenceID: "o1", Title: "One", PeriodStartDate: "2026-09-01", PeriodEndDate: "2026-09-01", Currency: "EUR", ExpectedMinor: &expected, PricingAvailability: calendariusmodels.FinancialPricingAvailable}, {HappeningID: "h2", OccurrenceID: "o2", Title: "Two", PeriodStartDate: "2026-09-02", PeriodEndDate: "2026-09-02", Currency: "EUR", ExpectedMinor: &expected, PricingAvailability: calendariusmodels.FinancialPricingAvailable}}
 	projection, err := ProjectSourceEffects(candidates, nil)
 	if err != nil {
 		t.Fatal(err)
