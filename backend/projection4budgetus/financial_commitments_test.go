@@ -60,6 +60,30 @@ func TestProjectFinancialCommitmentsKeepsZeroAndRejectsUnsupportedCurrencyAsTrus
 	}
 }
 
+func TestProjectFinancialCommitmentsCarriesOwnerOccurrenceProvenanceByExactIdentity(t *testing.T) {
+	fact := calendariusmodels.FinancialCommitmentFact{
+		SpaceID: "space1", HappeningID: "lesson", Title: "Lesson",
+		Prices: []calendariusmodels.FinancialCommitmentPriceFact{{
+			PriceID: "attendance", AmountMinor: 1500, Currency: "EUR", ExpenseQuantity: 2,
+			Term: calendariusmodels.FinancialCommitmentTerm{Unit: "single", Length: 1}, Periods: []calendariusmodels.FinancialCommitmentPeriodFact{},
+		}},
+		Occurrences: []calendariusmodels.FinancialCommitmentOccurrenceFact{
+			{OccurrenceID: "slot@2026-09-01", ScheduledDate: "2026-09-01", EffectiveDate: "2026-09-01"},
+			{OccurrenceID: "slot@2026-09-08", ScheduledDate: "2026-09-08", EffectiveDate: "2026-09-09", DateAdjustmentFinancialEffect: "unknown"},
+		},
+	}
+	candidates, provenance, diagnostics, err := ProjectFinancialCommitmentsWithProvenance([]calendariusmodels.FinancialCommitmentFact{fact})
+	if err != nil || len(diagnostics) != 0 || len(candidates) != 2 || len(provenance) != 2 {
+		t.Fatalf("candidates=%+v provenance=%+v diagnostics=%v err=%v", candidates, provenance, diagnostics, err)
+	}
+	for _, candidate := range candidates {
+		value, ok := provenance[SourceIdentity{HappeningID: "lesson", OccurrenceID: candidate.OccurrenceID, PriceID: "attendance"}]
+		if !ok || value.ScheduledCount != 2 || value.AdjustedCount != 1 || value.PriceQuantity != 2 || value.Status != OccurrenceProvenanceIncomplete {
+			t.Fatalf("candidate=%+v provenance=%+v", candidate, value)
+		}
+	}
+}
+
 func twoDigits(value int) string {
 	if value < 10 {
 		return "0" + string(rune('0'+value))

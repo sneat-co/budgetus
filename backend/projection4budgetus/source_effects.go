@@ -80,6 +80,22 @@ type SourceEffect struct {
 	SourceAttributionBasis           string                           `json:"sourceAttributionBasis,omitempty"`
 	UnknownRoleLinks                 []string                         `json:"unknownRoleLinks,omitempty"`
 	Debtus                           *contract4splitus.DebtusStatusV1 `json:"debtus,omitempty"`
+	OccurrenceProvenance             *OccurrenceProvenance            `json:"occurrenceProvenance,omitempty"`
+}
+
+// AttachOccurrenceProvenance adds owner-issued occurrence evidence to every
+// source effect with the exact happening, occurrence and price identity.
+func AttachOccurrenceProvenance(projection *SourceProjection, provenance map[SourceIdentity]OccurrenceProvenance) {
+	for i := range projection.Effects {
+		value, ok := provenance[projection.Effects[i].Source]
+		if !ok {
+			continue
+		}
+		copy := value
+		copy.StableOccurrenceIDs = append([]string(nil), value.StableOccurrenceIDs...)
+		copy.Uncertainties = append([]OccurrenceProvenanceUncertainty(nil), value.Uncertainties...)
+		projection.Effects[i].OccurrenceProvenance = &copy
+	}
 }
 
 type CurrencySourceTotals struct {

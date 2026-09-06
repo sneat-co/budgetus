@@ -79,7 +79,7 @@ func (s OutlookService) Get(ctx facade.ContextWithUser, request dto4budgetus.Out
 		response.SourceOutlook.SourceStatuses = append(response.SourceOutlook.SourceStatuses, dto4budgetus.OutlookSourceStatus{Source: "budgetus_entries", Status: "incomplete", Reason: "record_limit"})
 	}
 	userID := ctx.User().GetUserID()
-	candidates, calendarComplete, calendarReason := s.loadCommitments(ctx, userID, request)
+	candidates, occurrenceProvenance, calendarComplete, calendarReason := s.loadCommitments(ctx, userID, request)
 	bills, billsComplete, billsReason := s.loadBills(ctx, userID, request)
 	renewals, renewalsComplete, renewalsReason := s.loadFinancialRenewals(ctx, request)
 	overrides, overridesComplete, overrideErr := loadOutlookOverridesForService(ctx, request.SpaceID)
@@ -105,6 +105,7 @@ func (s OutlookService) Get(ctx facade.ContextWithUser, request dto4budgetus.Out
 	if err != nil {
 		return dto4budgetus.OutlookResponse{}, fmt.Errorf("project owner financial effects: %w", err)
 	}
+	projection4budgetus.AttachOccurrenceProvenance(&projection, occurrenceProvenance)
 	projection4budgetus.SetProjectionSpaceOwner(&projection, string(request.SpaceID))
 	if err = applyHappeningOverrides(&projection, overrides); err != nil {
 		return dto4budgetus.OutlookResponse{}, fmt.Errorf("apply Budgetus happening overrides: %w", err)
@@ -291,9 +292,9 @@ func loadOutlookOverrides(ctx facade.ContextWithUser, spaceID coretypes.SpaceID)
 	return overrides, complete, err
 }
 
-func (s OutlookService) loadCommitments(ctx context.Context, userID string, request dto4budgetus.OutlookRequest) ([]calendariusmodels.FinancialOccurrenceCandidate, bool, string) {
+func (s OutlookService) loadCommitments(ctx context.Context, userID string, request dto4budgetus.OutlookRequest) ([]calendariusmodels.FinancialOccurrenceCandidate, map[projection4budgetus.SourceIdentity]projection4budgetus.OccurrenceProvenance, bool, string) {
 	if s.FinancialCommitments == nil {
-		return []calendariusmodels.FinancialOccurrenceCandidate{}, false, "provider_unavailable"
+		return []calendariusmodels.FinancialOccurrenceCandidate{}, map[projection4budgetus.SourceIdentity]projection4budgetus.OccurrenceProvenance{}, false, "provider_unavailable"
 	}
 	facts := make([]calendariusmodels.FinancialCommitmentFact, 0)
 	query := calendariusmodels.FinancialCommitmentQuery{SpaceID: string(request.SpaceID), FromMonthISO: request.FromMonthISO, Months: request.Months, PageSize: calendariusmodels.MaxFinancialCommitmentPageSize}
@@ -301,17 +302,17 @@ func (s OutlookService) loadCommitments(ctx context.Context, userID string, requ
 	for {
 		page, err := s.FinancialCommitments.ListFinancialCommitments(ctx, userID, query)
 		if err != nil || page.Validate() != nil {
-			return nil, false, "owner_query_failed"
+			return nil, nil, false, "owner_query_failed"
 		}
 		if page.IncompleteReason != "" {
-			return nil, false, page.IncompleteReason
+			return nil, nil, false, page.IncompleteReason
 		}
 		if len(facts) > outlookOwnerRecordLimit-len(page.Facts) {
-			return nil, false, "record_limit"
+			return nil, nil, false, "record_limit"
 		}
 		for _, fact := range page.Facts {
 			if fact.SpaceID != string(request.SpaceID) {
-				return nil, false, "invalid_owner_record"
+				return nil, nil, false, "invalid_owner_record"
 			}
 		}
 		facts = append(facts, page.Facts...)
@@ -319,19 +320,19 @@ func (s OutlookService) loadCommitments(ctx context.Context, userID string, requ
 			break
 		}
 		if _, exists := seenCursors[page.NextCursor]; exists || page.NextCursor == query.Cursor {
-			return nil, false, "invalid_owner_cursor"
+			return nil, nil, false, "invalid_owner_cursor"
 		}
 		seenCursors[page.NextCursor] = struct{}{}
 		query.Cursor = page.NextCursor
 	}
-	items, diagnostics, err := projection4budgetus.ProjectFinancialCommitments(facts)
+	items, provenance, diagnostics, err := projection4budgetus.ProjectFinancialCommitmentsWithProvenance(facts)
 	if err != nil {
-		return nil, false, "invalid_owner_record"
+		return nil, nil, false, "invalid_owner_record"
 	}
 	if len(diagnostics) > 0 {
-		return items, true, "owner_facts_incomplete"
+		return items, provenance, true, "owner_facts_incomplete"
 	}
-	return items, true, ""
+	return items, provenance, true, ""
 }
 
 func (s OutlookService) loadBills(ctx context.Context, userID string, request dto4budgetus.OutlookRequest) ([]contract4splitus.BillV1, bool, string) {

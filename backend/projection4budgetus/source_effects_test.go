@@ -60,6 +60,28 @@ func TestProjectSourceEffectsReconcilesExactIdentityAndPreservesSpaceEconomics(t
 	}
 }
 
+func TestAttachOccurrenceProvenanceUsesExactSourceIdentity(t *testing.T) {
+	projection := SourceProjection{Effects: []SourceEffect{
+		{Source: SourceIdentity{HappeningID: "h1", OccurrenceID: "o1", PriceID: "p1"}},
+		{Source: SourceIdentity{HappeningID: "h1", OccurrenceID: "o1", PriceID: "p2"}},
+		{BillID: "unlinked"},
+	}}
+	want := OccurrenceProvenance{ScheduledCount: 4, CanceledCount: 1, PriceQuantity: 2, EstimateBasis: "owner_issued_occurrences", Status: OccurrenceProvenanceIncomplete, StableOccurrenceIDs: []string{"o1"}, Uncertainties: []OccurrenceProvenanceUncertainty{}}
+	AttachOccurrenceProvenance(&projection, map[SourceIdentity]OccurrenceProvenance{
+		{HappeningID: "h1", OccurrenceID: "o1", PriceID: "p1"}: want,
+	})
+	if projection.Effects[0].OccurrenceProvenance == nil || projection.Effects[0].OccurrenceProvenance.PriceQuantity != 2 {
+		t.Fatalf("matched provenance=%+v", projection.Effects[0].OccurrenceProvenance)
+	}
+	if projection.Effects[1].OccurrenceProvenance != nil || projection.Effects[2].OccurrenceProvenance != nil {
+		t.Fatalf("unexpected provenance=%+v", projection.Effects)
+	}
+	projection.Effects[0].OccurrenceProvenance.StableOccurrenceIDs[0] = "changed"
+	if want.StableOccurrenceIDs[0] != "o1" {
+		t.Fatal("attachment mutated source provenance")
+	}
+}
+
 func TestProjectSourceEffectsDistinguishesCapturedEmptyFromLegacyAttribution(t *testing.T) {
 	expected := int64(12000)
 	candidate := calendariusmodels.FinancialOccurrenceCandidate{HappeningID: "electricity", OccurrenceID: "owner-month", PriceID: "usage", Title: "Electricity", PeriodStartDate: "2026-09-01", PeriodEndDate: "2026-09-30", Currency: "EUR", ExpectedMinor: &expected, PricingAvailability: calendariusmodels.FinancialPricingAvailable, AssetIDs: []string{"current-home"}, ContactLinks: []calendariusmodels.FinancialOccurrenceContactLink{{ContactID: "current-child", Roles: []string{"participant"}}}}

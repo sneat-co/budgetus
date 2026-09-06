@@ -9,20 +9,33 @@ import (
 )
 
 func ProjectFinancialCommitments(facts []calendariusmodels.FinancialCommitmentFact) ([]calendariusmodels.FinancialOccurrenceCandidate, []string, error) {
+	result, _, diagnostics, err := ProjectFinancialCommitmentsWithProvenance(facts)
+	return result, diagnostics, err
+}
+
+// ProjectFinancialCommitmentsWithProvenance preserves the exact owner evidence
+// used for each projected source identity. It does not expand recurrence or
+// select among pricing alternatives.
+func ProjectFinancialCommitmentsWithProvenance(facts []calendariusmodels.FinancialCommitmentFact) ([]calendariusmodels.FinancialOccurrenceCandidate, map[SourceIdentity]OccurrenceProvenance, []string, error) {
 	result := make([]calendariusmodels.FinancialOccurrenceCandidate, 0)
+	provenance := make(map[SourceIdentity]OccurrenceProvenance)
 	diagnostics := make([]string, 0)
 	seenFacts := make(map[string]struct{}, len(facts))
 	for i := range facts {
 		fact := facts[i]
 		if err := fact.Validate(); err != nil {
-			return nil, nil, fmt.Errorf("invalid financial commitment fact: %w", err)
+			return nil, nil, nil, fmt.Errorf("invalid financial commitment fact: %w", err)
 		}
 		key := fact.SpaceID + "\x00" + fact.HappeningID
 		if _, exists := seenFacts[key]; exists {
-			return nil, nil, errors.New("duplicate financial commitment fact")
+			return nil, nil, nil, errors.New("duplicate financial commitment fact")
 		}
 		seenFacts[key] = struct{}{}
 		for _, price := range fact.Prices {
+			priceProvenance, err := SummarizeOccurrenceProvenance(fact, price)
+			if err != nil {
+				return nil, nil, nil, err
+			}
 			currencySupported := price.Currency == "EUR" || price.Currency == "GBP" || price.Currency == "USD"
 			switch price.Term.Unit {
 			case "single":
@@ -36,7 +49,7 @@ func ProjectFinancialCommitments(facts []calendariusmodels.FinancialCommitmentFa
 					}
 					expected, err := checkedProduct(price.AmountMinor, price.ExpenseQuantity)
 					if err != nil {
-						return nil, nil, err
+						return nil, nil, nil, err
 					}
 					candidate := commitmentCandidate(fact, price, occurrence.OccurrenceID, occurrence.ScheduledDate, occurrence.ScheduledDate, &expected, occurrence.ContactLinks)
 					if !currencySupported {
@@ -47,6 +60,7 @@ func ProjectFinancialCommitments(facts []calendariusmodels.FinancialCommitmentFa
 						candidate.CancellationFinancialEffect = calendariusmodels.CancellationFinancialEffectUnknown
 					}
 					result = append(result, candidate)
+					provenance[sourceIdentity(candidate)] = priceProvenance
 				}
 			case "week", "month", "quarter", "year":
 				amounts := make([]int64, len(price.Periods))
@@ -54,7 +68,7 @@ func ProjectFinancialCommitments(facts []calendariusmodels.FinancialCommitmentFa
 					var err error
 					amounts, err = AllocateTermCost(price.AmountMinor, price.ExpenseQuantity, price.Term.Unit, price.Term.Length, len(price.Periods))
 					if err != nil {
-						return nil, nil, err
+						return nil, nil, nil, err
 					}
 				}
 				for periodIndex, period := range price.Periods {
@@ -64,6 +78,7 @@ func ProjectFinancialCommitments(facts []calendariusmodels.FinancialCommitmentFa
 						markCommitmentUnavailable(&candidate, "unsupported_currency")
 					}
 					result = append(result, candidate)
+					provenance[sourceIdentity(candidate)] = priceProvenance
 				}
 			default:
 				diagnostics = append(diagnostics, "unsupported_term:"+fact.HappeningID+":"+price.PriceID)
@@ -72,6 +87,7 @@ func ProjectFinancialCommitments(facts []calendariusmodels.FinancialCommitmentFa
 					candidate.PricingAvailability = calendariusmodels.FinancialPricingUnsupported
 					candidate.PricingUnavailableReason = "unsupported_term"
 					result = append(result, candidate)
+					provenance[sourceIdentity(candidate)] = priceProvenance
 				}
 			}
 		}
@@ -95,7 +111,11 @@ func ProjectFinancialCommitments(facts []calendariusmodels.FinancialCommitmentFa
 		return result[i].PriceID < result[j].PriceID
 	})
 	sort.Strings(diagnostics)
-	return result, diagnostics, nil
+	return result, provenance, diagnostics, nil
+}
+
+func sourceIdentity(candidate calendariusmodels.FinancialOccurrenceCandidate) SourceIdentity {
+	return SourceIdentity{HappeningID: candidate.HappeningID, OccurrenceID: candidate.OccurrenceID, PriceID: candidate.PriceID}
 }
 
 func commitmentCandidate(fact calendariusmodels.FinancialCommitmentFact, price calendariusmodels.FinancialCommitmentPriceFact, occurrenceID, periodStart, periodEnd string, expected *int64, links []calendariusmodels.FinancialCommitmentContactLink) calendariusmodels.FinancialOccurrenceCandidate {

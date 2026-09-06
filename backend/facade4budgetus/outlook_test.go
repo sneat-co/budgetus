@@ -786,25 +786,25 @@ func TestLoadCommitmentsRejectsIncompleteInvalidAndLoopingPages(t *testing.T) {
 		{page: calendariusmodels.FinancialCommitmentPage{Facts: []calendariusmodels.FinancialCommitmentFact{otherFact}}, reason: "invalid_owner_record"},
 	} {
 		service.FinancialCommitments = &pagedCommitmentSource{pages: []calendariusmodels.FinancialCommitmentPage{tc.page}}
-		if got, complete, reason := service.loadCommitments(context.Background(), testUserID, request); complete || reason != tc.reason || got != nil {
+		if got, _, complete, reason := service.loadCommitments(context.Background(), testUserID, request); complete || reason != tc.reason || got != nil {
 			t.Fatalf("page=%+v got=%v complete=%v reason=%q", tc.page, got, complete, reason)
 		}
 	}
 	loop := calendariusmodels.FinancialCommitmentPage{Facts: []calendariusmodels.FinancialCommitmentFact{validFact}, HasMore: true, NextCursor: "same"}
 	service.FinancialCommitments = &pagedCommitmentSource{pages: []calendariusmodels.FinancialCommitmentPage{loop, loop}}
-	if _, complete, reason := service.loadCommitments(context.Background(), testUserID, request); complete || reason != "invalid_owner_cursor" {
+	if _, _, complete, reason := service.loadCommitments(context.Background(), testUserID, request); complete || reason != "invalid_owner_cursor" {
 		t.Fatalf("cursor loop complete=%v reason=%q", complete, reason)
 	}
 	diagnostic := validFact
 	diagnostic.Diagnostics = []string{"unknown"}
 	service.FinancialCommitments = &pagedCommitmentSource{pages: []calendariusmodels.FinancialCommitmentPage{{Facts: []calendariusmodels.FinancialCommitmentFact{diagnostic}}}}
-	if got, complete, reason := service.loadCommitments(context.Background(), testUserID, request); !complete || reason != "owner_facts_incomplete" || got == nil {
+	if got, _, complete, reason := service.loadCommitments(context.Background(), testUserID, request); !complete || reason != "owner_facts_incomplete" || got == nil {
 		t.Fatalf("diagnostic complete=%v reason=%q", complete, reason)
 	}
 	overflowFact := validFact
 	overflowFact.Prices = []calendariusmodels.FinancialCommitmentPriceFact{{PriceID: "weekly", AmountMinor: calendariusmodels.MaxJavaScriptSafeInteger, Currency: "EUR", ExpenseQuantity: 1, Term: calendariusmodels.FinancialCommitmentTerm{Unit: "week", Length: 1}, Periods: []calendariusmodels.FinancialCommitmentPeriodFact{{OccurrenceID: "weekly@month", PeriodStartDate: "2026-09-01", PeriodEndDate: "2026-09-30"}}}}
 	service.FinancialCommitments = &pagedCommitmentSource{pages: []calendariusmodels.FinancialCommitmentPage{{Facts: []calendariusmodels.FinancialCommitmentFact{overflowFact}}}}
-	if _, complete, reason := service.loadCommitments(context.Background(), testUserID, request); complete || reason != "invalid_owner_record" {
+	if _, _, complete, reason := service.loadCommitments(context.Background(), testUserID, request); complete || reason != "invalid_owner_record" {
 		t.Fatalf("unsafe projection complete=%v reason=%q", complete, reason)
 	}
 }
@@ -816,7 +816,7 @@ func TestLoadCommitmentsBoundsOwnerFacts(t *testing.T) {
 	t.Cleanup(func() { outlookOwnerRecordLimit = oldLimit })
 	fact := calendariusmodels.FinancialCommitmentFact{SpaceID: string(testSpaceID), HappeningID: "h1", Title: "Cost", Prices: []calendariusmodels.FinancialCommitmentPriceFact{}, Occurrences: []calendariusmodels.FinancialCommitmentOccurrenceFact{}}
 	service := OutlookService{FinancialCommitments: &pagedCommitmentSource{pages: []calendariusmodels.FinancialCommitmentPage{{Facts: []calendariusmodels.FinancialCommitmentFact{fact}}}}}
-	if _, complete, reason := service.loadCommitments(context.Background(), testUserID, request); complete || reason != "record_limit" {
+	if _, _, complete, reason := service.loadCommitments(context.Background(), testUserID, request); complete || reason != "record_limit" {
 		t.Fatalf("complete=%v reason=%q", complete, reason)
 	}
 }
