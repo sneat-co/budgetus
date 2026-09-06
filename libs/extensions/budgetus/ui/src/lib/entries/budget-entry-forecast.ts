@@ -30,6 +30,14 @@ export function parseMajorAmountToMinor(value: string): number {
   assertValidAmountMinor(amount);
   return amount;
 }
+
+export function formatMinorAmount(amountMinor: number): string {
+  if (!Number.isSafeInteger(amountMinor))
+    throw new Error('Money must use safe integer minor units');
+  const value = BigInt(amountMinor);
+  const absolute = value < 0n ? -value : value;
+  return `${value < 0n ? '-' : ''}${absolute / 100n}.${String(absolute % 100n).padStart(2, '0')}`;
+}
 function parseDate(value: string): {
   year: number;
   month: number;
@@ -40,6 +48,7 @@ function parseDate(value: string): {
   const year = Number(match[1]),
     month = Number(match[2]),
     day = Number(match[3]);
+  if (year < 1900 || year > 9999) throw new Error(`Invalid date: ${value}`);
   const date = new Date(Date.UTC(year, month - 1, day));
   if (
     date.getUTCFullYear() !== year ||
@@ -52,6 +61,11 @@ function parseDate(value: string): {
 function monthIndex(month: string): number {
   const d = parseDate(`${month}-01`);
   return d.year * 12 + d.month - 1;
+}
+function assertWindow(fromMonth: string, months: number): void {
+  monthIndex(fromMonth);
+  if (!Number.isSafeInteger(months) || months < 1 || months > 120)
+    throw new Error('Forecast months must be a safe integer from 1 to 120');
 }
 function monthISO(index: number): string {
   return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
@@ -67,12 +81,16 @@ export function entryOccurrenceDates(
   fromMonth: string,
   months: number,
 ): string[] {
+  assertWindow(fromMonth, months);
   assertValidAmountMinor(entry.amountMinor);
   if (entry.state === 'actual' && entry.frequency !== 'once')
     throw new Error('Recorded actual entries must occur once');
   const start = parseDate(entry.startDate);
-  if (entry.endDate && entry.endDate < entry.startDate)
-    throw new Error('End date must not be before start date');
+  if (entry.endDate) {
+    parseDate(entry.endDate);
+    if (entry.endDate < entry.startDate)
+      throw new Error('End date must not be before start date');
+  }
   const startMonth = `${start.year}-${String(start.month).padStart(2, '0')}`;
   const endMonth = entry.endDate?.slice(0, 7);
   const result: string[] = [];
@@ -90,9 +108,8 @@ export function entryOccurrenceDates(
       continue;
     if (entry.frequency === 'once' && index !== monthIndex(startMonth))
       continue;
-    result.push(
-      `${month}-${String(Math.min(start.day, daysInMonth(month))).padStart(2, '0')}`,
-    );
+    const occurrence = `${month}-${String(Math.min(start.day, daysInMonth(month))).padStart(2, '0')}`;
+    if (!entry.endDate || occurrence <= entry.endDate) result.push(occurrence);
   }
   return result;
 }
@@ -106,6 +123,7 @@ export function computeEntryOutlook(
   fromMonth: string,
   months: number,
 ): IBudgetEntryCurrencyOutlook[] {
+  assertWindow(fromMonth, months);
   const byCurrency = new Map<
     BudgetEntryCurrency,
     Record<BudgetEntryState, IBudgetEntryStateTotals>
@@ -155,6 +173,10 @@ export function assertAllocations(
     ids.add(allocation.id);
     assertValidAmountMinor(allocation.amountMinor);
     sum += allocation.amountMinor;
+    if (!Number.isSafeInteger(sum))
+      throw new Error(
+        `${label} allocation total exceeds the safe integer range`,
+      );
   }
   if (sum !== amountMinor)
     throw new Error(`${label} allocations must total the entry amount`);

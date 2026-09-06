@@ -22,6 +22,26 @@
         >Only Space owners and admins can save financial items.</ion-text
       >
     </p>
+    <ion-button size="small" fill="outline" (click)="reloadLatest()"
+      >Reload latest value</ion-button
+    >
+  }
+  @if (remoteChanged()) {
+    <p>
+      <ion-text color="warning"
+        >This item changed elsewhere. Your draft is preserved; saving it will
+        surface a revision conflict instead of silently overwriting the newer
+        value.</ion-text
+      >
+    </p>
+  }
+  @if (hasPendingRetry()) {
+    <p>
+      <ion-text color="warning"
+        >The previous result is uncertain. Retry resends the exact same command
+        and revision so it cannot create a second entry.</ion-text
+      >
+    </p>
   }
   @if (loading()) {
     <ion-spinner /><ion-text color="medium"> Loading entry…</ion-text>
@@ -116,25 +136,34 @@
           [(ngModel)]="category"
       /></ion-item>
       <ion-item
-        ><ion-input
-          label="Contact IDs (optional, comma separated)"
-          labelPlacement="stacked"
-          [(ngModel)]="contactIDs"
-        /><ion-note
-          >Use existing contacts from this space. The amount is allocated
-          equally and exactly.</ion-note
+        ><ion-label
+          ><b>People (optional)</b>
+          <p>Selected people share the amount exactly.</p></ion-label
         ></ion-item
       >
+      <sneat-contacts-checklist
+        [$space]="space"
+        [$checkedContactIDs]="contactIDs()"
+        noContactsMessage="No contacts in this space"
+        (checkedChange)="contactChanged($event)"
+      />
       <ion-item
-        ><ion-input
-          label="Asset IDs (optional, comma separated)"
-          labelPlacement="stacked"
-          [(ngModel)]="assetIDs"
-        /><ion-note
-          >Use existing assets from this space. The amount is allocated equally
-          and exactly.</ion-note
+        ><ion-label
+          ><b>Assets (optional)</b>
+          <p>Selected assets share the amount exactly.</p></ion-label
         ></ion-item
       >
+      @for (asset of assets(); track asset.id) {
+        <ion-item>
+          <ion-checkbox
+            [checked]="assetIDs().includes(asset.id)"
+            (ionChange)="assetChanged(asset.id, $event.detail.checked)"
+            >{{ asset.title }}</ion-checkbox
+          >
+        </ion-item>
+      } @empty {
+        <ion-item><ion-note>No assets in this space</ion-note></ion-item>
+      }
       @if (editing) {
         <ion-item
           ><ion-textarea
@@ -159,7 +188,13 @@
       @if (saving()) {
         <ion-spinner name="dots" />
       } @else {
-        {{ editing ? 'Save correction' : 'Save known item' }}
+        {{
+          hasPendingRetry()
+            ? 'Retry unchanged submission'
+            : editing
+              ? 'Save correction'
+              : 'Save known item'
+        }}
       }
     </ion-button>
   }

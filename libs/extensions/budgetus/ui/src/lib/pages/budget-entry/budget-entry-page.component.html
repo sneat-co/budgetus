@@ -60,6 +60,14 @@
           >Immutable revisions, newest first</ion-card-subtitle
         ></ion-card-header
       ><ion-list>
+        @if (revisionsTruncated()) {
+          <ion-item color="warning"
+            ><ion-label
+              >Showing the newest 100 revisions. Older history is not loaded on
+              this page.</ion-label
+            ></ion-item
+          >
+        }
         @for (revision of revisions(); track revision.revision) {
           <ion-item
             ><ion-label

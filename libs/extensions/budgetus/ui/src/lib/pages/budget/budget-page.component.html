@@ -30,382 +30,398 @@
 </ion-header>
 
 <ion-content class="cardy">
+  <ion-card>
+    <ion-card-header
+      ><ion-card-title>Your known financial outlook</ion-card-title
+      ><ion-card-subtitle
+        >Next {{ outlookMonths }} months ·
+        {{ outlookFromMonth }}</ion-card-subtitle
+      ></ion-card-header
+    >
+    <ion-card-content>
+      <p>
+        This is a view of the facts recorded so far, not a bank balance or a
+        complete account of spending.
+      </p>
+      <ion-button [routerLink]="spacePageUrl('new-entry')"
+        ><ion-icon name="add-outline" slot="start" />Add known income or
+        expense</ion-button
+      >
+    </ion-card-content>
+  </ion-card>
+  @if ($entriesError()) {
+    <ion-card
+      ><ion-card-content
+        ><ion-text color="danger"
+          >Manual entries are unavailable:
+          {{ $entriesError()?.message }}</ion-text
+        ></ion-card-content
+      ></ion-card
+    >
+  } @else if ($entries() === undefined) {
+    <ion-card
+      ><ion-card-content
+        ><ion-spinner name="lines" /> Loading known entries…</ion-card-content
+      ></ion-card
+    >
+  } @else {
+    @for (currency of $manualOutlook(); track currency.currency) {
+      <ion-card
+        ><ion-card-header
+          ><ion-card-title>{{ currency.currency }} outlook</ion-card-title
+          ><ion-card-subtitle
+            >Stages stay separate until matching and reconciliation
+            exist</ion-card-subtitle
+          ></ion-card-header
+        ><ion-list>
+          <ion-item
+            ><ion-label
+              ><b>Known expected</b>
+              <p>
+                Income
+                {{
+                  currency.expected.incomeMinor
+                    | decimal64p2
+                    | currency: currency.currency
+                }}
+                · Expenses
+                {{
+                  currency.expected.expenseMinor
+                    | decimal64p2
+                    | currency: currency.currency
+                }}
+              </p></ion-label
+            ><ion-note slot="end">{{
+              currency.expected.likelyPositionMinor
+                | decimal64p2
+                | currency: currency.currency
+            }}</ion-note></ion-item
+          >
+          <ion-item
+            ><ion-label
+              ><b>Planned</b>
+              <p>
+                Income
+                {{
+                  currency.planned.incomeMinor
+                    | decimal64p2
+                    | currency: currency.currency
+                }}
+                · Expenses
+                {{
+                  currency.planned.expenseMinor
+                    | decimal64p2
+                    | currency: currency.currency
+                }}
+              </p></ion-label
+            ><ion-note slot="end">{{
+              currency.planned.likelyPositionMinor
+                | decimal64p2
+                | currency: currency.currency
+            }}</ion-note></ion-item
+          >
+          <ion-item
+            ><ion-label
+              ><b>Recorded actual</b>
+              <p>
+                Income
+                {{
+                  currency.actual.incomeMinor
+                    | decimal64p2
+                    | currency: currency.currency
+                }}
+                · Expenses
+                {{
+                  currency.actual.expenseMinor
+                    | decimal64p2
+                    | currency: currency.currency
+                }}
+              </p></ion-label
+            ><ion-note slot="end">{{
+              currency.actual.likelyPositionMinor
+                | decimal64p2
+                | currency: currency.currency
+            }}</ion-note></ion-item
+          >
+        </ion-list></ion-card
+      >
+    }
+    <ion-card
+      ><ion-list>
+        @if ($entriesTruncated()) {
+          <ion-item color="warning"
+            ><ion-label
+              >Showing the first 100 known items. Totals on this page are
+              partial.</ion-label
+            ></ion-item
+          >
+        }
+        @for (entry of $entries(); track entry.id) {
+          @if (!entry.archived) {
+            <ion-item button="true" detail="true" [routerLink]="entryUrl(entry)"
+              ><ion-label
+                >{{ entry.title }}
+                <p>
+                  {{ stateTitle(entry.state) }} · {{ entry.frequency }} · from
+                  {{ entry.startDate }}
+                </p></ion-label
+              ><ion-note slot="end">{{
+                entry.amountMinor | decimal64p2 | currency: entry.currency
+              }}</ion-note></ion-item
+            >
+          }
+        } @empty {
+          <ion-item
+            ><ion-label color="medium"
+              >No known income or expenses recorded yet.</ion-label
+            ></ion-item
+          >
+        }
+      </ion-list></ion-card
+    >
+  }
+
   @if ($loading()) {
     <ion-card>
       <ion-card-content>
         <ion-spinner name="lines" class="ion-margin-end" />
-        <ion-text color="medium">Loading…</ion-text>
+        <ion-text color="medium">Loading source-derived outlook…</ion-text>
       </ion-card-content>
     </ion-card>
   } @else if ($error()) {
     <ion-card>
       <ion-card-header color="danger">
-        <ion-card-title>Failed to load budget</ion-card-title>
+        <ion-card-title>Source-derived outlook unavailable</ion-card-title>
       </ion-card-header>
       <ion-card-content>
         <ion-text color="danger">{{ $error()?.message }}</ion-text>
-        <div class="ion-margin-top">
-          <ion-button size="small" (click)="reload()">Retry</ion-button>
-        </div>
+        <p>Your persisted manual entries remain available above.</p>
+        <ion-button size="small" (click)="reload()">Retry sources</ion-button>
       </ion-card-content>
     </ion-card>
-  } @else {
-    <ion-card>
-      <ion-card-header
-        ><ion-card-title>Your known financial outlook</ion-card-title
-        ><ion-card-subtitle
-          >Next {{ outlookMonths }} months ·
-          {{ outlookFromMonth }}</ion-card-subtitle
+  } @else if (sourceStatus === 'unsupported') {
+    <ion-card
+      ><ion-card-header
+        ><ion-card-title
+          >Calendar and asset sources are not configured</ion-card-title
         ></ion-card-header
-      >
-      <ion-card-content>
-        <p>
-          This is a view of the facts recorded so far, not a bank balance or a
-          complete account of spending.
-        </p>
-        <ion-button [routerLink]="spacePageUrl('new-entry')"
-          ><ion-icon name="add-outline" slot="start" />Add known income or
-          expense</ion-button
-        >
-      </ion-card-content>
-    </ion-card>
-    @if ($entriesError()) {
-      <ion-card
+      ><ion-card-content
+        ><ion-text color="medium"
+          >This host has not connected source-derived commitments. Your
+          persisted manual entries remain available above.</ion-text
+        ></ion-card-content
+      ></ion-card
+    >
+  } @else if (!$hasSourceFacts()) {
+    <ion-card
+      ><ion-card-header
+        ><ion-card-title
+          >No source commitments in this window</ion-card-title
+        ></ion-card-header
+      ><ion-card-content
+        >The connected sources completed their read but returned no qualifying
+        costs.</ion-card-content
+      ></ion-card
+    >
+  } @else {
+    @if (sourceStatus === 'partial') {
+      <ion-card color="warning"
         ><ion-card-content
-          ><ion-text color="danger"
-            >Manual entries are unavailable:
-            {{ $entriesError()?.message }}</ion-text
-          ></ion-card-content
+          >Source projection is partial for this window. Some moved or
+          unavailable occurrences may be missing.</ion-card-content
         ></ion-card
       >
-    } @else if ($entries() === undefined) {
-      <ion-card
-        ><ion-card-content
-          ><ion-spinner name="lines" /> Loading known entries…</ion-card-content
-        ></ion-card
-      >
-    } @else {
-      @for (currency of $manualOutlook(); track currency.currency) {
-        <ion-card
-          ><ion-card-header
-            ><ion-card-title>{{ currency.currency }} outlook</ion-card-title
-            ><ion-card-subtitle
-              >Stages stay separate until matching and reconciliation
-              exist</ion-card-subtitle
-            ></ion-card-header
-          ><ion-list>
-            <ion-item
-              ><ion-label
-                ><b>Known expected</b>
-                <p>
-                  Income
-                  {{
-                    currency.expected.incomeMinor
-                      | decimal64p2
-                      | currency: currency.currency
-                  }}
-                  · Expenses
-                  {{
-                    currency.expected.expenseMinor
-                      | decimal64p2
-                      | currency: currency.currency
-                  }}
-                </p></ion-label
-              ><ion-note slot="end">{{
-                currency.expected.likelyPositionMinor
-                  | decimal64p2
-                  | currency: currency.currency
-              }}</ion-note></ion-item
-            >
-            <ion-item
-              ><ion-label
-                ><b>Planned</b>
-                <p>
-                  Income
-                  {{
-                    currency.planned.incomeMinor
-                      | decimal64p2
-                      | currency: currency.currency
-                  }}
-                  · Expenses
-                  {{
-                    currency.planned.expenseMinor
-                      | decimal64p2
-                      | currency: currency.currency
-                  }}
-                </p></ion-label
-              ><ion-note slot="end">{{
-                currency.planned.likelyPositionMinor
-                  | decimal64p2
-                  | currency: currency.currency
-              }}</ion-note></ion-item
-            >
-            <ion-item
-              ><ion-label
-                ><b>Recorded actual</b>
-                <p>
-                  Income
-                  {{
-                    currency.actual.incomeMinor
-                      | decimal64p2
-                      | currency: currency.currency
-                  }}
-                  · Expenses
-                  {{
-                    currency.actual.expenseMinor
-                      | decimal64p2
-                      | currency: currency.currency
-                  }}
-                </p></ion-label
-              ><ion-note slot="end">{{
-                currency.actual.likelyPositionMinor
-                  | decimal64p2
-                  | currency: currency.currency
-              }}</ion-note></ion-item
-            >
-          </ion-list></ion-card
-        >
+    }
+    <ion-card
+      ><ion-card-content
+        ><ion-text color="warning"
+          >Manual and source-derived commitments are shown separately because
+          matching is not available yet. Check for overlap before relying on
+          both.</ion-text
+        ></ion-card-content
+      ></ion-card
+    >
+  }
+  <!-- One block per currency. Amounts are NEVER summed across currencies. -->
+  @for (currency of $currencies(); track currency.currency) {
+    <ion-card>
+      <ion-card-header>
+        <ion-card-title>
+          Regular monthly expenses:
+          {{
+            currency.regularMonthlyTotal.value
+              | decimal64p2
+              | currency: currency.currency
+          }}/month
+        </ion-card-title>
+        <ion-card-subtitle>
+          {{
+            currency.windowTotal.value
+              | decimal64p2
+              | currency: currency.currency
+          }}
+          over {{ $rollup()?.window?.months }} months
+        </ion-card-subtitle>
+      </ion-card-header>
+      @if (currency.mostExpensiveMonthISO) {
+        <ion-card-content>
+          <ion-text color="medium">
+            Most expensive month:
+            <b>{{ formatMonth(currency.mostExpensiveMonthISO) }}</b>
+          </ion-text>
+        </ion-card-content>
       }
-      <ion-card
-        ><ion-list>
-          @for (entry of $entries(); track entry.id) {
-            @if (!entry.archived) {
+    </ion-card>
+
+    <!-- Per-member breakdown. Rows link to that contact's own expenses. -->
+    @if (currency.byMember.length) {
+      <ion-card>
+        <ion-accordion-group>
+          <ion-accordion value="members">
+            <ion-item slot="header" color="light">
+              <ion-label>Per member</ion-label>
+            </ion-item>
+            <div slot="content">
+              <ion-list>
+                @for (member of currency.byMember; track member.memberID) {
+                  @if (isSharedBucket(member)) {
+                    <ion-item lines="full">
+                      <ion-icon
+                        name="people-outline"
+                        slot="start"
+                        color="medium"
+                      />
+                      <ion-label>
+                        {{ memberTitle(member) }}
+                        <p>Not attributed to a particular member</p>
+                      </ion-label>
+                      <ion-note slot="end">
+                        {{
+                          member.regularMonthlyTotal.value
+                            | decimal64p2
+                            | currency: currency.currency
+                        }}/month
+                      </ion-note>
+                    </ion-item>
+                  } @else {
+                    <ion-item
+                      lines="full"
+                      button="true"
+                      detail="true"
+                      [routerLink]="memberBudgetUrl(member)"
+                    >
+                      <ion-icon
+                        name="person-outline"
+                        slot="start"
+                        color="medium"
+                      />
+                      <ion-label>
+                        {{ memberTitle(member) }}
+                        <p>
+                          {{
+                            member.windowTotal.value
+                              | decimal64p2
+                              | currency: currency.currency
+                          }}
+                          over {{ $rollup()?.window?.months }} months
+                        </p>
+                      </ion-label>
+                      <ion-note slot="end">
+                        {{
+                          member.regularMonthlyTotal.value
+                            | decimal64p2
+                            | currency: currency.currency
+                        }}/month
+                      </ion-note>
+                    </ion-item>
+                  }
+                }
+              </ion-list>
+            </div>
+          </ion-accordion>
+        </ion-accordion-group>
+      </ion-card>
+    }
+
+    <ion-card>
+      <ion-list>
+        @for (group of currency.byMonth; track group.monthISO) {
+          <ion-item-group>
+            <ion-item-divider color="light">
+              <ion-label style="font-weight: bold">{{
+                formatMonth(group.monthISO)
+              }}</ion-label>
+              <ion-badge slot="end" color="light">{{
+                group.total.value | decimal64p2 | currency: currency.currency
+              }}</ion-badge>
+            </ion-item-divider>
+            @for (item of group.items; track item.id) {
               <ion-item
                 button="true"
-                detail="true"
-                [routerLink]="entryUrl(entry)"
-                ><ion-label
-                  >{{ entry.title }}
-                  <p>
-                    {{ stateTitle(entry.state) }} · {{ entry.frequency }} · from
-                    {{ entry.startDate }}
-                  </p></ion-label
-                ><ion-note slot="end">{{
-                  entry.amountMinor | decimal64p2 | currency: entry.currency
-                }}</ion-note></ion-item
+                detail="false"
+                (click)="openEditLineItemModal(item)"
               >
-            }
-          } @empty {
-            <ion-item
-              ><ion-label color="medium"
-                >No known income or expenses recorded yet.</ion-label
-              ></ion-item
-            >
-          }
-        </ion-list></ion-card
-      >
-    }
-
-    @if (!$hasSourceFacts()) {
-      <ion-card
-        ><ion-card-header
-          ><ion-card-title
-            >Calendar and asset sources unavailable</ion-card-title
-          ></ion-card-header
-        ><ion-card-content
-          ><ion-text color="medium"
-            >No source-derived commitments are available for this window. The
-            host may be unconfigured, or its sources may have no qualifying
-            facts. Your persisted manual entries remain available
-            above.</ion-text
-          ></ion-card-content
-        ></ion-card
-      >
-    } @else {
-      <ion-card
-        ><ion-card-content
-          ><ion-text color="warning"
-            >Manual and source-derived commitments are shown separately because
-            matching is not available yet. Check for overlap before relying on
-            both.</ion-text
-          ></ion-card-content
-        ></ion-card
-      >
-    }
-    <!-- One block per currency. Amounts are NEVER summed across currencies. -->
-    @for (currency of $currencies(); track currency.currency) {
-      <ion-card>
-        <ion-card-header>
-          <ion-card-title>
-            Regular monthly expenses:
-            {{
-              currency.regularMonthlyTotal.value
-                | decimal64p2
-                | currency: currency.currency
-            }}/month
-          </ion-card-title>
-          <ion-card-subtitle>
-            {{
-              currency.windowTotal.value
-                | decimal64p2
-                | currency: currency.currency
-            }}
-            over {{ $rollup()?.window?.months }} months
-          </ion-card-subtitle>
-        </ion-card-header>
-        @if (currency.mostExpensiveMonthISO) {
-          <ion-card-content>
-            <ion-text color="medium">
-              Most expensive month:
-              <b>{{ formatMonth(currency.mostExpensiveMonthISO) }}</b>
-            </ion-text>
-          </ion-card-content>
-        }
-      </ion-card>
-
-      <!-- Per-member breakdown. Rows link to that contact's own expenses. -->
-      @if (currency.byMember.length) {
-        <ion-card>
-          <ion-accordion-group>
-            <ion-accordion value="members">
-              <ion-item slot="header" color="light">
-                <ion-label>Per member</ion-label>
-              </ion-item>
-              <div slot="content">
-                <ion-list>
-                  @for (member of currency.byMember; track member.memberID) {
-                    @if (isSharedBucket(member)) {
-                      <ion-item lines="full">
-                        <ion-icon
-                          name="people-outline"
-                          slot="start"
-                          color="medium"
-                        />
-                        <ion-label>
-                          {{ memberTitle(member) }}
-                          <p>Not attributed to a particular member</p>
-                        </ion-label>
-                        <ion-note slot="end">
-                          {{
-                            member.regularMonthlyTotal.value
-                              | decimal64p2
-                              | currency: currency.currency
-                          }}/month
-                        </ion-note>
-                      </ion-item>
-                    } @else {
-                      <ion-item
-                        lines="full"
-                        button="true"
-                        detail="true"
-                        [routerLink]="memberBudgetUrl(member)"
-                      >
-                        <ion-icon
-                          name="person-outline"
-                          slot="start"
-                          color="medium"
-                        />
-                        <ion-label>
-                          {{ memberTitle(member) }}
-                          <p>
-                            {{
-                              member.windowTotal.value
-                                | decimal64p2
-                                | currency: currency.currency
-                            }}
-                            over {{ $rollup()?.window?.months }} months
-                          </p>
-                        </ion-label>
-                        <ion-note slot="end">
-                          {{
-                            member.regularMonthlyTotal.value
-                              | decimal64p2
-                              | currency: currency.currency
-                          }}/month
-                        </ion-note>
-                      </ion-item>
-                    }
-                  }
-                </ion-list>
-              </div>
-            </ion-accordion>
-          </ion-accordion-group>
-        </ion-card>
-      }
-
-      <ion-card>
-        <ion-list>
-          @for (group of currency.byMonth; track group.monthISO) {
-            <ion-item-group>
-              <ion-item-divider color="light">
-                <ion-label style="font-weight: bold">{{
-                  formatMonth(group.monthISO)
-                }}</ion-label>
-                <ion-badge slot="end" color="light">{{
-                  group.total.value | decimal64p2 | currency: currency.currency
-                }}</ion-badge>
-              </ion-item-divider>
-              @for (item of group.items; track item.id) {
-                <ion-item
-                  button="true"
-                  detail="false"
-                  (click)="openEditLineItemModal(item)"
-                >
-                  <ion-icon
-                    [name]="iconFor(item)"
-                    slot="start"
-                    [color]="item.isSurprise ? 'tertiary' : 'medium'"
-                  />
-                  <ion-label>
-                    {{ item.title }}
-                    <p>{{ item.dateISO }}</p>
-                  </ion-label>
-                  <ion-note slot="end">{{
-                    (item.targetAmount ?? item.monthlyAmount ?? item.amount)
-                      .value
-                      | decimal64p2
-                      | currency: currency.currency
-                  }}</ion-note>
-                </ion-item>
-              }
-            </ion-item-group>
-          }
-        </ion-list>
-      </ion-card>
-    } @empty {
-      <ion-card>
-        <ion-list>
-          <ion-item lines="none">
-            <ion-label color="medium">No upcoming budget items yet.</ion-label>
-          </ion-item>
-        </ion-list>
-      </ion-card>
-    }
-
-    <!-- Shown, never summed: no honest monthly figure exists for these yet. -->
-    @if ($excludedItems().length) {
-      <ion-card>
-        <ion-card-header>
-          <ion-card-title>Not counted yet</ion-card-title>
-          <ion-card-subtitle>
-            These are left out of the totals above
-          </ion-card-subtitle>
-        </ion-card-header>
-        <ion-list>
-          @for (item of $excludedItems(); track item.id) {
-            <ion-item
-              button="true"
-              detail="false"
-              (click)="openEditLineItemModal(item)"
-            >
-              <ion-icon [name]="iconFor(item)" slot="start" color="medium" />
-              <ion-label>
-                {{ item.title }}
-                <p>{{ excludedNote(item) }}</p>
-              </ion-label>
-              @if (item.excludedFromTotals === 'no-amount') {
-                <ion-note slot="end" color="primary">Set a target</ion-note>
-              } @else {
+                <ion-icon
+                  [name]="iconFor(item)"
+                  slot="start"
+                  [color]="item.isSurprise ? 'tertiary' : 'medium'"
+                />
+                <ion-label>
+                  {{ item.title }}
+                  <p>{{ item.dateISO }}</p>
+                </ion-label>
                 <ion-note slot="end">{{
-                  item.amount.value
+                  (item.targetAmount ?? item.monthlyAmount ?? item.amount).value
                     | decimal64p2
-                    | currency: item.amount.currency
+                    | currency: currency.currency
                 }}</ion-note>
-              }
-            </ion-item>
-          }
-        </ion-list>
-      </ion-card>
-    }
+              </ion-item>
+            }
+          </ion-item-group>
+        }
+      </ion-list>
+    </ion-card>
+  } @empty {
+    <ion-card>
+      <ion-list>
+        <ion-item lines="none">
+          <ion-label color="medium">No upcoming budget items yet.</ion-label>
+        </ion-item>
+      </ion-list>
+    </ion-card>
+  }
+
+  <!-- Shown, never summed: no honest monthly figure exists for these yet. -->
+  @if ($excludedItems().length) {
+    <ion-card>
+      <ion-card-header>
+        <ion-card-title>Not counted yet</ion-card-title>
+        <ion-card-subtitle>
+          These are left out of the totals above
+        </ion-card-subtitle>
+      </ion-card-header>
+      <ion-list>
+        @for (item of $excludedItems(); track item.id) {
+          <ion-item
+            button="true"
+            detail="false"
+            (click)="openEditLineItemModal(item)"
+          >
+            <ion-icon [name]="iconFor(item)" slot="start" color="medium" />
+            <ion-label>
+              {{ item.title }}
+              <p>{{ excludedNote(item) }}</p>
+            </ion-label>
+            @if (item.excludedFromTotals === 'no-amount') {
+              <ion-note slot="end" color="primary">Set a target</ion-note>
+            } @else {
+              <ion-note slot="end">{{
+                item.amount.value | decimal64p2 | currency: item.amount.currency
+              }}</ion-note>
+            }
+          </ion-item>
+        }
+      </ion-list>
+    </ion-card>
   }
 </ion-content>

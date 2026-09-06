@@ -4,6 +4,10 @@ import { workspaceRoot } from '@nx/devkit';
 
 // For CI, you may want to set BASE_URL to the deployed application.
 const baseURL = process.env['BASE_URL'] || 'http://localhost:4200';
+const parsedBaseURL = new URL(baseURL);
+const isLocal = ['localhost', '127.0.0.1'].includes(parsedBaseURL.hostname);
+const runAuthenticatedJourney = process.env['BUDGETUS_E2E_LIVE'] === '1';
+const authenticatedJourney = /@authenticated/;
 
 /**
  * Read environment variables from file.
@@ -19,6 +23,7 @@ export default defineConfig({
   /* Shared settings for all the projects below. See https://playwright.dev/docs/api/class-testoptions. */
   use: {
     baseURL,
+    ignoreHTTPSErrors: true,
     /* Collect trace when retrying the failed test. See https://playwright.dev/docs/trace-viewer */
     trace: 'on-first-retry',
   },
@@ -28,29 +33,43 @@ export default defineConfig({
    * .angular/cache, causing JIT-compiler errors and e2e timeouts. Serving
    * the already-built dist/ via @nx/web:file-server sidesteps that cache
    * path entirely (verified empirically on this branch). */
-  webServer: {
-    command: 'pnpm exec nx run budgetus-app:serve-static',
-    url: 'http://localhost:4200',
-    reuseExistingServer: true,
-    cwd: workspaceRoot,
-    // Cold CI builds the app on first request; allow generous startup time.
-    timeout: 180_000,
-  },
+  webServer:
+    process.env['E2E_SKIP_WEBSERVER'] || !isLocal
+      ? undefined
+      : {
+          command: `pnpm exec nx run budgetus-app:serve-static -- --host=127.0.0.1 --port=${parsedBaseURL.port || '80'}`,
+          url: baseURL,
+          reuseExistingServer: true,
+          cwd: workspaceRoot,
+          timeout: 180_000,
+        },
   projects: [
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
+      grepInvert: authenticatedJourney,
     },
 
     {
       name: 'firefox',
       use: { ...devices['Desktop Firefox'] },
+      grepInvert: authenticatedJourney,
     },
 
     {
       name: 'webkit',
       use: { ...devices['Desktop Safari'] },
+      grepInvert: authenticatedJourney,
     },
+    ...(runAuthenticatedJourney
+      ? [
+          {
+            name: 'authenticated-chromium',
+            use: { ...devices['Desktop Chrome'] },
+            grep: authenticatedJourney,
+          },
+        ]
+      : []),
 
     // Uncomment for mobile browsers support
     /* {

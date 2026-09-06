@@ -4,6 +4,7 @@ import {
   computeEntryOutlook,
   entryOccurrenceDates,
   parseMajorAmountToMinor,
+  formatMinorAmount,
 } from './budget-entry-forecast';
 import { canManageBudgetEntries } from './budget-entry';
 import { IBudgetEntry } from './budget-entry';
@@ -43,7 +44,14 @@ describe('budget entry forecast', () => {
         '2026-01',
         4,
       ),
-    ).toHaveLength(3);
+    ).toHaveLength(2);
+    expect(
+      entryOccurrenceDates(
+        entry({ startDate: '2026-01-31', endDate: '2026-03-18' }),
+        '2026-01',
+        3,
+      ),
+    ).toEqual(['2026-01-31', '2026-02-28']);
   });
   it('keeps planned, expected and recorded actual totals separate', () => {
     const result = computeEntryOutlook(
@@ -79,6 +87,12 @@ describe('budget entry forecast', () => {
     expect(result.actual.expenseMinor).toBe(13700);
   });
   it('rejects recurring actuals, unsafe money and implicit rounding', () => {
+    expect(formatMinorAmount(Number.MAX_SAFE_INTEGER)).toBe(
+      '90071992547409.91',
+    );
+    expect(
+      parseMajorAmountToMinor(formatMinorAmount(Number.MAX_SAFE_INTEGER)),
+    ).toBe(Number.MAX_SAFE_INTEGER);
     expect(() =>
       entryOccurrenceDates(entry({ state: 'actual' }), '2026-01', 1),
     ).toThrow('must occur once');
@@ -86,6 +100,14 @@ describe('budget entry forecast', () => {
     expect(() => parseMajorAmountToMinor('90071992547410.00')).toThrow(
       'safe integer',
     );
+  });
+  it('rejects invalid or unbounded forecast windows', () => {
+    for (const months of [0, -1, 1.5, 121, Number.POSITIVE_INFINITY])
+      expect(() => entryOccurrenceDates(entry(), '2026-01', months)).toThrow();
+    expect(() => entryOccurrenceDates(entry(), '2026-13', 1)).toThrow();
+    expect(() =>
+      entryOccurrenceDates(entry({ startDate: '1899-12-01' }), '2026-01', 1),
+    ).toThrow();
   });
   it('requires each attribution dimension to total exactly', () => {
     expect(() =>
@@ -101,5 +123,15 @@ describe('budget entry forecast', () => {
     expect(() =>
       assertAllocations(4000, [{ id: 'a', amountMinor: 1000 }], 'Contact'),
     ).toThrow('must total');
+    expect(() =>
+      assertAllocations(
+        Number.MAX_SAFE_INTEGER,
+        [
+          { id: 'a', amountMinor: Number.MAX_SAFE_INTEGER },
+          { id: 'b', amountMinor: 1 },
+        ],
+        'Contact',
+      ),
+    ).toThrow('safe integer');
   });
 });

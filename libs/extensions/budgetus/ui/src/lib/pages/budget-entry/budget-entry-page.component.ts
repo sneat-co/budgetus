@@ -40,7 +40,7 @@ import {
   SpaceComponentBaseParams,
 } from '@sneat/space-components';
 import { ClassName } from '@sneat/ui';
-import { combineLatest } from 'rxjs';
+import { Subscription, combineLatest } from 'rxjs';
 
 @Component({
   selector: 'budgetus-entry-page',
@@ -83,6 +83,7 @@ export class BudgetEntryPageComponent extends SpaceBaseComponent {
     this.activatedRoute.snapshot.paramMap.get('entryID') ?? '';
   protected readonly entry = signal<IBudgetEntry | undefined>(undefined);
   protected readonly revisions = signal<IBudgetEntryRevisionDbo[]>([]);
+  protected readonly revisionsTruncated = signal(false);
   protected readonly loading = signal(true);
   protected readonly error = signal('');
   private readonly userSpaces = signal<
@@ -96,6 +97,7 @@ export class BudgetEntryPageComponent extends SpaceBaseComponent {
   protected readonly editUrl = computed(() =>
     this.spacePageUrl(`entry/${this.entryID}/edit`),
   );
+  private entrySub?: Subscription;
   constructor() {
     super();
     this.userService.userState
@@ -104,8 +106,14 @@ export class BudgetEntryPageComponent extends SpaceBaseComponent {
     this.spaceIDChanged$
       .pipe(this.takeUntilDestroyed())
       .subscribe((spaceID) => {
+        this.entrySub?.unsubscribe();
+        this.entry.set(undefined);
+        this.revisions.set([]);
+        this.revisionsTruncated.set(false);
+        this.error.set('');
+        this.loading.set(!!spaceID);
         if (!spaceID || !this.entryID) return;
-        combineLatest([
+        this.entrySub = combineLatest([
           this.store.watchEntry(spaceID, this.entryID),
           this.store.watchRevisions(spaceID, this.entryID),
         ])
@@ -113,11 +121,15 @@ export class BudgetEntryPageComponent extends SpaceBaseComponent {
           .subscribe({
             next: ([entry, revisions]) => {
               this.entry.set(entry);
-              this.revisions.set(revisions);
+              this.revisions.set([...revisions.items]);
+              this.revisionsTruncated.set(revisions.truncated);
               this.loading.set(false);
               if (!entry) this.error.set('This entry was not found.');
             },
             error: (err) => {
+              this.entry.set(undefined);
+              this.revisions.set([]);
+              this.revisionsTruncated.set(false);
               this.error.set(err instanceof Error ? err.message : String(err));
               this.loading.set(false);
             },

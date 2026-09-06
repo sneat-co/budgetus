@@ -109,6 +109,13 @@ import {
 })
 export class BudgetPageComponent extends SpaceBaseComponent {
   private readonly budgetusService = inject<IBudgetusService>(BUDGETUS_SERVICE);
+  protected readonly sourceStatus =
+    (
+      this.budgetusService as IBudgetusService & {
+        readonly sourceStatus?:
+          'complete' | 'partial' | 'unavailable' | 'unsupported';
+      }
+    ).sourceStatus ?? 'unsupported';
   private readonly modalCtrl = inject(ModalController);
   private readonly toastCtrl = inject(ToastController);
   private readonly entryStore = inject(BudgetEntryStore);
@@ -116,6 +123,7 @@ export class BudgetPageComponent extends SpaceBaseComponent {
   protected readonly $rollup = signal<IBudgetRollup | undefined>(undefined);
   protected readonly $error = signal<Error | undefined>(undefined);
   protected readonly $entries = signal<IBudgetEntry[] | undefined>(undefined);
+  protected readonly $entriesTruncated = signal(false);
   protected readonly $entriesError = signal<Error | undefined>(undefined);
   protected readonly $hasSourceFacts = computed(
     () =>
@@ -186,12 +194,16 @@ export class BudgetPageComponent extends SpaceBaseComponent {
       return;
     }
     this.$entries.set(undefined);
+    this.$entriesTruncated.set(false);
     this.$entriesError.set(undefined);
     this.entriesSub = this.entryStore
-      .watchEntries(spaceID)
+      .watchEntriesPage(spaceID)
       .pipe(this.takeUntilDestroyed())
       .subscribe({
-        next: (entries) => this.$entries.set(entries),
+        next: (page) => {
+          this.$entries.set([...page.items]);
+          this.$entriesTruncated.set(page.truncated);
+        },
         error: (err: unknown) =>
           this.$entriesError.set(
             err instanceof Error ? err : new Error(String(err)),

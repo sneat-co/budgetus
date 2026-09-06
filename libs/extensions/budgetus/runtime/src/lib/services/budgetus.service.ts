@@ -7,6 +7,10 @@ import {
 import { ISpaceContext } from '@sneat/space-models';
 import { Observable } from 'rxjs';
 import { BudgetusProjectionService } from '../budget/budgetus-projection.service';
+import {
+  BudgetusDataSource,
+  BudgetusSourceStatus,
+} from '../budget/budgetus-data-source';
 import { ListService } from './list.service';
 
 // The single concrete implementation bound to BUDGETUS_SERVICE (see
@@ -19,6 +23,10 @@ import { ListService } from './list.service';
 @Injectable()
 export class BudgetusService extends ListService {
   private readonly projection = inject(BudgetusProjectionService);
+  private readonly dataSource = inject(BudgetusDataSource);
+  get sourceStatus(): BudgetusSourceStatus {
+    return this.dataSource.sourceStatus;
+  }
 
   watchBudget(
     spaceID: string,

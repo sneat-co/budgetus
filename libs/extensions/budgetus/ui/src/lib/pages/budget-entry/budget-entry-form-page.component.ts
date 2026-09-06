@@ -13,6 +13,8 @@ import {
   IonButtons,
   IonContent,
   IonHeader,
+  IonCheckbox,
+  IonLabel,
   IonInput,
   IonItem,
   IonList,
@@ -26,6 +28,10 @@ import {
   IonToolbar,
 } from '@ionic/angular';
 import {
+  ContactsChecklistComponent,
+  ICheckChangedArgs,
+} from '@sneat/extension-contactus-ui';
+import {
   BudgetEntryCurrency,
   BudgetEntryDirection,
   BudgetEntryFrequency,
@@ -34,9 +40,12 @@ import {
   IBudgetEntry,
   IBudgetEntryAllocation,
   ISaveBudgetEntryRequest,
+  FrozenEntryCommand,
   assertAllocations,
   canManageBudgetEntries,
   parseMajorAmountToMinor,
+  allocateEntryAmount,
+  formatMinorAmount,
 } from '../../entries';
 import {
   SpaceBaseComponent,
@@ -53,6 +62,12 @@ const operationID = () =>
   globalThis.crypto?.randomUUID?.() ??
   `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const newEntryID = () => `entry-${operationID()}`;
+const errorMessage = (error: unknown): string =>
+  error instanceof Error
+    ? error.message
+    : typeof error === 'string'
+      ? error
+      : 'The request failed. Check the connection and try again.';
 
 @Component({
   selector: 'budgetus-entry-form-page',
@@ -72,6 +87,9 @@ const newEntryID = () => `entry-${operationID()}`;
     IonSelectOption,
     IonTextarea,
     IonButton,
+    IonCheckbox,
+    IonLabel,
+    ContactsChecklistComponent,
     IonSpinner,
     IonText,
     IonNote,
@@ -99,11 +117,16 @@ export class BudgetEntryFormPageComponent extends SpaceBaseComponent {
   protected endDate = '';
   protected category = '';
   protected reason = '';
-  protected contactIDs = '';
-  protected assetIDs = '';
+  protected readonly contactIDs = signal<readonly string[]>([]);
+  protected readonly assetIDs = signal<readonly string[]>([]);
+  protected readonly assets = signal<readonly { id: string; title: string }[]>(
+    [],
+  );
   protected readonly saving = signal(false);
   protected readonly loading = signal(this.editing);
   protected readonly error = signal('');
+  protected readonly remoteChanged = signal(false);
+  protected readonly hasPendingRetry = signal(false);
   private readonly userSpaces = signal<
     Record<string, { readonly roles: readonly string[] }>
   >({});
@@ -117,7 +140,16 @@ export class BudgetEntryFormPageComponent extends SpaceBaseComponent {
   );
   private expectedRevision = 0;
   private currentOperationID = operationID();
+  private seeded = false;
+  private originalContacts: readonly IBudgetEntryAllocation[] = [];
+  private originalAssets: readonly IBudgetEntryAllocation[] = [];
+  private observedEntry?: IBudgetEntry;
+  private readonly command = new FrozenEntryCommand<
+    ISaveBudgetEntryRequest,
+    { entryID: string }
+  >();
   private sub?: Subscription;
+  private assetsSub?: Subscription;
 
   constructor() {
     super();
@@ -129,17 +161,29 @@ export class BudgetEntryFormPageComponent extends SpaceBaseComponent {
         .pipe(this.takeUntilDestroyed())
         .subscribe((spaceID) => {
           this.sub?.unsubscribe();
+          this.assetsSub?.unsubscribe();
+          this.assets.set([]);
+          this.seeded = false;
+          this.clearEntry();
+          this.loading.set(!!spaceID);
           if (!spaceID) return;
+          this.watchAssets(spaceID);
           this.sub = this.store
             .watchEntry(spaceID, this.entryID)
             .pipe(this.takeUntilDestroyed())
             .subscribe({
               next: (entry) => {
-                if (entry) this.setEntry(entry);
-                else this.error.set('This entry was not found.');
+                this.observedEntry = entry;
+                if (entry && !this.seeded) {
+                  this.setEntry(entry);
+                  this.seeded = true;
+                } else if (entry && entry.revision !== this.expectedRevision) {
+                  this.remoteChanged.set(true);
+                } else if (!entry) this.error.set('This entry was not found.');
                 this.loading.set(false);
               },
               error: (err) => {
+                this.clearEntry();
                 this.error.set(
                   err instanceof Error ? err.message : String(err),
                 );
@@ -147,6 +191,36 @@ export class BudgetEntryFormPageComponent extends SpaceBaseComponent {
               },
             });
         });
+    else
+      this.spaceIDChanged$
+        .pipe(this.takeUntilDestroyed())
+        .subscribe((spaceID) => {
+          this.assetsSub?.unsubscribe();
+          this.assets.set([]);
+          if (spaceID) this.watchAssets(spaceID);
+        });
+  }
+  protected contactChanged(args: ICheckChangedArgs): void {
+    const ids = new Set(this.contactIDs());
+    if (args.checked) ids.add(args.id);
+    else ids.delete(args.id);
+    this.contactIDs.set([...ids]);
+    args.resolve();
+  }
+  protected assetChanged(id: string, checked: boolean): void {
+    const ids = new Set(this.assetIDs());
+    if (checked) ids.add(id);
+    else ids.delete(id);
+    this.assetIDs.set([...ids]);
+  }
+  protected reloadLatest(): void {
+    if (!this.observedEntry) return;
+    this.setEntry(this.observedEntry);
+    this.reason = '';
+    this.remoteChanged.set(false);
+    this.command.clear();
+    this.hasPendingRetry.set(false);
+    this.currentOperationID = operationID();
   }
   protected stateChanged(): void {
     if (this.state === 'actual') this.frequency = 'once';
@@ -169,8 +243,16 @@ export class BudgetEntryFormPageComponent extends SpaceBaseComponent {
         throw new Error('Recorded actual entries must occur once');
       if (this.editing && !this.reason.trim())
         throw new Error('Explain the correction so the history remains useful');
-      const contacts = this.allocations(this.contactIDs, amountMinor);
-      const assets = this.allocations(this.assetIDs, amountMinor);
+      const contacts = this.allocations(
+        this.contactIDs(),
+        amountMinor,
+        this.originalContacts,
+      );
+      const assets = this.allocations(
+        this.assetIDs(),
+        amountMinor,
+        this.originalAssets,
+      );
       assertAllocations(amountMinor, contacts, 'Contact');
       assertAllocations(amountMinor, assets, 'Asset');
       const request: ISaveBudgetEntryRequest = {
@@ -197,50 +279,72 @@ export class BudgetEntryFormPageComponent extends SpaceBaseComponent {
             }
           : {}),
       };
+      this.hasPendingRetry.set(true);
       this.saving.set(true);
-      const response = await this.store.save(request);
-      this.currentOperationID = operationID();
-      await this.spaceParams.spaceNavService.navigateForwardToSpacePage(
-        this.space,
-        `entry/${response.entryID}`,
-        { replaceUrl: true },
+      const response = await this.command.send(request, (frozen) =>
+        this.store.save(frozen),
       );
+      this.hasPendingRetry.set(false);
+      this.currentOperationID = operationID();
+      await this.navigateToSaved(response.entryID);
     } catch (err) {
-      this.error.set(err instanceof Error ? err.message : String(err));
+      const status = (err as { status?: unknown })?.status;
+      if (status === 400 || status === 409 || status === 403) {
+        this.command.clear();
+        this.hasPendingRetry.set(false);
+        this.currentOperationID = operationID();
+      }
+      this.error.set(errorMessage(err));
     } finally {
       this.saving.set(false);
     }
   }
+  private async navigateToSaved(entryID: string): Promise<void> {
+    await this.spaceParams.spaceNavService.navigateForwardToSpacePage(
+      this.space,
+      `entry/${entryID}`,
+      { replaceUrl: true },
+    );
+  }
   private allocations(
-    value: string,
+    ids: readonly string[],
     amountMinor: number,
+    original: readonly IBudgetEntryAllocation[],
   ): IBudgetEntryAllocation[] {
-    const ids = value
-      .split(',')
-      .map((id) => id.trim())
-      .filter(Boolean);
-    if (!ids.length) return [];
-    const base = Math.floor(amountMinor / ids.length),
-      remainder = amountMinor % ids.length;
-    return ids.map((id, index) => ({
-      id,
-      amountMinor: base + (index < remainder ? 1 : 0),
-    }));
+    return allocateEntryAmount(amountMinor, ids, original);
   }
   private setEntry(entry: IBudgetEntry): void {
     this.expectedRevision = entry.revision;
     this.title = entry.title;
     this.direction = entry.direction;
     this.state = entry.state;
-    this.amount = (entry.amountMinor / 100).toFixed(2);
+    this.amount = formatMinorAmount(entry.amountMinor);
     this.currency = entry.currency;
     this.frequency = entry.frequency;
     this.startDate = entry.startDate;
     this.endDate = entry.endDate ?? '';
     this.category = entry.category ?? '';
-    this.contactIDs =
-      entry.allocations?.contacts?.map((v) => v.id).join(', ') ?? '';
-    this.assetIDs =
-      entry.allocations?.assets?.map((v) => v.id).join(', ') ?? '';
+    this.contactIDs.set(entry.allocations?.contacts?.map((v) => v.id) ?? []);
+    this.assetIDs.set(entry.allocations?.assets?.map((v) => v.id) ?? []);
+    this.originalContacts = entry.allocations?.contacts ?? [];
+    this.originalAssets = entry.allocations?.assets ?? [];
+  }
+  private clearEntry(): void {
+    this.expectedRevision = 0;
+    this.title = '';
+    this.amount = '';
+    this.category = '';
+    this.reason = '';
+    this.contactIDs.set([]);
+    this.assetIDs.set([]);
+  }
+  private watchAssets(spaceID: string): void {
+    this.assetsSub = this.store
+      .watchAssets(spaceID)
+      .pipe(this.takeUntilDestroyed())
+      .subscribe({
+        next: (assets) => this.assets.set(assets),
+        error: () => this.assets.set([]),
+      });
   }
 }

@@ -28,6 +28,7 @@ import {
  * the standalone budgetus-app.
  */
 export abstract class BudgetusDataSource {
+  readonly sourceStatus: BudgetusSourceStatus = 'complete';
   readonly configured: boolean = true;
   abstract getAssetRenewals(
     space: ISpaceContext,
@@ -43,10 +44,13 @@ export abstract class BudgetusDataSource {
     window: IBudgetWindow,
   ): Observable<IHappeningSourceItem[]>;
 }
+export type BudgetusSourceStatus =
+  'complete' | 'partial' | 'unavailable' | 'unsupported';
 
 /** Honest default for a host that has not wired source-extension projections. */
 @Injectable()
 export class UnconfiguredBudgetusDataSource extends BudgetusDataSource {
+  override readonly sourceStatus = 'unsupported' as const;
   override readonly configured = false;
   getAssetRenewals(): Observable<IAssetRenewalSourceItem[]> {
     return of([]);
@@ -98,8 +102,8 @@ function nextYearlyOccurrenceISO(monthDay: string): string {
  * Demo fixtures, so the budget page renders end-to-end in the standalone
  * budgetus-app without a live backend.
  *
- * This is bound by `provideBudgetus()` and is NOT what sneat.app uses — the host
- * overrides the binding with a real data source.
+ * Exported for development stories only. Shipped apps must explicitly opt in;
+ * `provideBudgetus()` uses the honest unconfigured source.
  */
 @Injectable()
 export class DemoBudgetusDataSource extends BudgetusDataSource {
