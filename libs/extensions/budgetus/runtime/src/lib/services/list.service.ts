@@ -1,12 +1,13 @@
 import { HttpParams } from '@angular/common/http';
 import { Injectable, inject, Injector } from '@angular/core';
 import {
-  Firestore as AngularFirestore,
   DocumentReference,
   collection,
   doc,
+  getFirestore,
 } from 'firebase/firestore';
 import { SneatApiService } from '@sneat/api';
+import { SNEAT_FIREBASE_APP } from '@sneat/core';
 import { ISpaceContext } from '@sneat/space-models';
 import { ModuleSpaceItemService } from '@sneat/space-services';
 import { Observable, throwError } from 'rxjs';
@@ -28,7 +29,7 @@ import {
 @Injectable()
 export class ListService extends ModuleSpaceItemService<IListBrief, IListDbo> {
   constructor() {
-    const afs = inject(AngularFirestore);
+    const afs = getFirestore(inject(SNEAT_FIREBASE_APP));
     const sneatApiService = inject(SneatApiService);
     const injector = inject(Injector);
     super(injector, 'budgetus', 'lists', afs, sneatApiService);
