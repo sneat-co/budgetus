@@ -23,7 +23,7 @@ func TestProjectSourceEffectsReconcilesExactIdentityAndPreservesSpaceEconomics(t
 	if len(got.Effects) != 1 || got.Effects[0].Kind != "actual" || got.Effects[0].Resolution != "reconciled" || *got.Effects[0].AmountMinor != 11700 {
 		t.Fatalf("effects = %+v", got.Effects)
 	}
-	if got.Totals[0].KnownExpectedMinor != 0 || got.Totals[0].RecordedActualMinor != 11700 {
+	if got.Totals[0].KnownExpectedMinor != 0 || got.Totals[0].RecordedActualMinor != 11700 || got.Totals[0].EffectiveExpenseMinor == nil || *got.Totals[0].EffectiveExpenseMinor != 11700 || got.Totals[0].Status != "complete" {
 		t.Fatalf("totals = %+v", got.Totals)
 	}
 	if got.Effects[0].ContactPayments[0].AmountMinor != 11700 || got.Effects[0].ContactShares[0].AmountMinor != 4680 || got.Effects[0].ContactShares[1].AmountMinor != 7020 {
@@ -41,6 +41,9 @@ func TestProjectSourceEffectsKeepsExpectedWhenActualIdentityIsDuplicate(t *testi
 	}
 	if len(got.Effects) != 3 || got.Effects[0].Resolution != "duplicate" || got.Totals[0].KnownExpectedMinor != 12001 || got.Totals[0].RecordedActualMinor != 20100 {
 		t.Fatalf("projection=%+v", got)
+	}
+	if got.Totals[0].Status != "incomplete" || got.Totals[0].EffectiveExpenseMinor != nil {
+		t.Fatalf("duplicate effective total = %+v", got.Totals[0])
 	}
 	if got.Effects[0].ContactShares[0].ID != "a" || got.Effects[0].ContactShares[0].AmountMinor != 6001 || len(got.Effects[0].UnknownRoleLinks) != 1 {
 		t.Fatalf("attribution=%+v", got.Effects[0])

@@ -39,9 +39,11 @@ type SourceEffect struct {
 }
 
 type CurrencySourceTotals struct {
-	Currency            string `json:"currency"`
-	KnownExpectedMinor  int64  `json:"knownExpectedMinor"`
-	RecordedActualMinor int64  `json:"recordedActualMinor"`
+	Currency              string `json:"currency"`
+	KnownExpectedMinor    int64  `json:"knownExpectedMinor"`
+	RecordedActualMinor   int64  `json:"recordedActualMinor"`
+	EffectiveExpenseMinor *int64 `json:"effectiveExpenseMinor,omitempty"`
+	Status                string `json:"status"`
 }
 
 type SourceProjection struct {
@@ -79,6 +81,13 @@ func ProjectSourceEffects(candidates []calendariusmodels.FinancialOccurrenceCand
 				if err := checkedAdd(&t.KnownExpectedMinor, *effect.AmountMinor); err != nil {
 					return SourceProjection{}, err
 				}
+				if resolution == "duplicate" {
+					t.Status, t.EffectiveExpenseMinor = "incomplete", nil
+				} else if t.EffectiveExpenseMinor != nil {
+					if err := checkedAdd(t.EffectiveExpenseMinor, *effect.AmountMinor); err != nil {
+						return SourceProjection{}, err
+					}
+				}
 			}
 		}
 	}
@@ -113,6 +122,13 @@ func ProjectSourceEffects(candidates []calendariusmodels.FinancialOccurrenceCand
 		t := currencyTotals(totals, effect.Currency)
 		if err := checkedAdd(&t.RecordedActualMinor, amount); err != nil {
 			return SourceProjection{}, err
+		}
+		if resolution == "duplicate" {
+			t.Status, t.EffectiveExpenseMinor = "incomplete", nil
+		} else if t.EffectiveExpenseMinor != nil {
+			if err := checkedAdd(t.EffectiveExpenseMinor, amount); err != nil {
+				return SourceProjection{}, err
+			}
 		}
 	}
 	for _, total := range totals {
@@ -218,7 +234,8 @@ func checkedAdd(target *int64, value int64) error {
 }
 func currencyTotals(values map[string]*CurrencySourceTotals, currency string) *CurrencySourceTotals {
 	if values[currency] == nil {
-		values[currency] = &CurrencySourceTotals{Currency: currency}
+		zero := int64(0)
+		values[currency] = &CurrencySourceTotals{Currency: currency, EffectiveExpenseMinor: &zero, Status: "complete"}
 	}
 	return values[currency]
 }
