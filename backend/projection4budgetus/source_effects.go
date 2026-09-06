@@ -42,33 +42,37 @@ type MoneyAllocation struct {
 }
 
 type SourceEffect struct {
-	EffectID               string                           `json:"effectID"`
-	Kind                   string                           `json:"kind"`
-	Resolution             string                           `json:"resolution"`
-	Source                 SourceIdentity                   `json:"source"`
-	Owner                  SourceOwner                      `json:"owner"`
-	Override               *SourceOverride                  `json:"override,omitempty"`
-	BillID                 string                           `json:"billID,omitempty"`
-	Title                  string                           `json:"title"`
-	Currency               string                           `json:"currency,omitempty"`
-	AmountMinor            *int64                           `json:"amountMinor,omitempty"`
-	ExpectedMinor          *int64                           `json:"expectedMinor,omitempty"`
-	CapturedExpectedMinor  *int64                           `json:"capturedExpectedMinor,omitempty"`
-	VarianceMinor          *int64                           `json:"varianceMinor,omitempty"`
-	CurrentVarianceMinor   *int64                           `json:"currentVarianceMinor,omitempty"`
-	PeriodStartDate        string                           `json:"periodStartDate"`
-	PeriodEndDate          string                           `json:"periodEndDate"`
-	BasisDate              string                           `json:"basisDate,omitempty"`
-	Regular                bool                             `json:"regular,omitempty"`
-	ContactShares          []MoneyAllocation                `json:"contactShares,omitempty"`
-	ExpectedContactShares  []MoneyAllocation                `json:"expectedContactShares,omitempty"`
-	ContactPayments        []MoneyAllocation                `json:"contactPayments,omitempty"`
-	AssetShares            []MoneyAllocation                `json:"assetShares,omitempty"`
-	ExpectedAssetShares    []MoneyAllocation                `json:"expectedAssetShares,omitempty"`
-	AttributionStatus      string                           `json:"attributionStatus"`
-	SourceAttributionBasis string                           `json:"sourceAttributionBasis,omitempty"`
-	UnknownRoleLinks       []string                         `json:"unknownRoleLinks,omitempty"`
-	Debtus                 *contract4splitus.DebtusStatusV1 `json:"debtus,omitempty"`
+	EffectID                         string                           `json:"effectID"`
+	Kind                             string                           `json:"kind"`
+	Resolution                       string                           `json:"resolution"`
+	Source                           SourceIdentity                   `json:"source"`
+	Owner                            SourceOwner                      `json:"owner"`
+	Override                         *SourceOverride                  `json:"override,omitempty"`
+	BillID                           string                           `json:"billID,omitempty"`
+	Title                            string                           `json:"title"`
+	Currency                         string                           `json:"currency,omitempty"`
+	AmountMinor                      *int64                           `json:"amountMinor,omitempty"`
+	ExpectedMinor                    *int64                           `json:"expectedMinor,omitempty"`
+	CapturedExpectedMinor            *int64                           `json:"capturedExpectedMinor,omitempty"`
+	VarianceMinor                    *int64                           `json:"varianceMinor,omitempty"`
+	CurrentVarianceMinor             *int64                           `json:"currentVarianceMinor,omitempty"`
+	PeriodStartDate                  string                           `json:"periodStartDate"`
+	PeriodEndDate                    string                           `json:"periodEndDate"`
+	BasisDate                        string                           `json:"basisDate,omitempty"`
+	Regular                          bool                             `json:"regular,omitempty"`
+	ContactShares                    []MoneyAllocation                `json:"contactShares,omitempty"`
+	ExpectedContactShares            []MoneyAllocation                `json:"expectedContactShares,omitempty"`
+	ContactPayments                  []MoneyAllocation                `json:"contactPayments,omitempty"`
+	AssetShares                      []MoneyAllocation                `json:"assetShares,omitempty"`
+	ExpectedAssetShares              []MoneyAllocation                `json:"expectedAssetShares,omitempty"`
+	AttributionStatus                string                           `json:"attributionStatus"`
+	ContactAttributionStatus         string                           `json:"contactAttributionStatus,omitempty"`
+	AssetAttributionStatus           string                           `json:"assetAttributionStatus,omitempty"`
+	ExpectedContactAttributionStatus string                           `json:"expectedContactAttributionStatus,omitempty"`
+	ExpectedAssetAttributionStatus   string                           `json:"expectedAssetAttributionStatus,omitempty"`
+	SourceAttributionBasis           string                           `json:"sourceAttributionBasis,omitempty"`
+	UnknownRoleLinks                 []string                         `json:"unknownRoleLinks,omitempty"`
+	Debtus                           *contract4splitus.DebtusStatusV1 `json:"debtus,omitempty"`
 }
 
 type CurrencySourceTotals struct {
@@ -276,7 +280,7 @@ func ProjectSourceEffects(candidates []calendariusmodels.FinancialOccurrenceCand
 				variance := amount - *matchedCandidate.ExpectedMinor
 				effect.CurrentVarianceMinor = &variance
 				attributionCandidate := *matchedCandidate
-				if resolved := resolvedSourceEffect(bill, matchedCandidate.PriceID); resolved != nil {
+				if resolved := resolvedSourceEffect(bill, matchedCandidate.PriceID); resolved != nil && resolved.SourceAttributionCaptured {
 					attributionCandidate.AssetIDs = append([]string(nil), resolved.AssetIDs...)
 					attributionCandidate.ContactLinks = make([]calendariusmodels.FinancialOccurrenceContactLink, len(resolved.ContactLinks))
 					for i, link := range resolved.ContactLinks {
@@ -290,8 +294,11 @@ func ProjectSourceEffects(candidates []calendariusmodels.FinancialOccurrenceCand
 				expectedAttribution := expectedSourceEffect(attributionCandidate, key, "expected")
 				effect.ExpectedContactShares = expectedAttribution.ContactShares
 				effect.ExpectedAssetShares = expectedAttribution.AssetShares
-				if effect.SourceAttributionBasis == "current_owner_fallback" && (len(attributionCandidate.AssetIDs) > 0 || len(attributionCandidate.ContactLinks) > 0) {
-					effect.AttributionStatus = "incomplete"
+				effect.ExpectedContactAttributionStatus = expectedAttribution.ContactAttributionStatus
+				effect.ExpectedAssetAttributionStatus = expectedAttribution.AssetAttributionStatus
+				if effect.SourceAttributionBasis == "current_owner_fallback" {
+					effect.ExpectedContactAttributionStatus = "incomplete"
+					effect.ExpectedAssetAttributionStatus = "incomplete"
 				}
 			}
 		}
@@ -362,7 +369,7 @@ func compatibleBills(candidate calendariusmodels.FinancialOccurrenceCandidate, b
 }
 
 func expectedSourceEffect(candidate calendariusmodels.FinancialOccurrenceCandidate, key SourceIdentity, resolution string) SourceEffect {
-	effect := SourceEffect{Kind: "expected", Resolution: resolution, Source: key, Title: candidate.Title, Currency: candidate.Currency, AmountMinor: candidate.ExpectedMinor, PeriodStartDate: candidate.PeriodStartDate, PeriodEndDate: candidate.PeriodEndDate, AttributionStatus: "complete", Regular: true}
+	effect := SourceEffect{Kind: "expected", Resolution: resolution, Source: key, Title: candidate.Title, Currency: candidate.Currency, AmountMinor: candidate.ExpectedMinor, PeriodStartDate: candidate.PeriodStartDate, PeriodEndDate: candidate.PeriodEndDate, AttributionStatus: "complete", ContactAttributionStatus: "complete", AssetAttributionStatus: "complete", Regular: true}
 	payers := make([]string, 0)
 	for _, link := range candidate.ContactLinks {
 		payer, unknown := sourcePayer(link.Roles)
@@ -377,14 +384,19 @@ func expectedSourceEffect(candidate calendariusmodels.FinancialOccurrenceCandida
 	sort.Strings(effect.UnknownRoleLinks)
 	if candidate.ExpectedMinor != nil {
 		if len(effect.UnknownRoleLinks) > 0 {
-			effect.AttributionStatus = "incomplete"
+			effect.AttributionStatus, effect.ContactAttributionStatus = "incomplete", "incomplete"
 		} else if len(payers) == 0 {
-			effect.AttributionStatus = "unattributed"
+			effect.AttributionStatus, effect.ContactAttributionStatus = "unattributed", "unattributed"
 		} else {
 			effect.ContactShares = equalAllocations(payers, *candidate.ExpectedMinor)
 		}
 		effect.AssetShares = equalAllocations(candidate.AssetIDs, *candidate.ExpectedMinor)
+		if len(candidate.AssetIDs) == 0 {
+			effect.AssetAttributionStatus = "unattributed"
+		}
 	}
+	effect.ExpectedContactAttributionStatus = effect.ContactAttributionStatus
+	effect.ExpectedAssetAttributionStatus = effect.AssetAttributionStatus
 	return effect
 }
 

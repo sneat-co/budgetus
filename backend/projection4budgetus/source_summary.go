@@ -26,7 +26,8 @@ func populateSourceSummaries(projection *SourceProjection) error {
 		total.Assets = make([]SourceAttributionTotals, 0)
 		byCurrency[total.Currency] = &sourceSummaryAccumulator{months: make(map[string]*SourcePeriodTotals), contacts: make(map[string]*sourceAttributionAccumulator), assets: make(map[string]*sourceAttributionAccumulator)}
 	}
-	attributionIncomplete := make(map[string]bool)
+	contactAttributionIncomplete := make(map[string]bool)
+	assetAttributionIncomplete := make(map[string]bool)
 	for _, effect := range projection.Effects {
 		acc := byCurrency[effect.Currency]
 		if acc == nil {
@@ -39,8 +40,11 @@ func populateSourceSummaries(projection *SourceProjection) error {
 				return err
 			}
 		}
-		if effect.AttributionStatus == "incomplete" {
-			attributionIncomplete[effect.Currency] = true
+		if effect.ContactAttributionStatus == "incomplete" || effect.ExpectedContactAttributionStatus == "incomplete" {
+			contactAttributionIncomplete[effect.Currency] = true
+		}
+		if effect.AssetAttributionStatus == "incomplete" || effect.ExpectedAssetAttributionStatus == "incomplete" {
+			assetAttributionIncomplete[effect.Currency] = true
 		}
 		expectedContacts := effect.ExpectedContactShares
 		if effect.Kind == "expected" {
@@ -71,8 +75,8 @@ func populateSourceSummaries(projection *SourceProjection) error {
 		total := &projection.Totals[i]
 		acc := byCurrency[total.Currency]
 		total.Months = sortedSourceMonths(acc.months, total.Status)
-		total.Contacts = sortedSourceAttributions(acc.contacts, total.Status, attributionIncomplete[total.Currency])
-		total.Assets = sortedSourceAttributions(acc.assets, total.Status, false)
+		total.Contacts = sortedSourceAttributions(acc.contacts, total.Status, contactAttributionIncomplete[total.Currency])
+		total.Assets = sortedSourceAttributions(acc.assets, total.Status, assetAttributionIncomplete[total.Currency])
 		var largest int64 = -1
 		for _, month := range total.Months {
 			if month.EffectiveExpenseMinor != nil && *month.EffectiveExpenseMinor > largest {

@@ -19,8 +19,9 @@ func TestProjectSourceEffectsReconcilesExactIdentityAndPreservesSpaceEconomics(t
 	bill := validSourceBill("bill-1", "owner-month", "117.00")
 	bill.ResolvedSourceEffects = []contract4splitus.ResolvedSourceEffectV1{{
 		PriceID: "usage", PriceRevision: 1, ExpectedAmount: "120.00",
-		AssetIDs:     []string{"historic-home"},
-		ContactLinks: []contract4splitus.SourceContactLinkV1{{ContactID: "historic-child", Roles: []string{"participant"}}},
+		SourceAttributionCaptured: true,
+		AssetIDs:                  []string{"historic-home"},
+		ContactLinks:              []contract4splitus.SourceContactLinkV1{{ContactID: "historic-child", Roles: []string{"participant"}}},
 	}}
 
 	got, err := ProjectSourceEffects([]calendariusmodels.FinancialOccurrenceCandidate{candidate}, []contract4splitus.BillV1{bill})
@@ -53,6 +54,44 @@ func TestProjectSourceEffectsReconcilesExactIdentityAndPreservesSpaceEconomics(t
 	}
 	if top := TopExpenseEffects(got, 1); len(top) != 1 || top[0].BillID != "bill-1" {
 		t.Fatalf("top expenses = %+v", top)
+	}
+}
+
+func TestProjectSourceEffectsDistinguishesCapturedEmptyFromLegacyAttribution(t *testing.T) {
+	expected := int64(12000)
+	candidate := calendariusmodels.FinancialOccurrenceCandidate{HappeningID: "electricity", OccurrenceID: "owner-month", PriceID: "usage", Title: "Electricity", PeriodStartDate: "2026-09-01", PeriodEndDate: "2026-09-30", Currency: "EUR", ExpectedMinor: &expected, PricingAvailability: calendariusmodels.FinancialPricingAvailable, AssetIDs: []string{"current-home"}, ContactLinks: []calendariusmodels.FinancialOccurrenceContactLink{{ContactID: "current-child", Roles: []string{"participant"}}}}
+	for _, tc := range []struct {
+		name       string
+		captured   bool
+		wantStatus string
+	}{
+		{name: "captured empty", captured: true, wantStatus: "unattributed"},
+		{name: "legacy unknown", captured: false, wantStatus: "incomplete"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bill := validSourceBill("bill-1", "owner-month", "117.00")
+			bill.ResolvedSourceEffects = []contract4splitus.ResolvedSourceEffectV1{{PriceID: "usage", PriceRevision: 1, ExpectedAmount: "120.00", SourceAttributionCaptured: tc.captured}}
+			got, err := ProjectSourceEffects([]calendariusmodels.FinancialOccurrenceCandidate{candidate}, []contract4splitus.BillV1{bill})
+			if err != nil {
+				t.Fatal(err)
+			}
+			effect := got.Effects[0]
+			if effect.ExpectedAssetAttributionStatus != tc.wantStatus || effect.ExpectedContactAttributionStatus != tc.wantStatus {
+				t.Fatalf("attribution statuses = %+v", effect)
+			}
+			if !tc.captured {
+				hasRecorded := false
+				for _, contact := range got.Totals[0].Contacts {
+					hasRecorded = hasRecorded || contact.RecordedActualMinor > 0
+					if contact.Status != "incomplete" {
+						t.Fatalf("legacy contact marked complete: %+v", contact)
+					}
+				}
+				if got.Totals[0].Assets[0].Status != "incomplete" || !hasRecorded {
+					t.Fatalf("legacy attribution summary = %+v", got.Totals[0])
+				}
+			}
+		})
 	}
 }
 
