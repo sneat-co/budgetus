@@ -40,11 +40,6 @@ export interface IBudgetActualBillSourceItem {
     readonly variance?: { readonly currency: string; readonly value: number };
   };
   readonly relatedAssets?: readonly { readonly assetID: string; readonly spaceID?: string }[];
-  readonly projectionResolution?: {
-    readonly state: 'matched' | 'unmatched' | 'ambiguous';
-    readonly affectedLineItemIDs?: readonly string[];
-    readonly replacedExpectedAmount?: IMoney;
-  };
 }
 
 // The shapes a budgetus data source must produce.

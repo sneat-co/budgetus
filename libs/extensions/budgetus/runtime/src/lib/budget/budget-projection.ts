@@ -157,8 +157,6 @@ export function windowMonthsISO(window: IBudgetWindow): string[] {
  * contract when a second producer needs to emit one, not before.
  */
 export interface IProjectedBudgetLineItem extends IBudgetLineItem {
-  /** Internal evidence about how this line was normalized. */
-  readonly projectionBasis?: 'per-occurrence' | 'standing-month';
   /**
    * Contacts left out of this line's cost split because their role on the
    * happening could not be interpreted — see `happening-payers.ts`.
@@ -398,7 +396,6 @@ export function projectHappeningPriceLines(
       }
       return {
         ...lineBase(monthISO, occurrences.firstDateISO),
-        projectionBasis: 'per-occurrence' as const,
         memberAllocations: Array.from(allocations, ([memberID, value]) => ({
           memberID,
           amount: { currency: price.currency, value },
@@ -448,9 +445,6 @@ export function projectHappeningPriceLines(
 
   return billedMonths.map(({ monthISO, dateISO }, i) => ({
     ...lineBase(monthISO, dateISO),
-    ...(price.term.unit === 'month' && price.term.length === 1
-      ? { projectionBasis: 'standing-month' as const }
-      : {}),
     monthlyAmount: { currency: price.currency, value: allocated[i] },
   }));
 }
