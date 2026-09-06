@@ -174,6 +174,26 @@ export interface IBudgetSourceEffect {
     'captured_at_acceptance' | 'current_owner_fallback';
   readonly unknownRoleLinks?: readonly string[];
   readonly debtus?: IBudgetDebtusStatus;
+  /**
+   * Owner-issued evidence for the complete requested outlook window.
+   * Counts describe that window, not this individual effect row.
+   */
+  readonly occurrenceProvenance?: {
+    readonly scheduledCount: number;
+    readonly canceledCount: number;
+    readonly adjustedCount: number;
+    readonly priceQuantity: number;
+    readonly estimateBasis: 'owner_issued_occurrences';
+    readonly status: 'complete' | 'incomplete';
+    readonly stableOccurrenceIDs: readonly string[];
+    readonly uncertainties: readonly {
+      readonly code:
+        | 'occurrences_incomplete'
+        | 'cancellation_financial_effect_unknown'
+        | 'date_adjustment_financial_effect_unknown';
+      readonly occurrenceID?: string;
+    }[];
+  };
 }
 
 export interface IBudgetOutlookResponse {

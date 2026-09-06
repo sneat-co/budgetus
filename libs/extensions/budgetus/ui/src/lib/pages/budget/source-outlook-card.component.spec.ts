@@ -356,6 +356,51 @@ describe('SourceOutlookCardComponent', () => {
       text.indexOf('GBP server second'),
     );
   });
+
+  it('explains owner-issued occurrence evidence as applying to the outlook window', async () => {
+    await TestBed.configureTestingModule({
+      imports: [SourceOutlookCardComponent],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(SourceOutlookCardComponent);
+    const response = responseWithEffectFallback();
+    fixture.componentRef.setInput('outlook', {
+      ...response,
+      months: 3,
+      details: {
+        items: response.details.items.map((effect) => ({
+          ...effect,
+          occurrenceProvenance: {
+            scheduledCount: 12,
+            canceledCount: 1,
+            adjustedCount: 2,
+            priceQuantity: 1,
+            estimateBasis: 'owner_issued_occurrences' as const,
+            status: 'incomplete' as const,
+            stableOccurrenceIDs: ['slot-1@2026-09-02'],
+            uncertainties: [
+              {
+                code: 'cancellation_financial_effect_unknown' as const,
+                occurrenceID: 'slot-1@2026-09-02',
+              },
+            ],
+          },
+        })),
+      },
+    } satisfies IBudgetOutlookResponse);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const text = fixture.nativeElement.textContent.replace(/\s+/g, ' ');
+
+    expect(text).toContain(
+      'Across this 3 month outlook window: 12 owner-issued occurrences × price quantity 1',
+    );
+    expect(text).toContain('2 date adjustments');
+    expect(text).toContain(
+      '1 marked canceled; whether the fee changes is unknown',
+    );
+    expect(text).toContain('Some occurrence details are incomplete');
+    expect(text).not.toContain('this occurrence has 12');
+  });
 });
 
 function responseWithEffectFallback(): IBudgetOutlookResponse {

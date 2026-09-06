@@ -68,65 +68,6 @@
     />
   }
 
-  <!-- Calendar occurrence explanation remains on the established source reader
-       until the backend outlook carries adjustment and cancellation provenance. -->
-  @if ($loading()) {
-    <ion-card>
-      <ion-card-content>
-        <ion-spinner name="lines" class="ion-margin-end" />
-        <ion-text color="medium">Loading calendar schedule details…</ion-text>
-      </ion-card-content>
-    </ion-card>
-  } @else if ($error()) {
-    <ion-card>
-      <ion-card-header color="danger">
-        <ion-card-title>Calendar schedule details unavailable</ion-card-title>
-      </ion-card-header>
-      <ion-card-content>
-        <ion-text color="danger">{{ $error()?.message }}</ion-text>
-      </ion-card-content>
-    </ion-card>
-  } @else {
-    @for (currency of $currencies(); track currency.currency) {
-      @for (group of currency.byMonth; track group.monthISO) {
-        @for (item of group.items; track item.id) {
-          @if (occurrence(item); as occurrence) {
-            <ion-card>
-              <ion-card-header>
-                <ion-card-title>{{ item.title }}</ion-card-title>
-                <ion-card-subtitle>{{
-                  formatMonth(group.monthISO)
-                }}</ion-card-subtitle>
-              </ion-card-header>
-              <ion-card-content>
-                <p>
-                  {{ occurrence.scheduledCount }} scheduled × price quantity
-                  {{ occurrence.priceQuantity }} · estimated before attendance
-                  adjustments
-                </p>
-                @if (occurrence.adjustedCount) {
-                  <p>{{ occurrence.adjustedCount }} occurrence adjustments</p>
-                }
-                @if (occurrence.canceledCount) {
-                  <p>
-                    {{ occurrence.canceledCount }} marked canceled; whether the
-                    fee is waived is unknown, so the scheduled cost remains.
-                  </p>
-                }
-                @for (asset of relatedAssets(item); track asset.id) {
-                  <p>
-                    Related property or asset:
-                    <a [routerLink]="assetUrl(asset.id)">{{ asset.title }}</a>
-                  </p>
-                }
-              </ion-card-content>
-            </ion-card>
-          }
-        }
-      }
-    }
-  }
-
   <!-- Persisted manual facts remain separate from source-owned projections. -->
   @if ($outlookError()) {
     <ion-card

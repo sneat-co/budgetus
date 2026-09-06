@@ -318,6 +318,31 @@
                 attribution is incomplete.
               </p>
             }
+            @if (effect.occurrenceProvenance; as provenance) {
+              <p>
+                Across this {{ outlook().months }} month outlook window:
+                {{ provenance.scheduledCount }} owner-issued occurrences ×
+                price quantity {{ provenance.priceQuantity }}.
+              </p>
+              @if (provenance.adjustedCount) {
+                <p>
+                  {{ provenance.adjustedCount }} date
+                  {{ provenance.adjustedCount === 1 ? 'adjustment' : 'adjustments' }}.
+                </p>
+              }
+              @if (provenance.canceledCount) {
+                <p>
+                  {{ provenance.canceledCount }} marked canceled; whether the
+                  fee changes is unknown, so no saving is assumed.
+                </p>
+              }
+              @if (provenance.status === 'incomplete') {
+                <p>
+                  Some occurrence details are incomplete, so this explanation
+                  may omit scheduled or adjusted dates.
+                </p>
+              }
+            }
           </ion-label>
           @if (isMasked(effect)) {
             <ion-note slot="end">Hidden</ion-note>
