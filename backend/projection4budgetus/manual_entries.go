@@ -50,6 +50,9 @@ func ProjectManualEntries(entries []dbo4budgetus.EntrySnapshot, window ManualEnt
 	if window.Months < 1 || window.Months > MaxManualForecastMonths {
 		return nil, fmt.Errorf("manual entry window months must be from 1 through %d", MaxManualForecastMonths)
 	}
+	if lastMonth := windowStart.AddDate(0, window.Months-1, 0); lastMonth.Year() > 9999 {
+		return nil, fmt.Errorf("manual entry window must end by 9999-12")
+	}
 
 	type currencyAccumulator struct {
 		states   ManualStateOutlook
