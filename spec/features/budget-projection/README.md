@@ -257,6 +257,10 @@ nonmembers and revoked members cannot save or
 
 capped, failed, unsupported or cancellation-blind
   source reads are disclosed and never presented as complete spending.
+The backend withholds each affected total rather than returning a partial sum.
+For unchanged source revisions, complete summaries are identical across detail
+page sizes and cursors, including when material facts lie outside the first page.
+Web and bot clients use the same owner facade and do not recompute business totals.
 ### AC: reconciled-effects
 
 future expected/bill/payment/import matching counts
@@ -280,6 +284,10 @@ recorded bill without adding them into one expense. After repayment, both actors
 see the cleared obligation, unchanged economic cost and no repayment income,
 including after cold reload. The browser journey exercises real owner endpoints
 and stored data, including denied private-Space access.
+For both actors, the real outlook API returns the same two-month EUR 220 total
+with detail page sizes 1 and 50: EUR 100 for the accepted bill plus EUR 120 for
+the following month. Following a detail cursor and settling the receivable do
+not change that economic total.
 
 ### AC: term-cadence-table
 
