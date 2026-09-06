@@ -131,4 +131,46 @@ func TestAssetRenewalRetainsOwnerBaselineAndRejectsUnsupportedCurrency(t *testin
 	}
 }
 
+func TestHappeningOverridePreservesAllocationWeights(t *testing.T) {
+	amount := int64(100)
+	projection := SourceProjection{Totals: []CurrencySourceTotals{{Currency: "EUR", KnownExpectedMinor: minorPointer(100), EffectiveExpenseMinor: minorPointer(100), Status: "complete"}}, Effects: []SourceEffect{{Kind: "expected", Resolution: "expected", Source: SourceIdentity{HappeningID: "h", PriceID: "p"}, Currency: "EUR", AmountMinor: &amount, PeriodStartDate: "2026-09-01", ContactShares: []MoneyAllocation{{ID: "a", AmountMinor: 70}, {ID: "b", AmountMinor: 30}}}}}
+	if err := ApplyHappeningOverrides(&projection, map[string]dbo4budgetus.BudgetOverrideDbo{"happening:h:p": {TargetAmountMinor: 121, Currency: "EUR"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := projection.Effects[0].ContactShares; len(got) != 2 || got[0].AmountMinor != 85 || got[1].AmountMinor != 36 {
+		t.Fatalf("weighted allocation changed semantics: %+v", got)
+	}
+}
+
+func TestMonthlyOverrideAllocatesAcrossReconciledCapacityBeforeReplacement(t *testing.T) {
+	projection := SourceProjection{Totals: []CurrencySourceTotals{{Currency: "EUR", KnownExpectedMinor: minorPointer(6000), RecordedActualMinor: minorPointer(1500), EffectiveExpenseMinor: minorPointer(6000), Status: "complete"}}}
+	for day := 1; day <= 3; day++ {
+		amount := int64(1500)
+		projection.Effects = append(projection.Effects, SourceEffect{Kind: "expected", Resolution: "expected", Source: SourceIdentity{HappeningID: "lesson", PriceID: "per-lesson"}, Currency: "EUR", AmountMinor: &amount, PeriodStartDate: "2026-09-0" + string(rune('0'+day))})
+	}
+	actual, ownerExpected := int64(1500), int64(1500)
+	projection.Effects = append(projection.Effects, SourceEffect{Kind: "actual", Resolution: "reconciled", Source: SourceIdentity{HappeningID: "lesson", PriceID: "per-lesson"}, Currency: "EUR", AmountMinor: &actual, ExpectedMinor: &ownerExpected, PeriodStartDate: "2026-09-04"})
+	if err := ApplyHappeningOverrides(&projection, map[string]dbo4budgetus.BudgetOverrideDbo{"happening:lesson:per-lesson": {TargetAmountMinor: 4000, Currency: "EUR"}}); err != nil {
+		t.Fatal(err)
+	}
+	if projection.Totals[0].KnownExpectedMinor == nil || *projection.Totals[0].KnownExpectedMinor != 4000 || projection.Totals[0].EffectiveExpenseMinor == nil || *projection.Totals[0].EffectiveExpenseMinor != 4500 {
+		t.Fatalf("reconciled monthly target totals = %+v", projection.Totals)
+	}
+	if projection.Effects[3].TargetExpectedMinor == nil || *projection.Effects[3].TargetExpectedMinor != 1000 || *projection.Effects[3].ExpectedMinor != 1500 {
+		t.Fatalf("matched share/baseline = %+v", projection.Effects[3])
+	}
+}
+
+func TestOverdueRenewalOverrideCannotBecomeCurrentSpending(t *testing.T) {
+	projection := SourceProjection{}
+	overrides := map[string]dbo4budgetus.BudgetOverrideDbo{"asset-renewal:car:insurance:2026-08-01": {TargetAmountMinor: 50000, Currency: "EUR"}}
+	item := dto4assetus.RenewalItem{AssetID: "car", Kind: "insurance", DueOn: "2026-08-01", TemporalBasis: "recorded_overdue"}
+	if err := AddAssetRenewals(&projection, "space1", []dto4assetus.RenewalItem{item}, overrides); err != nil {
+		t.Fatal(err)
+	}
+	if len(projection.Effects) != 1 || projection.Effects[0].AmountMinor != nil || projection.Effects[0].Override.Editable || projection.Effects[0].TemporalBasis != "recorded_overdue" || len(projection.Totals) != 0 {
+		t.Fatalf("overdue reminder became spending: %+v", projection)
+	}
+}
+
 func minorPointer(value int64) *int64 { return &value }

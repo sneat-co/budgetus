@@ -77,9 +77,10 @@ type outlookBillSource struct {
 }
 
 type outlookRenewalSource struct {
-	response    dto4assetus.FinancialRenewalsResponse
-	err         error
-	preserveNil bool
+	response            dto4assetus.FinancialRenewalsResponse
+	err                 error
+	preserveNil         bool
+	preserveConsistency bool
 }
 
 func (s outlookRenewalSource) ListFinancialRenewals(_ facade.ContextWithUser, _ dto4assetus.FinancialRenewalsRequest) (dto4assetus.FinancialRenewalsResponse, error) {
@@ -89,7 +90,7 @@ func (s outlookRenewalSource) ListFinancialRenewals(_ facade.ContextWithUser, _ 
 	if !s.preserveNil && s.response.OverdueRenewals == nil {
 		s.response.OverdueRenewals = []dto4assetus.RenewalItem{}
 	}
-	if s.err == nil && s.response.IncompleteReason == "" {
+	if s.err == nil && s.response.IncompleteReason == "" && !s.preserveConsistency {
 		s.response.SnapshotConsistent = true
 	}
 	return s.response, s.err
@@ -247,10 +248,13 @@ func TestLoadFinancialRenewalsDisclosesProviderFailuresAndSnapshotLimits(t *test
 	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10}
 	ctx := facade.NewContextWithUserID(context.Background(), testUserID)
 	for name, service := range map[string]OutlookService{
-		"missing":      {},
-		"outage":       {FinancialRenewals: outlookRenewalSource{err: errors.New("outage")}},
-		"nil arrays":   {FinancialRenewals: outlookRenewalSource{response: dto4assetus.FinancialRenewalsResponse{SnapshotConsistent: true}, preserveNil: true}},
-		"mutable page": {FinancialRenewals: outlookRenewalSource{response: dto4assetus.FinancialRenewalsResponse{Renewals: []dto4assetus.RenewalItem{}, OverdueRenewals: []dto4assetus.RenewalItem{}, IncompleteReason: "asset_collection_mutable_between_pages"}}},
+		"missing":                   {},
+		"outage":                    {FinancialRenewals: outlookRenewalSource{err: errors.New("outage")}},
+		"nil arrays":                {FinancialRenewals: outlookRenewalSource{response: dto4assetus.FinancialRenewalsResponse{SnapshotConsistent: true}, preserveNil: true}},
+		"mutable page":              {FinancialRenewals: outlookRenewalSource{response: dto4assetus.FinancialRenewalsResponse{Renewals: []dto4assetus.RenewalItem{}, OverdueRenewals: []dto4assetus.RenewalItem{}, IncompleteReason: "asset_collection_mutable_between_pages"}}},
+		"more without cursor":       {FinancialRenewals: outlookRenewalSource{response: dto4assetus.FinancialRenewalsResponse{Renewals: []dto4assetus.RenewalItem{}, OverdueRenewals: []dto4assetus.RenewalItem{}, HasMore: true, IncompleteReason: "asset_collection_mutable_between_pages"}}},
+		"incomplete without reason": {FinancialRenewals: outlookRenewalSource{response: dto4assetus.FinancialRenewalsResponse{Renewals: []dto4assetus.RenewalItem{}, OverdueRenewals: []dto4assetus.RenewalItem{}}, preserveConsistency: true}},
+		"consistent with reason":    {FinancialRenewals: outlookRenewalSource{response: dto4assetus.FinancialRenewalsResponse{Renewals: []dto4assetus.RenewalItem{}, OverdueRenewals: []dto4assetus.RenewalItem{}, SnapshotConsistent: true, IncompleteReason: "unexpected"}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, complete, reason := service.loadFinancialRenewals(ctx, request)

@@ -121,6 +121,9 @@ func sourceMonth(target map[string]*SourcePeriodTotals, monthISO string) *Source
 
 func addEffectAmounts(target *SourcePeriodTotals, effect SourceEffect) error {
 	expected := effect.ExpectedMinor
+	if effect.TargetExpectedMinor != nil {
+		expected = effect.TargetExpectedMinor
+	}
 	if effect.Kind == "expected" {
 		expected = effect.AmountMinor
 	}

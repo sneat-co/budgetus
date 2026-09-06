@@ -2,6 +2,7 @@ package projection4budgetus
 
 import (
 	"fmt"
+	"math/big"
 	"sort"
 
 	"github.com/sneat-co/assetus/backend/dto4assetus"
@@ -34,40 +35,57 @@ func ApplyHappeningOverrides(projection *SourceProjection, overrides map[string]
 			projection.IncompleteReasons = append(projection.IncompleteReasons, "happening_override_currency_mismatch")
 			continue
 		}
+		if effect.Kind == "expected" && effect.AmountMinor != nil || effect.Kind == "actual" && effect.Resolution == "reconciled" && effect.ExpectedMinor != nil {
+			groups[groupKey{overrideID: overrideID, monthISO: effectMonthISO(*effect)}] = append(groups[groupKey{overrideID: overrideID, monthISO: effectMonthISO(*effect)}], i)
+		}
 		if effect.Kind != "expected" || effect.AmountMinor == nil {
 			continue
 		}
-		groups[groupKey{overrideID: overrideID, monthISO: effectMonthISO(*effect)}] = append(groups[groupKey{overrideID: overrideID, monthISO: effectMonthISO(*effect)}], i)
 	}
 	for key, indexes := range groups {
 		current := overrides[key.overrideID]
 		base, remainder := current.TargetAmountMinor/int64(len(indexes)), current.TargetAmountMinor%int64(len(indexes))
-		var ownerTotal int64
+		var ownerTotal, remainingOwner, remainingTarget int64
 		for position, index := range indexes {
 			effect := &projection.Effects[index]
-			ownerAmount := *effect.AmountMinor
+			var ownerAmount int64
+			if effect.Kind == "expected" {
+				ownerAmount = *effect.AmountMinor
+			} else {
+				ownerAmount = *effect.ExpectedMinor
+			}
 			if err := checkedAdd(&ownerTotal, ownerAmount); err != nil {
 				return err
 			}
-			effect.ExpectedMinor = &ownerAmount
 			amount := base
 			if int64(position) < remainder {
 				amount++
 			}
-			effect.AmountMinor = &amount
-			effect.ContactShares = reallocateSourceShares(effect.ContactShares, amount)
-			effect.AssetShares = reallocateSourceShares(effect.AssetShares, amount)
+			effect.TargetExpectedMinor = &amount
+			if effect.Kind == "expected" {
+				effect.ExpectedMinor = &ownerAmount
+				effect.AmountMinor = &amount
+				effect.ContactShares = reallocateSourceShares(effect.ContactShares, amount)
+				effect.AssetShares = reallocateSourceShares(effect.AssetShares, amount)
+				if err := checkedAdd(&remainingOwner, ownerAmount); err != nil {
+					return err
+				}
+				if err := checkedAdd(&remainingTarget, amount); err != nil {
+					return err
+				}
+			}
 		}
-		delta := current.TargetAmountMinor - ownerTotal
+		knownDelta := current.TargetAmountMinor - ownerTotal
+		effectiveDelta := remainingTarget - remainingOwner
 		currency := projection.Effects[indexes[0]].Currency
 		if total := totals[currency]; total != nil {
 			if total.KnownExpectedMinor != nil {
-				if err := checkedAdjust(total.KnownExpectedMinor, delta); err != nil {
+				if err := checkedAdjust(total.KnownExpectedMinor, knownDelta); err != nil {
 					return err
 				}
 			}
 			if total.EffectiveExpenseMinor != nil {
-				if err := checkedAdjust(total.EffectiveExpenseMinor, delta); err != nil {
+				if err := checkedAdjust(total.EffectiveExpenseMinor, effectiveDelta); err != nil {
 					return err
 				}
 			}
@@ -81,11 +99,52 @@ func reallocateSourceShares(existing []MoneyAllocation, total int64) []MoneyAllo
 	if len(existing) == 0 {
 		return existing
 	}
-	ids := make([]string, len(existing))
-	for i := range existing {
-		ids[i] = existing[i].ID
+	type part struct {
+		id        string
+		amount    int64
+		remainder *big.Int
 	}
-	return equalAllocations(ids, total)
+	ordered := append([]MoneyAllocation(nil), existing...)
+	sort.Slice(ordered, func(i, j int) bool { return ordered[i].ID < ordered[j].ID })
+	totalWeight := new(big.Int)
+	for _, allocation := range ordered {
+		totalWeight.Add(totalWeight, big.NewInt(allocation.AmountMinor))
+	}
+	if totalWeight.Sign() <= 0 {
+		return equalAllocations(allocationIDs(ordered), total)
+	}
+	parts := make([]part, len(ordered))
+	var allocated int64
+	for i, allocation := range ordered {
+		q, r := new(big.Int), new(big.Int)
+		q.QuoRem(new(big.Int).Mul(big.NewInt(total), big.NewInt(allocation.AmountMinor)), totalWeight, r)
+		parts[i] = part{id: allocation.ID, amount: q.Int64(), remainder: r}
+		allocated += parts[i].amount
+	}
+	byRemainder := append([]part(nil), parts...)
+	sort.SliceStable(byRemainder, func(i, j int) bool {
+		if c := byRemainder[i].remainder.Cmp(byRemainder[j].remainder); c != 0 {
+			return c > 0
+		}
+		return byRemainder[i].id < byRemainder[j].id
+	})
+	add := map[string]int64{}
+	for i := int64(0); i < total-allocated; i++ {
+		add[byRemainder[i].id]++
+	}
+	result := make([]MoneyAllocation, len(parts))
+	for i, item := range parts {
+		result[i] = MoneyAllocation{ID: item.id, AmountMinor: item.amount + add[item.id]}
+	}
+	return result
+}
+
+func allocationIDs(values []MoneyAllocation) []string {
+	result := make([]string, len(values))
+	for i := range values {
+		result[i] = values[i].ID
+	}
+	return result
 }
 
 func checkedAdjust(total *int64, delta int64) error {
@@ -113,7 +172,7 @@ func AddAssetRenewals(projection *SourceProjection, spaceID string, renewals []d
 			Title: renewal.AssetName, PeriodStartDate: renewal.DueOn, PeriodEndDate: renewal.DueOn,
 			Owner:             SourceOwner{ExtensionID: "assetus", EntityType: "asset", EntityID: renewal.AssetID, SpaceID: spaceID},
 			AttributionStatus: "complete", AssetShares: []MoneyAllocation{},
-			Override: &SourceOverride{OverrideID: overrideID, Editable: true},
+			Override: &SourceOverride{OverrideID: overrideID, Editable: renewal.TemporalBasis != "recorded_overdue"}, TemporalBasis: renewal.TemporalBasis,
 		}
 		if effect.Title == "" {
 			effect.Title = renewal.Kind
@@ -124,7 +183,7 @@ func AddAssetRenewals(projection *SourceProjection, spaceID string, renewals []d
 			ownerAmount := amount
 			effect.ExpectedMinor = &ownerAmount
 		}
-		if current, ok := overrides[overrideID]; ok {
+		if current, ok := overrides[overrideID]; ok && renewal.TemporalBasis != "recorded_overdue" {
 			target := current.TargetAmountMinor
 			effect.Override.CurrentTargetMinor = &target
 			if effect.Currency != "" && effect.Currency != current.Currency {

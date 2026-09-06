@@ -198,6 +198,9 @@ func (s OutlookService) loadFinancialRenewals(ctx facade.ContextWithUser, reques
 	if response.Renewals == nil || response.OverdueRenewals == nil {
 		return []dto4assetus.RenewalItem{}, false, "invalid_owner_record"
 	}
+	if response.HasMore != (response.NextCursor != "") || response.SnapshotConsistent && (response.HasMore || response.IncompleteReason != "") || !response.SnapshotConsistent && response.IncompleteReason == "" {
+		return []dto4assetus.RenewalItem{}, false, "invalid_owner_record"
+	}
 	items := append(append(make([]dto4assetus.RenewalItem, 0, len(response.Renewals)+len(response.OverdueRenewals)), response.Renewals...), response.OverdueRenewals...)
 	if !response.SnapshotConsistent {
 		return items, false, response.IncompleteReason

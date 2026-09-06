@@ -53,12 +53,14 @@ type SourceEffect struct {
 	Currency                         string                           `json:"currency,omitempty"`
 	AmountMinor                      *int64                           `json:"amountMinor,omitempty"`
 	ExpectedMinor                    *int64                           `json:"expectedMinor,omitempty"`
+	TargetExpectedMinor              *int64                           `json:"targetExpectedMinor,omitempty"`
 	CapturedExpectedMinor            *int64                           `json:"capturedExpectedMinor,omitempty"`
 	VarianceMinor                    *int64                           `json:"varianceMinor,omitempty"`
 	CurrentVarianceMinor             *int64                           `json:"currentVarianceMinor,omitempty"`
 	PeriodStartDate                  string                           `json:"periodStartDate"`
 	PeriodEndDate                    string                           `json:"periodEndDate"`
 	BasisDate                        string                           `json:"basisDate,omitempty"`
+	TemporalBasis                    string                           `json:"temporalBasis,omitempty"`
 	Regular                          bool                             `json:"regular,omitempty"`
 	ContactShares                    []MoneyAllocation                `json:"contactShares,omitempty"`
 	ExpectedContactShares            []MoneyAllocation                `json:"expectedContactShares,omitempty"`
