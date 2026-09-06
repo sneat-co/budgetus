@@ -24,7 +24,7 @@ func TestProjectSourceEffectsReconcilesExactIdentityAndPreservesSpaceEconomics(t
 	if len(got.Effects) != 1 || got.Effects[0].Kind != "actual" || got.Effects[0].Resolution != "reconciled" || *got.Effects[0].AmountMinor != 11700 {
 		t.Fatalf("effects = %+v", got.Effects)
 	}
-	if got.Totals[0].KnownExpectedMinor != 12000 || got.Totals[0].RecordedActualMinor != 11700 || got.Totals[0].EffectiveExpenseMinor == nil || *got.Totals[0].EffectiveExpenseMinor != 11700 || got.Totals[0].Status != "complete" {
+	if got.Totals[0].KnownExpectedMinor == nil || *got.Totals[0].KnownExpectedMinor != 12000 || got.Totals[0].RecordedActualMinor != 11700 || got.Totals[0].EffectiveExpenseMinor == nil || *got.Totals[0].EffectiveExpenseMinor != 11700 || got.Totals[0].Status != "complete" {
 		t.Fatalf("totals = %+v", got.Totals)
 	}
 	if got.Effects[0].ExpectedMinor == nil || *got.Effects[0].ExpectedMinor != 12000 || got.Effects[0].CapturedExpectedMinor == nil || *got.Effects[0].CapturedExpectedMinor != 12000 || got.Effects[0].VarianceMinor == nil || *got.Effects[0].VarianceMinor != -300 || got.Effects[0].CurrentVarianceMinor == nil || *got.Effects[0].CurrentVarianceMinor != -300 || len(got.Effects[0].AssetShares) != 1 || got.Effects[0].AssetShares[0].AmountMinor != 11700 {
@@ -68,13 +68,30 @@ func TestProjectSourceEffectsDoesNotReconcileIncompatibleOrUnknownSource(t *test
 			t.Fatal(err)
 		}
 		for _, total := range got.Totals {
-			if total.RecordedActualMinor > 0 && (total.Status != "incomplete" || total.EffectiveExpenseMinor != nil) {
-				t.Fatalf("unresolved actual total trusted: %+v", got)
+			if total.Status != "incomplete" || total.EffectiveExpenseMinor != nil || total.KnownExpectedMinor != nil {
+				t.Fatalf("unresolved source total trusted: %+v", got)
 			}
 		}
 		if got.Effects[len(got.Effects)-1].Resolution != "unreconciled" {
 			t.Fatalf("incompatible source reconciled: %+v", got)
 		}
+	}
+}
+
+func TestProjectSourceEffectsCanceledKnownAmountWithoutBillIsIncomplete(t *testing.T) {
+	expected := int64(12000)
+	candidate := calendariusmodels.FinancialOccurrenceCandidate{
+		HappeningID: "lesson", OccurrenceID: "slot@2026-09-01", Title: "Lesson",
+		PeriodStartDate: "2026-09-01", PeriodEndDate: "2026-09-01", Currency: "EUR",
+		ExpectedMinor: &expected, PricingAvailability: calendariusmodels.FinancialPricingAvailable,
+		CancellationFinancialEffect: "unknown",
+	}
+	got, err := ProjectSourceEffects([]calendariusmodels.FinancialOccurrenceCandidate{candidate}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Effects) != 1 || got.Totals[0].Status != "incomplete" || got.Totals[0].KnownExpectedMinor != nil || got.Totals[0].EffectiveExpenseMinor != nil || len(got.IncompleteReasons) != 1 {
+		t.Fatalf("canceled source presented as complete: %+v", got)
 	}
 }
 
@@ -88,6 +105,18 @@ func TestProjectSourceEffectsRejectsUnsafeOrDuplicateSourceAttribution(t *testin
 		if _, err := ProjectSourceEffects([]calendariusmodels.FinancialOccurrenceCandidate{candidate}, nil); err == nil {
 			t.Fatalf("invalid candidate accepted: %+v", candidate)
 		}
+	}
+}
+
+func TestProjectSourceEffectsRejectsUnsafeSummedMoney(t *testing.T) {
+	maximum := int64(9007199254740991)
+	one := int64(1)
+	candidates := []calendariusmodels.FinancialOccurrenceCandidate{
+		{HappeningID: "h1", OccurrenceID: "o1", Currency: "EUR", ExpectedMinor: &maximum, PricingAvailability: calendariusmodels.FinancialPricingAvailable},
+		{HappeningID: "h2", OccurrenceID: "o2", Currency: "EUR", ExpectedMinor: &one, PricingAvailability: calendariusmodels.FinancialPricingAvailable},
+	}
+	if _, err := ProjectSourceEffects(candidates, nil); err == nil {
+		t.Fatal("unsafe source sum accepted")
 	}
 }
 
@@ -113,7 +142,7 @@ func TestProjectSourceEffectsKeepsExpectedWhenActualIdentityIsDuplicate(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Effects) != 3 || got.Effects[0].Resolution != "duplicate" || got.Totals[0].KnownExpectedMinor != 12001 || got.Totals[0].RecordedActualMinor != 20100 {
+	if len(got.Effects) != 3 || got.Effects[0].Resolution != "duplicate" || got.Totals[0].KnownExpectedMinor != nil || got.Totals[0].RecordedActualMinor != 20100 {
 		t.Fatalf("projection=%+v", got)
 	}
 	if got.Totals[0].Status != "incomplete" || got.Totals[0].EffectiveExpenseMinor != nil {
@@ -121,6 +150,50 @@ func TestProjectSourceEffectsKeepsExpectedWhenActualIdentityIsDuplicate(t *testi
 	}
 	if got.Effects[0].ContactShares[0].ID != "a" || got.Effects[0].ContactShares[0].AmountMinor != 6001 || len(got.Effects[0].UnknownRoleLinks) != 1 {
 		t.Fatalf("attribution=%+v", got.Effects[0])
+	}
+}
+
+func TestProjectSourceEffectsCountsUnlinkedSharedBillOnceAsSpaceExpense(t *testing.T) {
+	bill := validSourceBill("restaurant", "unused", "100.00")
+	bill.BillKind = contract4splitus.BillKindGeneral
+	bill.Utility = nil
+	bill.RecurringOccurrence = nil
+	title := "Restaurant"
+	bill.Title = &title
+	got, err := ProjectSourceEffects(nil, []contract4splitus.BillV1{bill})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Effects) != 1 || got.Effects[0].Resolution != "not_applicable" || got.Effects[0].PeriodStartDate != "" || got.Effects[0].PeriodEndDate != "" {
+		t.Fatalf("unlinked actual effect = %+v", got.Effects)
+	}
+	if got.Totals[0].RecordedActualMinor != 10000 || got.Totals[0].EffectiveExpenseMinor == nil || *got.Totals[0].EffectiveExpenseMinor != 10000 || got.Totals[0].KnownExpectedMinor == nil || *got.Totals[0].KnownExpectedMinor != 0 || got.Totals[0].Status != "complete" {
+		t.Fatalf("unlinked actual totals = %+v", got.Totals)
+	}
+	if len(got.Effects[0].ContactPayments) != 1 || got.Effects[0].ContactPayments[0].AmountMinor != 10000 || len(got.Effects[0].ContactShares) != 2 {
+		t.Fatalf("shared bill allocations = %+v", got.Effects[0])
+	}
+}
+
+func TestProjectSourceEffectsKeepsDuplicateCandidateDetailsButWithholdsBaseline(t *testing.T) {
+	expected := int64(12000)
+	candidate := calendariusmodels.FinancialOccurrenceCandidate{
+		HappeningID: "electricity", OccurrenceID: "owner-month", Title: "Electricity",
+		PeriodStartDate: "2026-09-01", PeriodEndDate: "2026-09-30", Currency: "EUR",
+		ExpectedMinor: &expected, PricingAvailability: calendariusmodels.FinancialPricingAvailable,
+	}
+	got, err := ProjectSourceEffects(
+		[]calendariusmodels.FinancialOccurrenceCandidate{candidate, candidate},
+		[]contract4splitus.BillV1{validSourceBill("bill-1", "owner-month", "117.00")},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Effects) != 3 || got.Effects[0].Kind != "expected" || got.Effects[1].Kind != "expected" || got.Effects[0].Resolution != "duplicate" || got.Effects[1].Resolution != "duplicate" {
+		t.Fatalf("duplicate candidate detail lost: %+v", got.Effects)
+	}
+	if got.Totals[0].KnownExpectedMinor != nil || got.Totals[0].EffectiveExpenseMinor != nil || got.Totals[0].Status != "incomplete" || got.Totals[0].RecordedActualMinor != 11700 {
+		t.Fatalf("duplicate candidate totals trusted: %+v", got.Totals)
 	}
 }
 

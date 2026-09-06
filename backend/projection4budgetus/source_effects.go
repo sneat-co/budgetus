@@ -45,7 +45,7 @@ type SourceEffect struct {
 
 type CurrencySourceTotals struct {
 	Currency              string `json:"currency"`
-	KnownExpectedMinor    int64  `json:"knownExpectedMinor"`
+	KnownExpectedMinor    *int64 `json:"knownExpectedMinor,omitempty"`
 	RecordedActualMinor   int64  `json:"recordedActualMinor"`
 	EffectiveExpenseMinor *int64 `json:"effectiveExpenseMinor,omitempty"`
 	Status                string `json:"status"`
@@ -103,63 +103,82 @@ func ProjectSourceEffects(candidates []calendariusmodels.FinancialOccurrenceCand
 			return SourceProjection{}, err
 		}
 		key := SourceIdentity{HappeningID: candidate.HappeningID, OccurrenceID: candidate.OccurrenceID}
-		if candidate.ExpectedMinor != nil {
+		candidateUnique := len(candidatesBySource[key]) == 1
+		if candidate.ExpectedMinor != nil && candidateUnique {
 			t := currencyTotals(totals, candidate.Currency)
-			if err := checkedAdd(&t.KnownExpectedMinor, *candidate.ExpectedMinor); err != nil {
-				return SourceProjection{}, err
+			if t.KnownExpectedMinor != nil {
+				if err := checkedAdd(t.KnownExpectedMinor, *candidate.ExpectedMinor); err != nil {
+					return SourceProjection{}, err
+				}
 			}
+		} else if candidate.ExpectedMinor != nil {
+			t := currencyTotals(totals, candidate.Currency)
+			t.Status, t.KnownExpectedMinor, t.EffectiveExpenseMinor = "incomplete", nil, nil
+		}
+		unresolvedSource := candidate.PricingAvailability != calendariusmodels.FinancialPricingAvailable || candidate.CancellationFinancialEffect != ""
+		if unresolvedSource && candidate.Currency != "" {
+			t := currencyTotals(totals, candidate.Currency)
+			t.Status, t.KnownExpectedMinor, t.EffectiveExpenseMinor = "incomplete", nil, nil
+		}
+		if unresolvedSource {
+			result.IncompleteReasons = append(result.IncompleteReasons, "source_effect_unresolved:"+candidate.HappeningID+":"+candidate.OccurrenceID)
 		}
 		matches := compatibleBills(candidate, bills, billsBySource[key])
 		resolution := "expected"
-		if len(candidatesBySource[key]) > 1 || len(billsBySource[key]) > 1 {
+		if !candidateUnique || len(billsBySource[key]) > 1 {
 			resolution = "duplicate"
 		} else if len(matches) == 1 {
 			resolution = "reconciled"
+		} else if len(billsBySource[key]) == 1 {
+			resolution = "unreconciled"
 		}
-		if len(matches) != 1 {
+		if resolution != "reconciled" {
 			effect := expectedSourceEffect(candidate, key, resolution)
 			result.Effects = append(result.Effects, effect)
 			if effect.AmountMinor != nil {
 				t := currencyTotals(totals, effect.Currency)
-				if resolution == "duplicate" {
-					t.Status, t.EffectiveExpenseMinor = "incomplete", nil
+				if resolution == "duplicate" || resolution == "unreconciled" || unresolvedSource {
+					t.Status, t.KnownExpectedMinor, t.EffectiveExpenseMinor = "incomplete", nil, nil
 				} else if t.EffectiveExpenseMinor != nil {
 					if err := checkedAdd(t.EffectiveExpenseMinor, *effect.AmountMinor); err != nil {
 						return SourceProjection{}, err
 					}
 				}
 			}
-			if candidate.PricingAvailability != calendariusmodels.FinancialPricingAvailable || candidate.CancellationFinancialEffect != "" {
-				result.IncompleteReasons = append(result.IncompleteReasons, "source_effect_unresolved:"+candidate.HappeningID+":"+candidate.OccurrenceID)
-			}
 		}
 	}
 	for _, bill := range bills {
-		if bill.RecurringOccurrence == nil || bill.Utility == nil {
-			continue
-		}
-		key := SourceIdentity{HappeningID: bill.RecurringOccurrence.HappeningID, OccurrenceID: bill.RecurringOccurrence.OccurrenceID}
-		resolution := "unreconciled"
-		candidateIndexes := candidatesBySource[key]
+		key := SourceIdentity{}
+		resolution := "not_applicable"
+		var candidateIndexes []int
 		var matchedCandidate *calendariusmodels.FinancialOccurrenceCandidate
-		if len(candidateIndexes) == 1 && len(billsBySource[key]) == 1 {
-			candidate := &candidates[candidateIndexes[0]]
-			if len(compatibleBills(*candidate, bills, billsBySource[key])) == 1 {
-				matchedCandidate, resolution = candidate, "reconciled"
+		if bill.RecurringOccurrence != nil {
+			key = SourceIdentity{HappeningID: bill.RecurringOccurrence.HappeningID, OccurrenceID: bill.RecurringOccurrence.OccurrenceID}
+			resolution = "unreconciled"
+			candidateIndexes = candidatesBySource[key]
+			if len(candidateIndexes) == 1 && len(billsBySource[key]) == 1 {
+				candidate := &candidates[candidateIndexes[0]]
+				if len(compatibleBills(*candidate, bills, billsBySource[key])) == 1 {
+					matchedCandidate, resolution = candidate, "reconciled"
+				}
 			}
-		}
-		if len(billsBySource[key]) > 1 || len(candidateIndexes) > 1 {
-			resolution = "duplicate"
+			if len(billsBySource[key]) > 1 || len(candidateIndexes) > 1 {
+				resolution = "duplicate"
+			}
 		}
 		amount, err := decimalMinor(bill.ActualAmount)
 		if err != nil {
 			return SourceProjection{}, err
 		}
-		effect := SourceEffect{Kind: "actual", Resolution: resolution, Source: key, BillID: bill.BillID, Currency: string(bill.Currency), AmountMinor: &amount, PeriodStartDate: bill.Utility.Period.StartDate, PeriodEndDate: bill.Utility.Period.EndDate, Debtus: bill.Debtus}
+		effect := SourceEffect{Kind: "actual", Resolution: resolution, Source: key, BillID: bill.BillID, Currency: string(bill.Currency), AmountMinor: &amount, Debtus: bill.Debtus}
+		if bill.Utility != nil {
+			effect.PeriodStartDate = bill.Utility.Period.StartDate
+			effect.PeriodEndDate = bill.Utility.Period.EndDate
+		}
 		if bill.Title != nil {
 			effect.Title = *bill.Title
 		}
-		if bill.RecurringOccurrence.ExpectedAmount != nil {
+		if bill.RecurringOccurrence != nil && bill.RecurringOccurrence.ExpectedAmount != nil {
 			captured, capturedErr := decimalMinor(*bill.RecurringOccurrence.ExpectedAmount)
 			if capturedErr != nil {
 				return SourceProjection{}, capturedErr
@@ -190,7 +209,7 @@ func ProjectSourceEffects(candidates []calendariusmodels.FinancialOccurrenceCand
 			return SourceProjection{}, err
 		}
 		if resolution == "duplicate" || resolution == "unreconciled" {
-			t.Status, t.EffectiveExpenseMinor = "incomplete", nil
+			t.Status, t.KnownExpectedMinor, t.EffectiveExpenseMinor = "incomplete", nil, nil
 		} else if t.EffectiveExpenseMinor != nil {
 			if err := checkedAdd(t.EffectiveExpenseMinor, amount); err != nil {
 				return SourceProjection{}, err
@@ -342,8 +361,8 @@ func checkedAdd(target *int64, value int64) error {
 }
 func currencyTotals(values map[string]*CurrencySourceTotals, currency string) *CurrencySourceTotals {
 	if values[currency] == nil {
-		zero := int64(0)
-		values[currency] = &CurrencySourceTotals{Currency: currency, EffectiveExpenseMinor: &zero, Status: "complete"}
+		expected, effective := int64(0), int64(0)
+		values[currency] = &CurrencySourceTotals{Currency: currency, KnownExpectedMinor: &expected, EffectiveExpenseMinor: &effective, Status: "complete"}
 	}
 	return values[currency]
 }
