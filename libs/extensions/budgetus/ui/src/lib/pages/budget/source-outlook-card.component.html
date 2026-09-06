@@ -256,6 +256,37 @@
   </ion-card>
 }
 
+@if (outlook().sourceOutlook.topExpenses.length) {
+  <ion-card>
+    <ion-card-header>
+      <ion-card-title>Largest known costs</ion-card-title>
+      <ion-card-subtitle>
+        Ranked by the server within each currency; currencies are not compared
+      </ion-card-subtitle>
+    </ion-card-header>
+    <ion-list>
+      @for (
+        effect of outlook().sourceOutlook.topExpenses;
+        track effect.effectID
+      ) {
+        <ion-item>
+          <ion-label>
+            {{ isMasked(effect) ? 'Hidden surprise' : effect.title }}
+            <p>{{ effect.periodStartDate }} to {{ effect.periodEndDate }}</p>
+          </ion-label>
+          @if (isMasked(effect)) {
+            <ion-note slot="end">Hidden</ion-note>
+          } @else if (effectAmount(effect) !== undefined && effect.currency) {
+            <ion-note slot="end">{{
+              effectAmount(effect) | decimal64p2 | currency: effect.currency
+            }}</ion-note>
+          }
+        </ion-item>
+      }
+    </ion-list>
+  </ion-card>
+}
+
 @if (outlook().details.items.length) {
   <ion-card>
     <ion-card-header>

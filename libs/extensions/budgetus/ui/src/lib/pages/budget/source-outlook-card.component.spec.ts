@@ -202,6 +202,36 @@ describe('SourceOutlookCardComponent', () => {
     expect(text).toMatch(/Paid · Our family\s*€100\.00/);
     expect(text).toMatch(/Asset · Shared house\s*€100\.00/);
   });
+
+  it('renders the server top-expense order without comparing currencies', async () => {
+    await TestBed.configureTestingModule({
+      imports: [SourceOutlookCardComponent],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(SourceOutlookCardComponent);
+    const response = responseWithEffectFallback();
+    const first = { ...response.details.items[0], title: 'EUR server first' };
+    const second = {
+      ...first,
+      effectID: 'gbp-effect',
+      title: 'GBP server second',
+      currency: 'GBP' as const,
+      amountMinor: 1,
+    };
+    fixture.componentRef.setInput('outlook', {
+      ...response,
+      sourceOutlook: {
+        ...response.sourceOutlook,
+        topExpenses: [first, second],
+      },
+    });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const text = fixture.nativeElement.textContent;
+
+    expect(text.indexOf('EUR server first')).toBeLessThan(
+      text.indexOf('GBP server second'),
+    );
+  });
 });
 
 function responseWithEffectFallback(): IBudgetOutlookResponse {
