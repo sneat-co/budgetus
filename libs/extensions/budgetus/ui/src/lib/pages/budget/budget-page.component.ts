@@ -55,11 +55,38 @@ import { ClassName } from '@sneat/ui';
 import { Subscription } from 'rxjs';
 import { EditBudgetLineModalComponent } from './edit-budget-line-modal.component';
 import {
+  IBudgetAttributionOption,
   BudgetEntryStore,
   IBudgetEntry,
   IBudgetEntryCurrencyOutlook,
   computeEntryOutlook,
 } from '../../entries';
+
+type BudgetSourceState = 'complete' | 'partial' | 'unavailable' | 'unsupported';
+interface BudgetSourceStatusView {
+  readonly sourceID: string;
+  readonly state: BudgetSourceState;
+  readonly reasons?: readonly {
+    readonly code: string;
+    readonly message: string;
+  }[];
+  readonly cap?: { readonly limit: number; readonly observed?: number };
+}
+interface BudgetOccurrenceView {
+  readonly scheduledCount: number;
+  readonly canceledCount: number;
+  readonly adjustedCount: number;
+  readonly priceQuantity: number;
+  readonly estimateBasis: 'pre-adjustment-schedule';
+}
+interface BudgetRelatedAssetView {
+  readonly assetID: string;
+  readonly spaceID?: string;
+}
+type SourceAwareBudgetLine = IBudgetLineItem & {
+  readonly occurrenceProvenance?: BudgetOccurrenceView;
+  readonly relatedAssets?: readonly BudgetRelatedAssetView[];
+};
 
 // The Budget tab: a read-only rollup of derived budget lines (asset renewals +
 // priced happenings), segregated per currency, grouped by month, and broken down
@@ -125,11 +152,26 @@ export class BudgetPageComponent extends SpaceBaseComponent {
   protected readonly $entries = signal<IBudgetEntry[] | undefined>(undefined);
   protected readonly $entriesTruncated = signal(false);
   protected readonly $entriesError = signal<Error | undefined>(undefined);
+  protected readonly $assets = signal<readonly IBudgetAttributionOption[]>([]);
   protected readonly $hasSourceFacts = computed(
     () =>
       !!this.$rollup()?.byCurrency.length ||
       !!this.$rollup()?.excludedItems.length,
   );
+  protected readonly $sourceStatuses = computed<
+    readonly BudgetSourceStatusView[]
+  >(() => {
+    const statuses = (
+      this.$rollup() as
+        | (IBudgetRollup & {
+            readonly sourceStatuses?: readonly BudgetSourceStatusView[];
+          })
+        | undefined
+    )?.sourceStatuses;
+    return statuses?.length
+      ? statuses
+      : [{ sourceID: 'calendarius-happenings', state: this.sourceStatus }];
+  });
   protected readonly outlookFromMonth = currentMonthISO();
   protected readonly outlookMonths = 3;
   protected readonly $manualOutlook = computed<IBudgetEntryCurrencyOutlook[]>(
@@ -177,6 +219,7 @@ export class BudgetPageComponent extends SpaceBaseComponent {
 
   private budgetSub?: Subscription;
   private entriesSub?: Subscription;
+  private assetsSub?: Subscription;
 
   constructor() {
     super();
@@ -188,14 +231,24 @@ export class BudgetPageComponent extends SpaceBaseComponent {
   private loadBudget(spaceID: string | undefined): void {
     this.budgetSub?.unsubscribe();
     this.entriesSub?.unsubscribe();
+    this.assetsSub?.unsubscribe();
     this.$rollup.set(undefined);
     this.$error.set(undefined);
     if (!spaceID) {
+      this.$assets.set([]);
       return;
     }
     this.$entries.set(undefined);
     this.$entriesTruncated.set(false);
     this.$entriesError.set(undefined);
+    this.$assets.set([]);
+    this.assetsSub = this.entryStore
+      .watchAssets(spaceID)
+      .pipe(this.takeUntilDestroyed())
+      .subscribe({
+        next: (assets) => this.$assets.set(assets),
+        error: () => this.$assets.set([]),
+      });
     this.entriesSub = this.entryStore
       .watchEntriesPage(spaceID)
       .pipe(this.takeUntilDestroyed())
@@ -275,6 +328,39 @@ export class BudgetPageComponent extends SpaceBaseComponent {
     return item.excludedFromTotals === 'no-amount'
       ? 'No amount recorded — set a target to count it'
       : `Priced ${item.termLabel ?? 'per unit'} — not counted`;
+  }
+
+  protected sourceTitle(sourceID: string): string {
+    return sourceID === 'calendarius-happenings'
+      ? 'Calendar happenings'
+      : sourceID === 'assetus-renewals'
+        ? 'Asset renewals'
+        : sourceID;
+  }
+
+  protected occurrence(
+    item: IBudgetLineItem,
+  ): BudgetOccurrenceView | undefined {
+    return (item as SourceAwareBudgetLine).occurrenceProvenance;
+  }
+
+  protected relatedAssets(
+    item: IBudgetLineItem,
+  ): readonly { readonly id: string; readonly title: string }[] {
+    const assets = new Map(
+      this.$assets().map((asset) => [asset.id, asset.title]),
+    );
+    const spaceID = this.$spaceID();
+    return ((item as SourceAwareBudgetLine).relatedAssets ?? [])
+      .filter((asset) => !asset.spaceID || asset.spaceID === spaceID)
+      .map((asset) => ({
+        id: asset.assetID,
+        title: assets.get(asset.assetID) ?? asset.assetID,
+      }));
+  }
+
+  protected assetUrl(assetID: string): string {
+    return this.spacePageUrl(`asset/${assetID}`);
   }
 
   protected iconFor(item: IBudgetLineItem): string {
