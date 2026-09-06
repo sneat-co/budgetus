@@ -47,7 +47,7 @@ import {
   parseMajorAmountToMinor,
   formatMinorAmount,
   AllocationPreviewCoordinator,
-  allocationIntentForSelected,
+  allocationPreviewKey,
 } from '../../entries';
 import {
   SpaceBaseComponent,
@@ -149,7 +149,6 @@ export class BudgetEntryFormPageComponent extends SpaceBaseComponent {
   private seeded = false;
   private originalContacts: readonly IBudgetEntryAllocation[] = [];
   private originalAssets: readonly IBudgetEntryAllocation[] = [];
-  private allocationIntent?: IPreviewBudgetEntryAllocationsRequest['intent'];
   private activePreviewRequest?: IPreviewBudgetEntryAllocationsRequest;
   private previewTimer?: ReturnType<typeof setTimeout>;
   private readonly previewCoordinator = new AllocationPreviewCoordinator();
@@ -397,8 +396,7 @@ export class BudgetEntryFormPageComponent extends SpaceBaseComponent {
     if (!spaceID) throw new Error('Space is not available');
     const contactIDs = [...this.contactIDs()].sort();
     const assetIDs = [...this.assetIDs()].sort();
-    const intent = allocationIntentForSelected(
-      this.allocationIntent,
+    const intent = this.previewCoordinator.weightingIntentFor(
       contactIDs,
       assetIDs,
     );
@@ -419,15 +417,7 @@ export class BudgetEntryFormPageComponent extends SpaceBaseComponent {
   ): boolean {
     try {
       const current = this.buildAllocationPreviewRequest();
-      return (
-        current.spaceID === request.spaceID &&
-        current.entryID === request.entryID &&
-        current.expectedRevision === request.expectedRevision &&
-        current.amountMinor === request.amountMinor &&
-        current.currency === request.currency &&
-        sameIDs(current.contactIDs, request.contactIDs) &&
-        sameIDs(current.assetIDs, request.assetIDs)
-      );
+      return allocationPreviewKey(current) === allocationPreviewKey(request);
     } catch {
       return false;
     }
@@ -441,7 +431,7 @@ export class BudgetEntryFormPageComponent extends SpaceBaseComponent {
     this.allocationPreviewPending.set(false);
     this.allocationPreviewReady.set(false);
     this.allocationPreviewError.set('');
-    if (clearIntent) this.allocationIntent = undefined;
+    if (clearIntent) this.previewCoordinator.clearWeightingIntent();
   }
   private setEntry(entry: IBudgetEntry): void {
     this.expectedRevision = entry.revision;
@@ -458,13 +448,13 @@ export class BudgetEntryFormPageComponent extends SpaceBaseComponent {
     this.assetIDs.set(entry.allocations?.assets?.map((v) => v.id) ?? []);
     this.originalContacts = entry.allocations?.contacts ?? [];
     this.originalAssets = entry.allocations?.assets ?? [];
-    this.allocationIntent = {
+    this.previewCoordinator.setWeightingIntent({
       previousAmountMinor: entry.amountMinor,
       ...(this.originalContacts.length
         ? { contacts: this.originalContacts }
         : {}),
       ...(this.originalAssets.length ? { assets: this.originalAssets } : {}),
-    };
+    });
     this.allocationDraftChanged();
   }
   private clearEntry(): void {
@@ -486,13 +476,4 @@ export class BudgetEntryFormPageComponent extends SpaceBaseComponent {
         error: () => this.assets.set([]),
       });
   }
-}
-
-function sameIDs(
-  left: readonly string[] | undefined,
-  right: readonly string[] | undefined,
-): boolean {
-  const a = [...(left ?? [])].sort();
-  const b = [...(right ?? [])].sort();
-  return a.length === b.length && a.every((id, index) => id === b[index]);
 }

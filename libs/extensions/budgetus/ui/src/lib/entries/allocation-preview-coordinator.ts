@@ -9,6 +9,7 @@ export class AllocationPreviewCoordinator {
   private generation = 0;
   private key = '';
   private response?: IPreviewBudgetEntryAllocationsResponse;
+  private weightingIntent?: IPreviewBudgetEntryAllocationsRequest['intent'];
   state: AllocationPreviewState = 'idle';
 
   begin(request: IPreviewBudgetEntryAllocationsRequest): number {
@@ -61,6 +62,27 @@ export class AllocationPreviewCoordinator {
     this.key = '';
     this.response = undefined;
     this.state = 'idle';
+  }
+
+  setWeightingIntent(
+    intent: IPreviewBudgetEntryAllocationsRequest['intent'] | undefined,
+  ): void {
+    this.weightingIntent = intent;
+  }
+
+  clearWeightingIntent(): void {
+    this.weightingIntent = undefined;
+  }
+
+  weightingIntentFor(
+    contactIDs: readonly string[],
+    assetIDs: readonly string[],
+  ): IPreviewBudgetEntryAllocationsRequest['intent'] | undefined {
+    return allocationIntentForSelected(
+      this.weightingIntent,
+      contactIDs,
+      assetIDs,
+    );
   }
 }
 

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   AllocationPreviewCoordinator,
-  allocationIntentForSelected,
   allocationPreviewKey,
 } from './allocation-preview-coordinator';
 import {
@@ -81,30 +80,11 @@ describe('AllocationPreviewCoordinator', () => {
   });
 
   it('keeps the original equal weighting intent across successive amount edits', () => {
-    const originalIntent = {
-      previousAmountMinor: 2,
-      contacts: [
-        { id: 'a', amountMinor: 1 },
-        { id: 'b', amountMinor: 1 },
-      ],
-    } as const;
-    const afterThree = allocationIntentForSelected(
-      originalIntent,
-      ['a', 'b'],
-      [],
-    );
-    // A preview of 3 minor units can round to [2, 1]. That proposal is output,
-    // not new user intent; the next request still carries the original [1, 1].
-    const afterFour = allocationIntentForSelected(
-      originalIntent,
-      ['a', 'b'],
-      [],
-    );
-    expect(afterThree).toEqual(originalIntent);
-    expect(afterFour).toEqual(originalIntent);
-
     const coordinator = new AllocationPreviewCoordinator();
-    const requestForThree = { ...request(3), intent: afterThree };
+    const requestForThree = {
+      ...request(3),
+      intent: coordinator.weightingIntentFor(['a', 'b'], []),
+    };
     const generationForThree = coordinator.begin(requestForThree);
     coordinator.resolve(generationForThree, requestForThree, {
       ...response(3),
@@ -115,7 +95,14 @@ describe('AllocationPreviewCoordinator', () => {
         ],
       },
     });
-    const requestForFour = { ...request(4), intent: afterFour };
+    // The rounded [2, 1] response is never promoted to user intent. A direct
+    // equal split at 4 and a successive 3 -> 4 edit send the same no-intent
+    // request and therefore receive the same server proposal.
+    const requestForFour = {
+      ...request(4),
+      intent: coordinator.weightingIntentFor(['a', 'b'], []),
+    };
+    expect(requestForFour.intent).toBeUndefined();
     const generationForFour = coordinator.begin(requestForFour);
     coordinator.resolve(generationForFour, requestForFour, {
       ...response(4),
@@ -140,13 +127,25 @@ describe('AllocationPreviewCoordinator', () => {
         { id: 'b', amountMinor: 30 },
       ],
     } as const;
+    const coordinator = new AllocationPreviewCoordinator();
+    coordinator.setWeightingIntent(persisted);
     const first = {
       ...request(121),
-      intent: allocationIntentForSelected(persisted, ['a', 'b'], []),
+      intent: coordinator.weightingIntentFor(['a', 'b'], []),
     };
+    const generation = coordinator.begin(first);
+    coordinator.resolve(generation, first, {
+      ...response(121),
+      allocations: {
+        contacts: [
+          { id: 'a', amountMinor: 85 },
+          { id: 'b', amountMinor: 36 },
+        ],
+      },
+    });
     const successive = {
       ...request(143),
-      intent: allocationIntentForSelected(persisted, ['a', 'b'], []),
+      intent: coordinator.weightingIntentFor(['a', 'b'], []),
     };
     expect(first.intent).toEqual(persisted);
     expect(successive.intent).toEqual(persisted);
