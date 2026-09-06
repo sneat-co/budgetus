@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
+import { Firestore as AngularFirestore } from 'firebase/firestore';
 import { SneatApiService } from '@sneat/api';
-import { SNEAT_FIREBASE_APP } from '@sneat/core';
 import { firstValueFrom, Observable, of } from 'rxjs';
 import { vi } from 'vitest';
 import {
@@ -13,7 +13,6 @@ vi.mock('firebase/firestore', async (importOriginal) => {
   const original = await importOriginal<typeof import('firebase/firestore')>();
   return Object.assign({}, original, {
     collection: vi.fn(() => ({})),
-    getFirestore: vi.fn(() => ({})),
   });
 });
 
@@ -25,7 +24,7 @@ describe('BudgetusService', () => {
     TestBed.configureTestingModule({
       providers: [
         BudgetusService,
-        { provide: SNEAT_FIREBASE_APP, useValue: {} },
+        { provide: AngularFirestore, useValue: {} },
         { provide: SneatApiService, useValue: {} },
         {
           provide: BudgetusOverridesStore,

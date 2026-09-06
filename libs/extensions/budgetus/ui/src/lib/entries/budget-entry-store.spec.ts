@@ -1,7 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { SneatApiService } from '@sneat/api';
-import { SNEAT_FIREBASE_APP } from '@sneat/core';
-import { getFirestore } from 'firebase/firestore';
+import { Firestore } from 'firebase/firestore';
 import { vi } from 'vitest';
 import { BudgetEntryStore, assetAttributionTitle } from './budget-entry-store';
 
@@ -9,7 +8,6 @@ vi.mock('firebase/firestore', async (importOriginal) => {
   const original = await importOriginal<typeof import('firebase/firestore')>();
   return Object.assign({}, original, {
     collection: vi.fn(() => ({ type: 'collection' })),
-    getFirestore: vi.fn(() => ({ type: 'firestore' })),
   });
 });
 
@@ -30,17 +28,16 @@ describe('assetAttributionTitle', () => {
 });
 
 describe('BudgetEntryStore composition', () => {
-  it('resolves Firestore from the host Firebase app token', () => {
-    const firebaseApp = { name: 'host-app' };
+  it('uses the Firestore instance provided through shared Space services', () => {
+    const firestore = { type: 'host-firestore' };
     TestBed.configureTestingModule({
       providers: [
         BudgetEntryStore,
-        { provide: SNEAT_FIREBASE_APP, useValue: firebaseApp },
+        { provide: Firestore, useValue: firestore },
         { provide: SneatApiService, useValue: {} },
       ],
     });
 
     expect(TestBed.inject(BudgetEntryStore)).toBeInstanceOf(BudgetEntryStore);
-    expect(getFirestore).toHaveBeenCalledWith(firebaseApp);
   });
 });

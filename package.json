@@ -38,7 +38,7 @@
     "@sneat/random": "0.0.4",
     "@sneat/space-components": "0.27.8",
     "@sneat/space-models": "0.27.8",
-    "@sneat/space-services": "0.27.8",
+    "@sneat/space-services": "0.27.16",
     "@sneat/ui": "0.27.8",
     "@sneat/wizard": "0.27.8",
     "@sneat/wormhole": "^0.0.6",

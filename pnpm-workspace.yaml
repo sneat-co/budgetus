@@ -37,7 +37,7 @@ overrides:
   '@sneat/space-models': 0.27.8
   '@sneat/space-nav-ionic': 0.27.8
   '@sneat/space-nav-router': 0.27.8
-  '@sneat/space-services': 0.27.8
+  '@sneat/space-services': 0.27.16
   '@sneat/ui': 0.27.8
   '@sneat/wizard': 0.27.8
 packages:

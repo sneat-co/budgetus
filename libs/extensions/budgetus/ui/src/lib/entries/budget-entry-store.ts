@@ -1,11 +1,10 @@
 import { Injectable, Injector, inject } from '@angular/core';
 import { SneatApiService, SneatFirestoreService } from '@sneat/api';
-import { IIdAndBriefAndDbo, SNEAT_FIREBASE_APP } from '@sneat/core';
+import { IIdAndBriefAndDbo } from '@sneat/core';
 import {
   CollectionReference,
   Firestore,
   collection,
-  getFirestore,
   orderBy,
 } from 'firebase/firestore';
 import { ModuleSpaceItemService } from '@sneat/space-services';
@@ -58,15 +57,13 @@ export class BudgetEntryStore extends ModuleSpaceItemService<
   >;
   constructor() {
     const injector = inject(Injector);
-    const firestore = getFirestore(injector.get(SNEAT_FIREBASE_APP));
     super(
       injector,
       'budgetus',
       'entries',
-      firestore,
       injector.get(SneatApiService),
     );
-    this.firestore = firestore;
+    this.firestore = this.afs;
     this.revisionsReader = new SneatFirestoreService(injector);
     this.assetsReader = new SneatFirestoreService(injector);
   }
