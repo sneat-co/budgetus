@@ -189,6 +189,9 @@ interface IMonthOccurrences {
   readonly count: number;
   /** The first occurrence date in this month, used as the line's date. */
   readonly firstDateISO: string;
+  readonly canceledCount: number;
+  readonly adjustedCount: number;
+  readonly memberIDsByOccurrence: readonly (readonly string[] | undefined)[];
 }
 
 /** Distinct window months a happening actually occurs in, ascending. */
@@ -197,7 +200,23 @@ function occurrenceMonthsIn(
   windowMonths: ReadonlySet<string>,
 ): Map<string, IMonthOccurrences> {
   const months = new Map<string, IMonthOccurrences>();
-  for (const dateISO of happening.occurrenceDatesISO) {
+  const occurrences = happening.occurrences?.length
+    ? happening.occurrences.map((occurrence) => ({
+        dateISO: occurrence.canceled
+          ? occurrence.scheduledDateISO
+          : occurrence.effectiveDateISO,
+        canceled: occurrence.canceled,
+        adjusted: occurrence.adjusted,
+        memberIDs: occurrence.memberIDs,
+      }))
+    : happening.occurrenceDatesISO.map((dateISO) => ({
+        dateISO,
+        canceled: false,
+        adjusted: false,
+        memberIDs: undefined,
+      }));
+  for (const occurrence of occurrences) {
+    const { dateISO } = occurrence;
     const monthISO = monthISOOf(dateISO);
     if (!windowMonths.has(monthISO)) {
       continue;
@@ -206,8 +225,23 @@ function occurrenceMonthsIn(
     months.set(
       monthISO,
       seen
-        ? { count: seen.count + 1, firstDateISO: seen.firstDateISO }
-        : { count: 1, firstDateISO: dateISO },
+        ? {
+            count: seen.count + 1,
+            firstDateISO: seen.firstDateISO,
+            canceledCount: seen.canceledCount + Number(occurrence.canceled),
+            adjustedCount: seen.adjustedCount + Number(occurrence.adjusted),
+            memberIDsByOccurrence: [
+              ...seen.memberIDsByOccurrence,
+              occurrence.memberIDs,
+            ],
+          }
+        : {
+            count: 1,
+            firstDateISO: dateISO,
+            canceledCount: Number(occurrence.canceled),
+            adjustedCount: Number(occurrence.adjusted),
+            memberIDsByOccurrence: [occurrence.memberIDs],
+          },
     );
   }
   return new Map(
@@ -250,6 +284,9 @@ export function projectHappeningPriceLines(
     priceID: price.priceID,
     isRegular,
     ...(memberIDs.length ? { memberIDs } : {}),
+    ...(happening.relatedAssets?.length
+      ? { relatedAssets: happening.relatedAssets }
+      : {}),
     // Carried onto every line the happening produces, so a member looking at
     // one month sees the same caveat as one looking at the year.
     ...(happening.unrecognizedRoleLinks?.length
@@ -268,13 +305,35 @@ export function projectHappeningPriceLines(
   // `single`: the cost IS the number of times it happened this month, so this is
   // the one term that bills only in months the happening actually occurs in.
   if (price.term.unit === 'single') {
-    return Array.from(months.entries()).map(([monthISO, occurrences]) => ({
-      ...lineBase(monthISO, occurrences.firstDateISO),
-      monthlyAmount: {
-        currency: price.currency,
-        value: price.amountMinor * quantity * occurrences.count,
-      },
-    }));
+    return Array.from(months.entries()).map(([monthISO, occurrences]) => {
+      const allocations = new Map<string, number>();
+      for (const occurrenceMemberIDs of occurrences.memberIDsByOccurrence) {
+        for (const [memberID, share] of splitMinorUnitsAcrossMembers(
+          price.amountMinor * quantity,
+          occurrenceMemberIDs ?? memberIDs,
+        )) {
+          allocations.set(memberID, (allocations.get(memberID) ?? 0) + share);
+        }
+      }
+      return {
+        ...lineBase(monthISO, occurrences.firstDateISO),
+        memberAllocations: Array.from(allocations, ([memberID, value]) => ({
+          memberID,
+          amount: { currency: price.currency, value },
+        })),
+        occurrenceProvenance: {
+          scheduledCount: occurrences.count,
+          canceledCount: occurrences.canceledCount,
+          adjustedCount: occurrences.adjustedCount,
+          priceQuantity: quantity,
+          estimateBasis: 'pre-adjustment-schedule' as const,
+        },
+        monthlyAmount: {
+          currency: price.currency,
+          value: price.amountMinor * quantity * occurrences.count,
+        },
+      };
+    });
   }
 
   // Every other term is a standing commitment: you pay per unit of TIME, not per
@@ -612,34 +671,36 @@ function rollupByMember(
 ): IMemberBudgetTotals[] {
   const windowByMember = new Map<string, number>();
   for (const item of items) {
-    const shares = splitMinorUnitsAcrossMembers(
-      summableValueOf(item),
-      item.memberIDs ?? [],
-    );
+    const shares = sharesForItem(item);
     for (const [memberID, share] of shares) {
       windowByMember.set(memberID, (windowByMember.get(memberID) ?? 0) + share);
     }
   }
 
-  // Each regular commitment's nominal monthly figure is attributed once, using
-  // the members of its first line — the participants do not change month to
-  // month within a commitment.
   const regularByMember = new Map<string, number>();
-  const seenCommitments = new Set<string>();
+  const linesByCommitment = new Map<string, IBudgetLineItem[]>();
   for (const item of items) {
     if (!item.isRegular) {
       continue;
     }
     const key = commitmentKeyOf(item);
-    if (seenCommitments.has(key)) {
-      continue;
+    linesByCommitment.set(key, [...(linesByCommitment.get(key) ?? []), item]);
+  }
+  for (const [key, commitmentLines] of linesByCommitment) {
+    const totals = new Map<string, number>();
+    for (const line of commitmentLines) {
+      for (const [memberID, share] of sharesForItem(line)) {
+        totals.set(memberID, (totals.get(memberID) ?? 0) + share);
+      }
     }
-    seenCommitments.add(key);
-    const shares = splitMinorUnitsAcrossMembers(
-      nominalByCommitment.get(key) ?? 0,
-      item.memberIDs ?? [],
-    );
-    for (const [memberID, share] of shares) {
+    const nominal = nominalByCommitment.get(key) ?? 0;
+    const total = Array.from(totals.values()).reduce((a, b) => a + b, 0);
+    const memberIDs = Array.from(totals.keys()).sort();
+    const nominalShares =
+      total > 0
+        ? allocateByWeights(nominal, memberIDs, totals, total)
+        : splitMinorUnitsAcrossMembers(nominal, memberIDs);
+    for (const [memberID, share] of nominalShares) {
       regularByMember.set(
         memberID,
         (regularByMember.get(memberID) ?? 0) + share,
@@ -666,4 +727,38 @@ function rollupByMember(
         b.windowTotal.value - a.windowTotal.value ||
         a.memberID.localeCompare(b.memberID),
     );
+}
+
+function sharesForItem(item: IBudgetLineItem): ReadonlyMap<string, number> {
+  if (item.memberAllocations?.length) {
+    return new Map(
+      item.memberAllocations.map((allocation) => [
+        allocation.memberID,
+        allocation.amount.value,
+      ]),
+    );
+  }
+  return splitMinorUnitsAcrossMembers(
+    summableValueOf(item),
+    item.memberIDs ?? [],
+  );
+}
+
+function allocateByWeights(
+  amount: number,
+  memberIDs: readonly string[],
+  weights: ReadonlyMap<string, number>,
+  totalWeight: number,
+): ReadonlyMap<string, number> {
+  const result = new Map<string, number>();
+  let assigned = 0;
+  memberIDs.forEach((memberID, index) => {
+    const share =
+      index === memberIDs.length - 1
+        ? amount - assigned
+        : Math.floor((amount * (weights.get(memberID) ?? 0)) / totalWeight);
+    result.set(memberID, share);
+    assigned += share;
+  });
+  return result;
 }

@@ -1,4 +1,13 @@
-import { IMoney } from '@sneat/extension-budgetus-contract';
+import {
+  IBudgetSourceStatus,
+  IMoney,
+} from '@sneat/extension-budgetus-contract';
+import { IHappeningOccurrence } from './happening-occurrences';
+
+export interface IBudgetSourceObservation<T> {
+  readonly items: readonly T[];
+  readonly status: IBudgetSourceStatus;
+}
 
 // The shapes a budgetus data source must produce.
 //
@@ -113,6 +122,13 @@ export interface IHappeningSourceItem {
    * 5-Tuesday month cost more than a 4-Tuesday one for a per-session price.
    */
   readonly occurrenceDatesISO: readonly string[];
+  /** Rich occurrence identity and adjustment state when the source supports it. */
+  readonly occurrences?: readonly IHappeningOccurrence[];
+  /** Assetus links retained for diagnostics; never treated as participants. */
+  readonly relatedAssets?: readonly {
+    readonly assetID: string;
+    readonly spaceID?: string;
+  }[];
   /**
    * When the happening's COMMITMENT starts, as an ISO date (inclusive).
    *

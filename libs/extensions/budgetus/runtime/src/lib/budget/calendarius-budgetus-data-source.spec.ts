@@ -1,0 +1,157 @@
+import {
+  CalendarHappeningBriefsByID,
+  ICalendarDayDbo,
+} from '@sneat/extension-calendarius-contract';
+import { describe, expect, it } from 'vitest';
+import { observePricedRecurrings } from './calendarius-budgetus-data-source';
+
+const RANGE = {
+  from: new Date(2026, 8, 1),
+  to: new Date(2026, 8, 30),
+};
+
+function recurring(
+  overrides: Partial<CalendarHappeningBriefsByID[string]> = {},
+): CalendarHappeningBriefsByID {
+  return {
+    utility: {
+      type: 'recurring',
+      status: 'active',
+      kind: 'activity',
+      title: 'Household utility',
+      slots: {
+        bill: {
+          repeats: 'monthly',
+          start: { date: '2026-01-15' },
+        },
+      },
+      prices: [
+        {
+          id: 'expected',
+          term: { unit: 'single', length: 1 },
+          amount: { currency: 'EUR', value: 12000 },
+          expenseQuantity: 1,
+        },
+      ],
+      related: {
+        contactus: { contacts: { alice: {} } },
+        assetus: { assets: { house: {} } },
+      },
+      ...overrides,
+    },
+  };
+}
+
+describe('Calendarius Budgetus observation', () => {
+  it('keeps cancellation cost as a pre-adjustment estimate and reports uncertainty', () => {
+    const day: ICalendarDayDbo = {
+      happeningAdjustments: {
+        utility: {
+          slots: {
+            bill: {
+              canceled: { at: '2026-09-01T00:00:00Z', by: { uid: 'u1' } },
+            },
+          },
+        },
+      },
+    };
+    const observation = observePricedRecurrings(
+      recurring(),
+      { days: [{ id: '2026-09-15', dbo: day }], failed: false },
+      RANGE,
+      'space1',
+    );
+    expect(observation.items[0].occurrences?.[0]).toMatchObject({
+      id: 'utility:bill:2026-09-15',
+      canceled: true,
+    });
+    expect(observation.items[0].occurrenceDatesISO).toEqual(['2026-09-15']);
+    expect(observation.status.reasons?.map((reason) => reason.code)).toContain(
+      'cancellation-charge-unknown',
+    );
+  });
+
+  it('uses adjusted participants without treating linked assets as payers', () => {
+    const day: ICalendarDayDbo = {
+      happeningAdjustments: {
+        utility: {
+          slots: {
+            bill: {
+              adjustment: {
+                repeats: 'once',
+                start: { date: '2026-09-16' },
+                related: { contactus: { contacts: { bob: {} } } },
+              },
+            },
+          },
+        },
+      },
+    };
+    const observation = observePricedRecurrings(
+      recurring(),
+      { days: [{ id: '2026-09-15', dbo: day }], failed: false },
+      RANGE,
+      'space1',
+    );
+    expect(observation.items[0].occurrences?.[0]).toMatchObject({
+      effectiveDateISO: '2026-09-16',
+      memberIDs: ['bob'],
+    });
+    expect(observation.items[0].memberIDs).toEqual(['alice']);
+    expect(observation.items[0].relatedAssets).toEqual([{ assetID: 'house' }]);
+  });
+
+  it('keeps a standing price active even when no occurrence is expanded', () => {
+    const observation = observePricedRecurrings(
+      recurring({
+        slots: { bill: { repeats: 'UNKNOWN', start: { date: '2026-01-15' } } },
+        prices: [
+          {
+            id: 'monthly',
+            term: { unit: 'month', length: 1 },
+            amount: { currency: 'EUR', value: 12000 },
+            expenseQuantity: 1,
+          },
+        ],
+      }),
+      { days: [], failed: false },
+      RANGE,
+      'space1',
+    );
+    expect(observation.items).toHaveLength(1);
+    expect(observation.items[0].occurrences).toEqual([]);
+    expect(observation.status.reasons?.map((reason) => reason.code)).toContain(
+      'unsupported-recurrence',
+    );
+  });
+
+  it('degrades only adjustment accuracy when the bounded day read fails', () => {
+    const observation = observePricedRecurrings(
+      recurring(),
+      { days: [], failed: true },
+      RANGE,
+      'space1',
+    );
+    expect(observation.items).toHaveLength(1);
+    expect(observation.status.reasons?.map((reason) => reason.code)).toContain(
+      'calendar-adjustments-unavailable',
+    );
+  });
+
+  it('retains but flags a foreign-Space asset reference', () => {
+    const observation = observePricedRecurrings(
+      recurring({
+        related: { assetus: { assets: { 'house@other-space': {} } } },
+      }),
+      { days: [], failed: false },
+      RANGE,
+      'space1',
+    );
+    expect(observation.items[0].relatedAssets).toEqual([
+      { assetID: 'house', spaceID: 'other-space' },
+    ]);
+    expect(observation.status.reasons?.map((reason) => reason.code)).toContain(
+      'foreign-related-reference',
+    );
+  });
+});

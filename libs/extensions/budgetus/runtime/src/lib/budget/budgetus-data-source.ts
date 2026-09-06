@@ -1,9 +1,10 @@
 import { Injectable } from '@angular/core';
-import { Observable, of } from 'rxjs';
+import { Observable, catchError, map, of } from 'rxjs';
 import { ISpaceContext } from '@sneat/space-models';
 import { IBudgetWindow } from '@sneat/extension-budgetus-contract';
 import {
   IAssetRenewalSourceItem,
+  IBudgetSourceObservation,
   IHappeningSourceItem,
 } from './budgetus-source-types';
 
@@ -41,6 +42,70 @@ export abstract class BudgetusDataSource {
     space: ISpaceContext,
     window: IBudgetWindow,
   ): Observable<IHappeningSourceItem[]>;
+
+  observeAssetRenewals(
+    space: ISpaceContext,
+    window: IBudgetWindow,
+  ): Observable<IBudgetSourceObservation<IAssetRenewalSourceItem>> {
+    return this.getAssetRenewals(space, window).pipe(
+      map((items) => ({
+        items,
+        status: {
+          sourceID: 'assetus-renewals' as const,
+          state: 'complete' as const,
+        },
+      })),
+      catchError((error: unknown) =>
+        of({
+          items: [],
+          status: {
+            sourceID: 'assetus-renewals' as const,
+            state: 'unavailable' as const,
+            reasons: [
+              {
+                code: 'source-read-failed' as const,
+                message: sourceErrorMessage(error),
+              },
+            ],
+          },
+        }),
+      ),
+    );
+  }
+
+  observeHappenings(
+    space: ISpaceContext,
+    window: IBudgetWindow,
+  ): Observable<IBudgetSourceObservation<IHappeningSourceItem>> {
+    return this.getHappenings(space, window).pipe(
+      map((items) => ({
+        items,
+        status: {
+          sourceID: 'calendarius-happenings' as const,
+          state: 'complete' as const,
+        },
+      })),
+      catchError((error: unknown) =>
+        of({
+          items: [],
+          status: {
+            sourceID: 'calendarius-happenings' as const,
+            state: 'unavailable' as const,
+            reasons: [
+              {
+                code: 'source-read-failed' as const,
+                message: sourceErrorMessage(error),
+              },
+            ],
+          },
+        }),
+      ),
+    );
+  }
+}
+
+function sourceErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : 'Source read failed';
 }
 
 function isoDateInDays(days: number): string {

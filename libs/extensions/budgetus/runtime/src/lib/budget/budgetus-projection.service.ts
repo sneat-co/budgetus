@@ -37,14 +37,21 @@ export class BudgetusProjectionService {
     // which by construction could never carry a change made on another device
     // or by another member — the exact case a space-backed store exists for.
     return combineLatest([
-      this.dataSource.getAssetRenewals(space, rollupWindow),
-      this.dataSource.getHappenings(space, rollupWindow),
+      this.dataSource.observeAssetRenewals(space, rollupWindow),
+      this.dataSource.observeHappenings(space, rollupWindow),
       this.overridesStore.load(space.id),
     ]).pipe(
       map(([renewals, happenings, overrides]) => {
-        const items = projectBudgetLineItems(renewals, happenings, rollupWindow);
+        const items = projectBudgetLineItems(
+          renewals.items,
+          happenings.items,
+          rollupWindow,
+        );
         const withOverrides = applyOverrides(items, overrides);
-        return computeBudgetRollup(withOverrides, rollupWindow);
+        return {
+          ...computeBudgetRollup(withOverrides, rollupWindow),
+          sourceStatuses: [renewals.status, happenings.status],
+        };
       }),
     );
   }
