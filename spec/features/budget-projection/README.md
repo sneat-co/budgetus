@@ -83,6 +83,29 @@ paid or bypass Debtus mutation authority; settlement in Debtus drives the
 appropriate linked-happening state. Implementation of this integration is
 pending while the existing generic happening support is verified.
 
+A normal Listus item with a due date can use the same pattern: the item links to
+one canonical date-only Calendarius happening instead of maintaining a second
+editable due date. Debtus may optionally place an unpaid obligation or
+installment in a selected Listus todo list. This placement is a view of the same
+source obligation, not a requirement that every Debtus obligation pass through
+Listus.
+
+The Debtus-created Listus item and its Calendarius happening carry the same
+stable source, obligation and installment identity. Owner lifecycle commands
+reuse those identities so retries do not create parallel todo items or calendar
+rows. A canonical Calendar happening may link both the Debtus obligation and
+the Listus item; it must not be duplicated once for each extension reference.
+
+Ordinary Listus items retain their normal active/done behavior. A
+source-managed financial item needs a guarded completion path: checking it in
+Listus may navigate to or invoke a generic owner action, but cannot directly
+confirm payment or independently mark the obligation settled. Debtus confirms
+the financial mutation and then updates the linked Listus and Calendarius
+presentations. Today Listus items have only active/done status and no due-date,
+source-link, uniqueness, or source-managed-completion fields, while the current
+completion facade directly rewrites item status. Those reusable contract and
+completion guards remain implementation work.
+
 ## Manual facts
 
 A manual entry is income or expense in one of three separate states: planned,
@@ -206,6 +229,9 @@ When a source is capped, fails, or changes during cursor replay:
 - **ac:due-obligation-link** — a dated unpaid obligation appears as a generic
   date-only happening without copying money or allowing todo completion to
   settle it.
+- **ac:one-due-task-identity** — an optional Listus payment task and its Calendar
+  representation reuse one source-obligation-installment identity and one
+  canonical due date without duplicate rows.
 - **ac:paging-independent** — page size 1, page size 50, and later cursors have
   identical full-window currency, month, contact, and asset summaries.
 - **ac:incomplete-withholds** — incomplete sources never turn a detail page into
