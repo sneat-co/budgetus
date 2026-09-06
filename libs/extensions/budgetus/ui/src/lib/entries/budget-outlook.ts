@@ -145,7 +145,7 @@ export interface IBudgetDebtusObligation {
   readonly outstandingAmount: string;
   readonly repaidAmount: string;
   readonly creditAmount: string;
-  readonly status: string;
+  readonly status: 'unsettled' | 'part_settled' | 'settled';
 }
 
 export interface IBudgetDebtusStatus {

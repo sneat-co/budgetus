@@ -464,6 +464,58 @@ describe('SourceOutlookCardComponent', () => {
     expect(text).toMatch(/Asset · Shared house\s*€100\.00/);
   });
 
+  it('renders named parties and server-confirmed settlement without treating repayment as income', async () => {
+    await TestBed.configureTestingModule({
+      imports: [SourceOutlookCardComponent],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(SourceOutlookCardComponent);
+    const response = responseWithEffectFallback();
+    const bill = {
+      ...response.details.items[0],
+      billID: 'bill-1',
+      debtus: {
+        status: 'settled' as const,
+        obligations: [
+          {
+            lineID: 'line-1',
+            debtorContactID: 'guest',
+            creditorContactID: 'owner',
+            currency: 'EUR' as const,
+            principalAmount: '40.00',
+            outstandingAmount: '0.00',
+            repaidAmount: '40.00',
+            creditAmount: '0.00',
+            status: 'settled' as const,
+          },
+        ],
+        settlementTarget: {
+          route: 'debtus.source-obligations',
+          spaceID: 'space-1',
+          sourceNamespace: 'splitus',
+          sourceRecordID: 'bill-1',
+        },
+      },
+    };
+    fixture.componentRef.setInput('outlook', {
+      ...response,
+      sourceOutlook: { ...response.sourceOutlook, actualBills: [bill] },
+    });
+    fixture.componentRef.setInput('contactNames', {
+      guest: 'Friendly family',
+      owner: 'Our family',
+    });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const text = fixture.nativeElement.textContent.replace(/\s+/g, ' ');
+
+    expect(text).toContain('Friendly family owes Our family');
+    expect(text).toContain('Original 40.00 EUR · outstanding 0.00 EUR');
+    expect(text).toContain(
+      'Settled. Repayment cleared this receivable and is not new income.',
+    );
+    expect(text).not.toContain('guest owes owner');
+  });
+
   it('renders the server top-expense order without comparing currencies', async () => {
     await TestBed.configureTestingModule({
       imports: [SourceOutlookCardComponent],

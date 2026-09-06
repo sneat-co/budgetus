@@ -317,13 +317,18 @@
           ) {
             <ion-item>
               <ion-label>
-                {{ obligation.debtorContactID }} owes
-                {{ obligation.creditorContactID }}
+                {{ contactNames()[obligation.debtorContactID] || obligation.debtorContactID }} owes
+                {{ contactNames()[obligation.creditorContactID] || obligation.creditorContactID }}
                 <p>
                   Original {{ obligation.principalAmount }}
                   {{ obligation.currency }} · outstanding
                   {{ obligation.outstandingAmount }} {{ obligation.currency }}
                 </p>
+                @if (obligation.status === 'settled') {
+                  <p>
+                    Settled. Repayment cleared this receivable and is not new income.
+                  </p>
+                }
               </ion-label>
             </ion-item>
           }
