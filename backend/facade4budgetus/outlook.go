@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"time"
 
 	"github.com/dal-go/dalgo/dal"
@@ -95,6 +96,7 @@ func (s OutlookService) Get(ctx facade.ContextWithUser, request dto4budgetus.Out
 		ownerStatus("splitus", billsComplete, billsReason),
 		ownerStatus("assetus", renewalsComplete, renewalsReason),
 	)
+	populateSourceStatusContracts(response.SourceOutlook.SourceStatuses, request)
 	if !calendarComplete || !billsComplete {
 		if request.Cursor != "" {
 			return dto4budgetus.OutlookResponse{}, fmt.Errorf("%w: outlook sources changed or are incomplete; refresh from the first page", ErrInvalidOutlookRequest)
@@ -136,6 +138,7 @@ func (s OutlookService) Get(ctx facade.ContextWithUser, request dto4budgetus.Out
 		reconciliationStatus.Reason = "unresolved_source_effect"
 	}
 	response.SourceOutlook.SourceStatuses = append(response.SourceOutlook.SourceStatuses, reconciliationStatus)
+	populateSourceStatusContracts(response.SourceOutlook.SourceStatuses, request)
 	response.SourceOutlook.ByCurrency = projection.Totals
 	response.SourceOutlook.ActualBills = projection4budgetus.ActualBillEffects(projection)
 	if calendarReason == "" {
@@ -155,6 +158,29 @@ func (s OutlookService) Get(ctx facade.ContextWithUser, request dto4budgetus.Out
 		response.Details.NextCursor = encodeOutlookCursor(request, *page.NextOffset, digest)
 	}
 	return response, nil
+}
+
+func populateSourceStatusContracts(statuses []dto4budgetus.OutlookSourceStatus, request dto4budgetus.OutlookRequest) {
+	for i := range statuses {
+		status := &statuses[i]
+		status.SourceID, status.State = status.Source, status.Status
+		if status.Reason == "provider_unavailable" {
+			status.State = "unavailable"
+		}
+		status.QueryWindow = dto4budgetus.OutlookSourceQueryWindow{FromMonthISO: request.FromMonthISO, Months: request.Months}
+		switch status.Source {
+		case "calendarius", "assetus":
+			status.Cap = 64
+		case "splitus":
+			status.Cap = contract4splitus.MaxBillListPageSize
+		case "budgetus_entries":
+			status.Cap = maxOutlookOwnerRecords
+		}
+		status.Reasons = make([]dto4budgetus.OutlookSourceReason, 0, 1)
+		if status.Reason != "" {
+			status.Reasons = append(status.Reasons, dto4budgetus.OutlookSourceReason{Code: status.Reason, Message: strings.ReplaceAll(status.Reason, "_", " ")})
+		}
+	}
 }
 
 func (s OutlookService) loadFinancialRenewals(ctx facade.ContextWithUser, request dto4budgetus.OutlookRequest) ([]dto4assetus.RenewalItem, bool, string) {

@@ -39,9 +39,23 @@ func (v OutlookRequest) Validate() error {
 }
 
 type OutlookSourceStatus struct {
-	Source string `json:"source"`
-	Status string `json:"status"`
-	Reason string `json:"reason,omitempty"`
+	Source      string                   `json:"source"`
+	Status      string                   `json:"status"`
+	Reason      string                   `json:"reason,omitempty"`
+	SourceID    string                   `json:"sourceID"`
+	State       string                   `json:"state"`
+	Reasons     []OutlookSourceReason    `json:"reasons"`
+	QueryWindow OutlookSourceQueryWindow `json:"queryWindow"`
+	Cap         int                      `json:"cap"`
+}
+
+type OutlookSourceReason struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+type OutlookSourceQueryWindow struct {
+	FromMonthISO string `json:"fromMonthISO"`
+	Months       int    `json:"months"`
 }
 
 type OutlookSource struct {

@@ -49,6 +49,9 @@ func TestProjectSourceEffectsReconcilesExactIdentityAndPreservesSpaceEconomics(t
 	if err := ApplyRegularMonthlySummary(&got, "2026-09", 1); err != nil || got.Totals[0].RegularMonthlyMinor == nil || *got.Totals[0].RegularMonthlyMinor != 11700 {
 		t.Fatalf("regular summary = %+v, %v", got.Totals[0], err)
 	}
+	if got.Totals[0].Contacts[0].RegularMonthlyMinor == nil || got.Totals[0].Assets[0].RegularMonthlyMinor == nil {
+		t.Fatalf("regular attribution summaries = %+v", got.Totals[0])
+	}
 	if actual := ActualBillEffects(got); len(actual) != 1 || actual[0].BillID != "bill-1" {
 		t.Fatalf("actual bills = %+v", actual)
 	}

@@ -225,6 +225,8 @@ func ApplyRegularMonthlySummary(projection *SourceProjection, fromMonthISO strin
 		return errors.New("invalid regular summary window")
 	}
 	byCurrencyMonth := make(map[string]map[string]int64)
+	contactMonths := make(map[string]map[string]map[string]int64)
+	assetMonths := make(map[string]map[string]map[string]int64)
 	for _, effect := range projection.Effects {
 		if !effect.Regular || effect.AmountMinor == nil || !(effect.Kind == "expected" && effect.Resolution == "expected" || effect.Kind == "actual" && effect.Resolution == "reconciled") {
 			continue
@@ -241,6 +243,16 @@ func ApplyRegularMonthlySummary(projection *SourceProjection, fromMonthISO strin
 			return err
 		}
 		byCurrencyMonth[effect.Currency][monthISO] = value
+		contacts, assets := effect.ContactShares, effect.AssetShares
+		if effect.Kind == "actual" {
+			contacts, assets = effect.ContactShares, effect.AssetShares
+		}
+		if err := addRegularAllocations(contactMonths, effect.Currency, monthISO, contacts); err != nil {
+			return err
+		}
+		if err := addRegularAllocations(assetMonths, effect.Currency, monthISO, assets); err != nil {
+			return err
+		}
 	}
 	for i := range projection.Totals {
 		total := &projection.Totals[i]
@@ -260,8 +272,48 @@ func ApplyRegularMonthlySummary(projection *SourceProjection, fromMonthISO strin
 		if consistent {
 			total.RegularMonthlyMinor = &baseline
 		}
+		setRegularAttributionTotals(total.Contacts, contactMonths[total.Currency], start, months)
+		setRegularAttributionTotals(total.Assets, assetMonths[total.Currency], start, months)
 	}
 	return nil
+}
+
+func addRegularAllocations(target map[string]map[string]map[string]int64, currency, monthISO string, allocations []MoneyAllocation) error {
+	if target[currency] == nil {
+		target[currency] = make(map[string]map[string]int64)
+	}
+	for _, allocation := range allocations {
+		if target[currency][allocation.ID] == nil {
+			target[currency][allocation.ID] = make(map[string]int64)
+		}
+		value := target[currency][allocation.ID][monthISO]
+		if err := checkedAdd(&value, allocation.AmountMinor); err != nil {
+			return err
+		}
+		target[currency][allocation.ID][monthISO] = value
+	}
+	return nil
+}
+
+func setRegularAttributionTotals(totals []SourceAttributionTotals, values map[string]map[string]int64, start time.Time, months int) {
+	for i := range totals {
+		if totals[i].Status != "complete" {
+			continue
+		}
+		var baseline int64
+		consistent := true
+		for offset := 0; offset < months; offset++ {
+			value := values[totals[i].ID][start.AddDate(0, offset, 0).Format("2006-01")]
+			if offset == 0 {
+				baseline = value
+			} else if value != baseline {
+				consistent = false
+			}
+		}
+		if consistent {
+			totals[i].RegularMonthlyMinor = &baseline
+		}
+	}
 }
 
 func ActualBillEffects(projection SourceProjection) []SourceEffect {

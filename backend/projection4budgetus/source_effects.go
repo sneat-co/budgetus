@@ -102,6 +102,7 @@ type SourceAttributionTotals struct {
 	RecordedActualMinor   int64                `json:"recordedActualMinor"`
 	EffectiveExpenseMinor *int64               `json:"effectiveExpenseMinor,omitempty"`
 	Status                string               `json:"status"`
+	RegularMonthlyMinor   *int64               `json:"regularMonthlyMinor,omitempty"`
 	Months                []SourcePeriodTotals `json:"months"`
 }
 

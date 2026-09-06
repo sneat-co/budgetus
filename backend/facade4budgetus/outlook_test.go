@@ -212,6 +212,9 @@ func TestOutlookServiceFirstUseWorksWithOnlySalaryAndRent(t *testing.T) {
 		if status.Status != "complete" {
 			t.Fatalf("empty configured source marked incomplete: %+v", status)
 		}
+		if status.SourceID != status.Source || status.State != "complete" || status.Reasons == nil || status.QueryWindow.FromMonthISO != "2026-09" || status.QueryWindow.Months != 2 {
+			t.Fatalf("typed source status = %+v", status)
+		}
 	}
 }
 
