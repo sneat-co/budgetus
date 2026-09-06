@@ -83,3 +83,33 @@ export function allocationPreviewKey(
       : undefined,
   });
 }
+
+export function allocationIntentForSelected(
+  intent: IPreviewBudgetEntryAllocationsRequest['intent'] | undefined,
+  contactIDs: readonly string[],
+  assetIDs: readonly string[],
+): IPreviewBudgetEntryAllocationsRequest['intent'] | undefined {
+  if (!intent) return undefined;
+  const contacts = sameAllocationIDs(contactIDs, intent.contacts)
+    ? intent.contacts
+    : undefined;
+  const assets = sameAllocationIDs(assetIDs, intent.assets)
+    ? intent.assets
+    : undefined;
+  return contacts?.length || assets?.length
+    ? {
+        previousAmountMinor: intent.previousAmountMinor,
+        ...(contacts?.length ? { contacts } : {}),
+        ...(assets?.length ? { assets } : {}),
+      }
+    : undefined;
+}
+
+function sameAllocationIDs(
+  selected: readonly string[],
+  allocations: readonly { id: string }[] | undefined,
+): boolean {
+  const left = [...selected].sort();
+  const right = [...(allocations ?? [])].map((v) => v.id).sort();
+  return left.length === right.length && left.every((id, i) => id === right[i]);
+}

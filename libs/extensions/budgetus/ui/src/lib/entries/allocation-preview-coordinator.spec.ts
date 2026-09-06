@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { AllocationPreviewCoordinator } from './allocation-preview-coordinator';
+import {
+  AllocationPreviewCoordinator,
+  allocationIntentForSelected,
+  allocationPreviewKey,
+} from './allocation-preview-coordinator';
 import {
   IPreviewBudgetEntryAllocationsRequest,
   IPreviewBudgetEntryAllocationsResponse,
@@ -74,5 +78,89 @@ describe('AllocationPreviewCoordinator', () => {
     expect(coordinator.reject(generation, current)).toBe(true);
     expect(coordinator.state).toBe('failed');
     expect(coordinator.current(current)).toBeUndefined();
+  });
+
+  it('keeps the original equal weighting intent across successive amount edits', () => {
+    const originalIntent = {
+      previousAmountMinor: 2,
+      contacts: [
+        { id: 'a', amountMinor: 1 },
+        { id: 'b', amountMinor: 1 },
+      ],
+    } as const;
+    const afterThree = allocationIntentForSelected(
+      originalIntent,
+      ['a', 'b'],
+      [],
+    );
+    // A preview of 3 minor units can round to [2, 1]. That proposal is output,
+    // not new user intent; the next request still carries the original [1, 1].
+    const afterFour = allocationIntentForSelected(
+      originalIntent,
+      ['a', 'b'],
+      [],
+    );
+    expect(afterThree).toEqual(originalIntent);
+    expect(afterFour).toEqual(originalIntent);
+
+    const coordinator = new AllocationPreviewCoordinator();
+    const requestForThree = { ...request(3), intent: afterThree };
+    const generationForThree = coordinator.begin(requestForThree);
+    coordinator.resolve(generationForThree, requestForThree, {
+      ...response(3),
+      allocations: {
+        contacts: [
+          { id: 'a', amountMinor: 2 },
+          { id: 'b', amountMinor: 1 },
+        ],
+      },
+    });
+    const requestForFour = { ...request(4), intent: afterFour };
+    const generationForFour = coordinator.begin(requestForFour);
+    coordinator.resolve(generationForFour, requestForFour, {
+      ...response(4),
+      allocations: {
+        contacts: [
+          { id: 'a', amountMinor: 2 },
+          { id: 'b', amountMinor: 2 },
+        ],
+      },
+    });
+    expect(coordinator.current(requestForFour)?.allocations.contacts).toEqual([
+      { id: 'a', amountMinor: 2 },
+      { id: 'b', amountMinor: 2 },
+    ]);
+  });
+
+  it('preserves persisted unequal ratios and correlates them in every request', () => {
+    const persisted = {
+      previousAmountMinor: 100,
+      contacts: [
+        { id: 'a', amountMinor: 70 },
+        { id: 'b', amountMinor: 30 },
+      ],
+    } as const;
+    const first = {
+      ...request(121),
+      intent: allocationIntentForSelected(persisted, ['a', 'b'], []),
+    };
+    const successive = {
+      ...request(143),
+      intent: allocationIntentForSelected(persisted, ['a', 'b'], []),
+    };
+    expect(first.intent).toEqual(persisted);
+    expect(successive.intent).toEqual(persisted);
+    expect(allocationPreviewKey(first)).not.toBe(
+      allocationPreviewKey({
+        ...first,
+        intent: {
+          previousAmountMinor: 121,
+          contacts: [
+            { id: 'a', amountMinor: 85 },
+            { id: 'b', amountMinor: 36 },
+          ],
+        },
+      }),
+    );
   });
 });

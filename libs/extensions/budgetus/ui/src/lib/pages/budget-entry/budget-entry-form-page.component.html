@@ -174,9 +174,8 @@
           ><ion-textarea
             label="Correction reason"
             labelPlacement="stacked"
-            required
             [(ngModel)]="reason"
-            placeholder="Why did this value change?"
+            placeholder="Why did this value change? (optional)"
         /></ion-item>
       }
       @if (allocationPreviewPending()) {

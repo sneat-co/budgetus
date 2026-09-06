@@ -41,13 +41,13 @@ import {
   IBudgetEntry,
   IBudgetEntryAllocation,
   IPreviewBudgetEntryAllocationsRequest,
-  IPreviewBudgetEntryAllocationsResponse,
   ISaveBudgetEntryRequest,
   FrozenEntryCommand,
   canManageBudgetEntries,
   parseMajorAmountToMinor,
   formatMinorAmount,
   AllocationPreviewCoordinator,
+  allocationIntentForSelected,
 } from '../../entries';
 import {
   SpaceBaseComponent,
@@ -210,6 +210,11 @@ export class BudgetEntryFormPageComponent extends SpaceBaseComponent {
           this.assetsSub?.unsubscribe();
           this.assets.set([]);
           this.resetAllocationPreview();
+          this.contactIDs.set([]);
+          this.assetIDs.set([]);
+          this.command.clear();
+          this.hasPendingRetry.set(false);
+          this.currentOperationID = operationID();
           if (spaceID) this.watchAssets(spaceID);
         });
   }
@@ -236,7 +241,6 @@ export class BudgetEntryFormPageComponent extends SpaceBaseComponent {
     this.command.clear();
     this.hasPendingRetry.set(false);
     this.currentOperationID = operationID();
-    this.allocationDraftChanged();
   }
   protected stateChanged(): void {
     if (this.state === 'actual') this.frequency = 'once';
@@ -267,8 +271,6 @@ export class BudgetEntryFormPageComponent extends SpaceBaseComponent {
         throw new Error('Start date is required');
       if (this.state === 'actual' && this.frequency !== 'once')
         throw new Error('Recorded actual entries must occur once');
-      if (this.editing && !this.reason.trim())
-        throw new Error('Explain the correction so the history remains useful');
       const hasSelections = this.contactIDs().length || this.assetIDs().length;
       const previewRequest = this.activePreviewRequest;
       const preview = previewRequest
@@ -379,7 +381,6 @@ export class BudgetEntryFormPageComponent extends SpaceBaseComponent {
         throw new Error('The allocation preview did not match this draft.');
       if (!this.previewCoordinator.resolve(generation, request, response))
         return;
-      this.allocationIntent = this.intentFromPreview(response);
       this.allocationPreviewPending.set(false);
       this.allocationPreviewReady.set(true);
       this.allocationPreviewError.set('');
@@ -396,7 +397,11 @@ export class BudgetEntryFormPageComponent extends SpaceBaseComponent {
     if (!spaceID) throw new Error('Space is not available');
     const contactIDs = [...this.contactIDs()].sort();
     const assetIDs = [...this.assetIDs()].sort();
-    const intent = this.intentForSelected(contactIDs, assetIDs);
+    const intent = allocationIntentForSelected(
+      this.allocationIntent,
+      contactIDs,
+      assetIDs,
+    );
     return {
       spaceID,
       entryID: this.entryID,
@@ -426,47 +431,6 @@ export class BudgetEntryFormPageComponent extends SpaceBaseComponent {
     } catch {
       return false;
     }
-  }
-
-  private intentForSelected(
-    contactIDs: readonly string[],
-    assetIDs: readonly string[],
-  ): IPreviewBudgetEntryAllocationsRequest['intent'] | undefined {
-    const intent = this.allocationIntent;
-    if (!intent) return undefined;
-    const contacts = sameIDs(
-      contactIDs,
-      intent.contacts?.map((v) => v.id),
-    )
-      ? intent.contacts
-      : undefined;
-    const assets = sameIDs(
-      assetIDs,
-      intent.assets?.map((v) => v.id),
-    )
-      ? intent.assets
-      : undefined;
-    return contacts?.length || assets?.length
-      ? {
-          previousAmountMinor: intent.previousAmountMinor,
-          ...(contacts?.length ? { contacts } : {}),
-          ...(assets?.length ? { assets } : {}),
-        }
-      : undefined;
-  }
-
-  private intentFromPreview(
-    response: IPreviewBudgetEntryAllocationsResponse,
-  ): IPreviewBudgetEntryAllocationsRequest['intent'] {
-    return {
-      previousAmountMinor: response.amountMinor,
-      ...(response.allocations.contacts?.length
-        ? { contacts: response.allocations.contacts }
-        : {}),
-      ...(response.allocations.assets?.length
-        ? { assets: response.allocations.assets }
-        : {}),
-    };
   }
 
   private resetAllocationPreview(clearIntent = true): void {
