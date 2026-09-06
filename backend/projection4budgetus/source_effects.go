@@ -51,6 +51,29 @@ type SourceProjection struct {
 	Totals  []CurrencySourceTotals `json:"totals"`
 }
 
+type SourceProjectionPage struct {
+	Effects    []SourceEffect         `json:"effects"`
+	Totals     []CurrencySourceTotals `json:"totals"`
+	NextOffset *int                   `json:"-"`
+}
+
+// PageSourceProjection slices presentation detail only. Totals always remain
+// those calculated over the complete owner-derived projection.
+func PageSourceProjection(projection SourceProjection, pageSize, offset int) (SourceProjectionPage, error) {
+	if pageSize < 1 || pageSize > 100 || offset < 0 || offset > len(projection.Effects) {
+		return SourceProjectionPage{}, errors.New("invalid source projection page")
+	}
+	end := offset + pageSize
+	if end > len(projection.Effects) {
+		end = len(projection.Effects)
+	}
+	page := SourceProjectionPage{Effects: append([]SourceEffect(nil), projection.Effects[offset:end]...), Totals: append([]CurrencySourceTotals(nil), projection.Totals...)}
+	if end < len(projection.Effects) {
+		page.NextOffset = &end
+	}
+	return page, nil
+}
+
 func ProjectSourceEffects(candidates []calendariusmodels.FinancialOccurrenceCandidate, bills []contract4splitus.BillV1) (SourceProjection, error) {
 	billsBySource := make(map[SourceIdentity][]int)
 	for i, bill := range bills {

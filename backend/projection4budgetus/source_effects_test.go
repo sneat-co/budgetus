@@ -50,6 +50,26 @@ func TestProjectSourceEffectsKeepsExpectedWhenActualIdentityIsDuplicate(t *testi
 	}
 }
 
+func TestSourceProjectionTotalsDoNotDependOnDetailPageSize(t *testing.T) {
+	expected := int64(100)
+	candidates := []calendariusmodels.FinancialOccurrenceCandidate{{HappeningID: "h1", OccurrenceID: "o1", Title: "One", PeriodStartDate: "2026-09-01", PeriodEndDate: "2026-09-01", Currency: "EUR", ExpectedMinor: &expected}, {HappeningID: "h2", OccurrenceID: "o2", Title: "Two", PeriodStartDate: "2026-09-02", PeriodEndDate: "2026-09-02", Currency: "EUR", ExpectedMinor: &expected}}
+	projection, err := ProjectSourceEffects(candidates, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	one, err := PageSourceProjection(projection, 1, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fifty, err := PageSourceProjection(projection, 50, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if one.Totals[0] != fifty.Totals[0] || len(one.Effects) != 1 || len(fifty.Effects) != 2 || one.NextOffset == nil || fifty.NextOffset != nil {
+		t.Fatalf("page1=%+v page50=%+v", one, fifty)
+	}
+}
+
 func validSourceBill(id, occurrenceID string, actual contract4splitus.ExactDecimalString) contract4splitus.BillV1 {
 	title := "Electricity"
 	expected := contract4splitus.ExactDecimalString("120.00")
