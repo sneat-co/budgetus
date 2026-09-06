@@ -265,9 +265,80 @@ existing participant rule; it must not create debts or imply who actually paid.
 
 ## Calendarius projection and payment timing
 
+### Pricing options and the agreed deal
+
+Founder clarification on 2026-09-06: a happening may offer EUR 15 per lesson
+**or** EUR 40 per month. Student/family and teacher/school commit to the same
+selected deal, on opposite sides. This supersedes the earlier design treating
+all expense-marked price options as additive commitments.
+
+Separate the happening's **price options** from its **agreements**. An option is
+an offer; it creates no expected expense or income by itself. An agreement
+selects exactly one option for its enrollment and effective interval. Different
+students can choose different options. An explicitly agreed additional service
+can have a separate agreement; an unselected alternative is never an add-on.
+
+Calendarius owns the happening agreement and its lifecycle. Budgetus reads it
+through the owner facade; it stores neither a second agreement nor a copied
+payment schedule. Shared wire vocabulary belongs in `sneat-ext-contracts`.
+Existing Paymentus `PrepayCommitment` owns payment collection against terms;
+its one-participant lifecycle is not a bilateral recurring enrollment agreement.
+Extend owner contracts with the missing selection/party semantics, retaining
+Paymentus references for eventual collection rather than creating a parallel
+payment ledger. Generic linkage supplies addresses and relationship links, not
+financial authority.
+
+An agreement has a stable identity, source happening reference, selected price
+ID and accepted revision/terms, payer and receiver parties, effective dates,
+beneficiary/asset attribution, and auditable confirmation state. Retaining the
+accepted terms is evidence of the deal, not a synchronized copy of the catalog.
+Editing an advertised option must not rewrite existing agreements. Switching
+options creates an effective-dated revision with a nonoverlapping boundary;
+proration or retroactive cancellation charges require explicit terms. Unsupported
+boundary policies are disclosed rather than guessed.
+
+Payer/receiver are financial roles on the agreement. Teacher/student/organizer
+are activity roles; a guardian may pay and the school may receive. Beneficiaries
+and Splitus economic shares remain independent. For the ordinary lesson-fee
+agreement, the family has expected expense and the receiver's business Space
+has expected income from the **same agreement and occurrence**. If the school
+separately remunerates its teacher, that is a second agreement at its own terms.
+Cash direction alone must never reclassify loan principal, transfers or Debtus
+settlement as economic income/expense.
+If both economic parties belong to the same reporting Space, the internal
+movement does not inflate that Space's economic expense and income.
+
+Party contact addresses do not establish economic Space ownership. A vendor
+contact stored in the family Space is still an external receiver. A verified
+party-to-Space association and explicit sharing grant are required before the
+other Space can discover/read the agreement. Membership in either Space does
+not grant access to the other's calendar, contacts or other agreements. Both
+authorized perspectives resolve the same owner revision; any discovery index
+stores references and grants only, not independently editable price facts.
+
+An externally agreed deal may be recorded by one authorized party without
+requiring the counterparty to create an account. Mark its evidence as reported;
+do not fabricate the other party's digital acceptance or populate their Space.
+When both sides confirm in-app, each confirmation binds the same terms revision.
+A proposal alone remains outside committed totals. These confirmation and
+sharing details are architecture decisions, not claims of implemented flows.
+
+Legacy `expenseQuantity` flags retain their historical provenance as locally
+recorded expense estimates, not bilateral acceptance. Where several alternative
+prices are flagged and the selected deal is unknown, show a needs-selection
+diagnostic and withhold the ambiguous total; do not sum alternatives, select the
+cheapest, or fabricate agreements. Migration must not erase old flags/history.
+
+### Occurrences and amounts
+
 Keep source schedules in Calendarius. Stable effect identity should include
-Space, happening, price, slot and occurrence date; two sessions on one date are
-two occurrences. The existing display row identity remains happening/price/month.
+owner Space, happening, agreement and charge period or slot/occurrence date;
+two sessions on one date are two occurrences. Accepted terms/revision are
+provenance, not a reason to recreate an already reconciled charge when revised.
+The existing display row identity remains happening/price/month.
+A new agreement-aware identity must distinguish two enrollments on the same
+price. Legacy series overrides must not be copied onto each agreement and
+multiply the original target; unresolved target allocation needs explicit review.
 A monthly summary row must never be used as an imported-payment matching key.
 
 Per-attendance price multiplies exact qualifying occurrence count and selected
@@ -428,9 +499,9 @@ expected amounts, asset IDs and normalized contact-role links as immutable
 acceptance provenance. The bill command resolves
 these through Calendarius inside its authorized transaction; the client cannot
 assert them. This bounded snapshot explains the accepted bill and is not a
-second schedule. Matching also identifies the covered price effect: adding a
-second selected expense price later must not let the original bill suppress both
-prices. Older bills without this snapshot remain readable and require an
+second schedule. Matching also identifies the covered agreement and price effect:
+adding another enrollment on the same price must not let the original bill
+suppress both agreements. Older bills without this snapshot remain readable and require an
 unambiguous compatible source effect before replacing an expectation. A later
 revision of the same price retains the accepted bill, with captured and current
 baselines shown separately; it does not recreate the settled expectation.
@@ -439,10 +510,11 @@ paid and owed allocations continue to determine payment responsibility and
 economic shares. Missing legacy attribution snapshots must be disclosed, never
 silently reconstructed from a source's current relationships as historical fact.
 
-Calendarius exposes selected expense prices and occurrence facts through an
+Calendarius exposes selected agreement terms and occurrence facts through an
 owner read port, preserving active bounds, per-occurrence contacts, cancellations
 and adjustment uncertainty. Budgetus derives term-normalized economic cost from
-those facts. Multiple explicitly expense-marked prices remain additive; an
+those facts, with expense/income perspective authorized by the owner. Offered
+alternatives are never summed; separate active agreements may be additive. An
 unsupported term stays visible with its exclusion reason. Owner query chunking
 must not become a rounding boundary: normalize and allocate a standing price
 over the whole requested window after identifying each source fact once.

@@ -35,6 +35,10 @@ by its first slice.
 7. Open a recurring paid happening: real dates and participant quantity explain
    the forecast without creating a second schedule. A property relationship
    remains on the happening and is visible through its source link.
+   For a lesson offering EUR 15 per attendance or EUR 40 per month, select one
+   option for the agreement. The payer sees the selected expected expense;
+   the authorized receiver sees the same deal as expected income. The unused
+   alternative contributes nothing. A second student can choose the other option.
 8. Two accounts have separate private household Spaces. The second accepts an
    invitation to an explicitly shared household Space; neither gains access to
    the other's private finances. Both see the shared electricity commitment.
@@ -150,7 +154,7 @@ this task is complete. Manual-entry correction already uses both guards.
 
 **Status:** in_progress
 **Note:** Shared recurring source reader and Calendarius cancellation writer correction are being implemented before release.
-**Verifies:** budget-projection#ac:real-occurrences, budget-projection#ac:source-completeness
+**Verifies:** budget-projection#ac:real-occurrences, budget-projection#ac:source-completeness, budget-projection#ac:agreed-pricing-option
 
 Align Go/TypeScript recurrence vocabulary through owner contracts. Add bounded
 occurrence/adjustment query, stable slot occurrence identity, source revision and
@@ -171,6 +175,24 @@ writer in Calendarius itself, without teaching Budgetus a competing legacy field
 
 Depends on reviewed Calendarius pricing/cancellation policy. No duplicated
 Budgetus schedule or stored projected transaction.
+
+The founder's later pricing clarification is a release requirement: offers are
+alternatives, and both sides commit to the same selected deal. Add owner-held
+agreement identity, selected option/revision, effective dates, explicit financial
+parties and audited confirmation semantics before finalizing the shared contract.
+Reuse source references and collection facades; do not add `incomeQuantity` or
+two independently mutable copies. Backend commands must enforce authorized
+party/Space associations, revision conflicts, nonoverlapping option changes and
+replay. Report externally recorded acceptance honestly. Catalog updates leave
+accepted terms unchanged until a separately accepted change.
+
+Test four versus five lessons for per-attendance selection, unchanged EUR 40
+monthly selection, different students choosing different options, opposite
+authorized Space perspectives on one identity, unknown legacy selection,
+unauthorized cross-Space discovery, catalog corrections, effective-dated option
+changes and exact agreement-level expected-to-actual matching. Extend the real
+browser journey with choice, confirmation, refresh and counterparty visibility;
+no UI acceptance can pass on catalog flags standing in for an agreement.
 
 ### Task 6: Splitus/Debtus read integration and owner corrections
 

@@ -15,8 +15,10 @@ status: Implementing
 
 Turns paid happenings and asset renewals into a real budget.
 
-Expense-flagged happening prices and asset renewals become per-currency,
-per-month and per-member budget lines. This document records the three rules the
+Selected happening agreements and asset renewals become per-currency,
+per-month and per-member budget lines. Legacy expense flags remain estimates
+with explicit provenance; they are not evidence of bilateral agreement.
+This document records the three rules the
 rest of the extension depends on and must not diverge from: the **cost model**,
 **line identity**, and **units**.
 
@@ -56,7 +58,7 @@ decisions that are easy to get quietly wrong, and wrong in money:
 - A month is not a fixed number of weeks. A per-session price costs more in a
   five-Tuesday month than a four-Tuesday one.
 - A happening can carry several prices (a drop-in rate *and* a monthly pass), and
-  the user may flag either or both as an expense.
+  each agreement chooses one alternative. Summing both overstates the commitment.
 - Amounts arrive as integer minor units but are typed and read by humans in major
   units. One conversion in the wrong direction is a 100× error.
 - Not every commitment has an amount, and not every term can honestly be turned
@@ -66,8 +68,12 @@ decisions that are easy to get quietly wrong, and wrong in money:
 
 ### Cost model
 
-For each price with `expenseQuantity >= 1` (the expense flag; a value above 1 is
-treated as a multiplier), where *quantity* is that value:
+Apply the following calculations only to the selected agreement's terms, where
+*quantity* is its explicitly agreed quantity. A legacy unambiguous
+`expenseQuantity >= 1` remains a locally recorded estimate using that multiplier;
+multiple ambiguous alternative flags require selection and are not summed.
+See [pricing options and the agreed deal](financial-outlook.md#pricing-options-and-the-agreed-deal)
+for party roles, confirmation, migration and opposite Space perspectives.
 
 | `term.unit` | monthly cost | cadence |
 |---|---|---|
@@ -132,8 +138,10 @@ rather than whichever month the window happens to start in.
 `happening:{happeningID}:{priceID}:{occurrenceMonthISO}`, built by
 `happeningBudgetLineID()` in the contract.
 
-`priceID` is backend-stable, so a happening with several flagged prices yields
-one stable line per price per month.
+This is the legacy display identity. Agreement projections must additionally
+identify the agreement so two enrollments on the same price cannot collide.
+The owner supplies this opaque identity. Catalog alternatives yield no financial
+line until selected; clients must not construct matching keys from display rows.
 
 Overrides are **not** keyed by this id. An override key drops the month
 (`happening:{happeningID}:{priceID}`) so one target covers every month a series
@@ -167,51 +175,30 @@ There is exactly one convention. Conversion happens only at the edges:
 Rollups are segregated **per currency**; amounts are never summed across
 currencies.
 
-Costs are attributed to the happening's **payers** (see below). Contact ids
-arriving in the long `contactID@spaceID` form are normalized, so one person never
-lands in two buckets. A cost shared by several payers is split equally, with the
-odd minor units going to the first members by id so the parts sum exactly back to
-the total. A cost with no payers goes to a **Shared** bucket.
+Costs are attributed to explicit agreement beneficiaries and assets independently
+of who pays or receives. Within an authorized Space, normalized contact addresses
+identify one attribution target. Equal allocation is one explicit allocation
+mode; exact amounts or shares may be supplied by the owner. Each dimension must
+conserve its total, with deterministic minor-unit remainders. A missing dimension
+is unattributed; it is not permission to infer financial responsibility.
 
-### Who pays
+### Financial parties and activity roles
 
-Being linked to a happening is **not** the same as owing money for it.
-calendarius records why each contact is linked — `rolesOfItem` carries a role
-from its closed vocabulary: `participant` (the default), `teacher`, `organizer`,
-`assistant`.
+Being linked to a happening is not the same as owing or receiving money.
+Calendarius activity roles (`participant`, `teacher`, `organizer`, `assistant`)
+remain distinct from agreement roles (`payer`, `receiver`). The family can pay
+for a child while the school receives; the teacher need not be either party.
+The server derives each authorized Space's economic perspective from the agreed
+terms and explicit party association, never from the logged-in user or a contact's
+storage Space. See the architecture annex for sharing and acceptance rules.
 
-> A €40 guitar lesson with one child **and their teacher** linked to it costs
-> that child €40. Splitting it evenly across everyone linked shows €20 each and
-> bills the teacher for the lesson they teach.
-
-The rule, implemented in
-`libs/extensions/budgetus/runtime/src/lib/budget/happening-payers.ts` and applied
-by hosts through `budgetPayerContactIDsFromRelated`:
-
-| roles on the link | pays? |
-|---|---|
-| none at all | **yes** — every happening written before the vocabulary existed |
-| includes `participant` | **yes** |
-| all of them in {`teacher`, `organizer`, `assistant`} | no |
-| anything else (an unknown role, a blank one) | no, **and reported** |
-
-Excluding a contact does **not** reduce the total — it re-splits the same money
-across fewer people. So a wrong exclusion overcharges the others just as a wrong
-inclusion undercharges them, and the rule never guesses: a role this build cannot
-interpret makes its holder a non-payer *and* is reported on every line the
-happening produces (`IProjectedBudgetLineItem.unrecognizedRoleLinks`), so the
-split is visibly incomplete rather than quietly wrong. `participant` beside an
-unknown role still pays — an uninterpretable extra role cannot revoke an explicit
-statement that this person owes a share.
-
-Matching is exact and case-sensitive. The backend stores these lower-case
-literals and refuses anything else, so `Participant` is not a participant with
-unusual capitalisation; it is data no calendarius client wrote.
-
-The rule lives in the projection, never in a host: two implementations of "who
-pays" are two chances for the budget page and the member page to charge different
-people. A host maps records into source items; it does not decide who a cost
-belongs to.
+The legacy `happening-payers.ts` helper uses participant/roleless links for equal
+cost attribution and excludes teacher/organizer/assistant links. Preserve this
+only as a labeled legacy attribution estimate during migration; its historical
+name does not make it evidence of payment liability or agreement acceptance.
+Unknown roles remain disclosed. It must not invent teacher income or overwrite
+explicit agreement allocations. The full backend cutover removes live client
+business calculations and retains the relevant compatibility regression cases.
 
 ### Lines that are shown but not summed
 
@@ -307,6 +294,19 @@ a commitment with `activeToISO` in March
   stops being billed after March, and one with `activeFromISO` in October is not
   billed before October; an annual amount is spread evenly across the clipped
   range.
+### AC: agreed-pricing-option
+
+A happening offers EUR 15 per lesson and EUR 40 per month. Selecting monthly
+for one agreement yields expense EUR 40 for the payer's Space and income EUR 40
+for the authorized receiver's Space, using the same agreement/terms identity.
+Four or five scheduled lessons do not change that monthly amount. A different
+student choosing per-lesson yields EUR 60 or EUR 75 respectively. Catalog-only
+prices and unselected alternatives contribute nothing. Changing the catalog
+does not silently change accepted terms. Effective-dated changes cannot overlap,
+and a contact reference alone cannot grant cross-Space discovery or confirmation.
+The real journey confirms the selection, reloads both authorized perspectives
+and rejects a nonparty's access through the same owner endpoints.
+
 ### AC: real-occurrences
 
 a per-session price costs more in a five-occurrence
@@ -317,8 +317,9 @@ for any commitment and window, the per-month
   figures sum exactly to the window total.
 ### AC: line-identity
 
-a happening with two expense-flagged prices produces two
-  distinct, stable lines per month; unflagged prices produce none.
+two active agreements selecting the same price produce distinct, stable owner
+identities. Two alternative catalog prices alone produce no commitment. Ambiguous
+legacy flags are disclosed, never silently summed or interpreted as agreements.
 ### AC: minor-units-round-trip
 
 `12.34 → 1234 → 12.34` through the edit modal,
@@ -337,19 +338,20 @@ reading participants from a `related` map that has no
   `contactus` key returns no members instead of throwing.
 ### AC: teacher-does-not-pay
 
-a €40 lesson linked to one child and their
-  teacher charges the child €40; add a second child and it is €20 each, teacher
-  or not. A lesson linked only to its teacher shows its full €40 in the
-  **Shared** bucket, split across nobody.
+a teacher activity link alone creates no payer, receiver or income. Explicit
+agreement parties and allocations take precedence. For legacy estimates only,
+participant attribution excludes the teacher and conserves the recorded amount;
+it is labeled estimated attribution, not evidence that a child owes payment.
 ### AC: legacy-links-still-pay
 
-a happening whose contacts carry no
-  `rolesOfItem` at all attributes exactly as it did before roles existed.
+a legacy happening whose contacts carry no `rolesOfItem` retains its previous
+attribution estimate with legacy provenance. This creates no acceptance record
+and cannot override explicit agreement parties or allocations.
 ### AC: unknown-role-never-splits
 
-a contact holding a role outside the
-  vocabulary is excluded from the split and reported on every line the happening
-  produces; a contact holding `participant` beside an unknown role still pays.
+in legacy attribution, an unknown-only role is excluded and disclosed; an
+explicit participant role remains eligible for attribution. Neither case asserts
+payment liability. New agreements use their explicit financial roles.
 ### AC: excluded-not-summed
 
 amountless and unsupported-term lines are visible
