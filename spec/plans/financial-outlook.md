@@ -176,7 +176,8 @@ Budgetus schedule or stored projected transaction.
 **Id:** task-6
 
 **Status:** in_progress
-**Note:** Shared bill source/read design and real two-account shared-Space setup underway; existing owner repayment work remains coordinated dependency.
+**Note:** Real two-account invitation and private-Space isolation browser test passed. Full bill, repayment and Budgetus journey remains in progress; verified owner occurrence identity and unique expected-to-actual replacement are required before acceptance.
+**Evidence:** https://github.com/sneat-co/budgetus/pull/60, https://github.com/sneat-co/sneat-apps/pull/3514
 **Verifies:** budget-projection#ac:shared-expense-semantics, budget-projection#ac:shared-bill-journey
 
 Consume public paid/owed bill projections and authorized Debtus status/activity;
@@ -200,6 +201,17 @@ this expanded journey. Current paid-minus-owed is the original bill balance,
 not a remaining receivable after settlement; current outstanding comes from
 Debtus. Posted-bill corrections remain a separate owner follow-up.
 
+An explicitly source-linked actual bill must replace its covered expectation
+in the effective outlook, while retaining the expected baseline and variance.
+Use the Calendarius-issued occurrence identity within its owning Space and
+happening; never construct or parse that opaque identity in Budgetus or Splitus.
+Only a unique, verified source match may replace an expectation. Unknown,
+ambiguous, or duplicate bill links remain visibly unresolved and prevent a
+claim of a complete combined total. A September bill cannot suppress October's
+commitment. This direct owner-link resolution is required in this slice;
+the broader bank/payment allocation protocol in Task 7 remains future work.
+
+**Annotation Amendment:** actor=codex; at=2026-09-06T11:49:32Z; reason=Record real invitation acceptance and the direct source resolution review gap; before_sha256=516001523354a089305c2f4b0788a9ecfe45e85ba6eb9dcd780f8f0a5a127a92
 ### Task 7: Reconciliation and import-ready effect contracts
 
 **Id:** task-7
