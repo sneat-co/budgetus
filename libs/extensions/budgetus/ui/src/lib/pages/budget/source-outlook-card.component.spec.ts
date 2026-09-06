@@ -259,6 +259,43 @@ describe('SourceOutlookCardComponent', () => {
     expect(sourceItem?.querySelector('ion-button')).toBeNull();
   });
 
+  it('enables first-use target adjustment from the server monthly suggestion', async () => {
+    await TestBed.configureTestingModule({
+      imports: [SourceOutlookCardComponent],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(SourceOutlookCardComponent);
+    const response = responseWithEffectFallback();
+    fixture.componentRef.setInput('spaceID', 'space-1');
+    fixture.componentRef.setInput('outlook', {
+      ...response,
+      details: {
+        items: response.details.items.map((effect) => ({
+          ...effect,
+          currency: undefined,
+          override: {
+            overrideID: 'asset-renewal:asset-1:insurance',
+            suggestedTargetMinor: 12_000,
+            currency: 'EUR' as const,
+            editable: true,
+          },
+        })),
+      },
+    });
+    const edited: IBudgetSourceEffect[] = [];
+    fixture.componentInstance.editEffect.subscribe((effect) =>
+      edited.push(effect),
+    );
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const button = fixture.nativeElement.querySelector(
+      'ion-button',
+    ) as HTMLElement;
+    expect(button.textContent).toContain('Adjust target');
+    button.click();
+    expect(edited).toHaveLength(1);
+  });
+
   it('renders server paid, share and asset allocations independently', async () => {
     await TestBed.configureTestingModule({
       imports: [SourceOutlookCardComponent],

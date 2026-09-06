@@ -333,10 +333,13 @@
               fill="clear"
               slot="end"
               (click)="$event.stopPropagation(); editEffect.emit(effect)"
-            >Adjust target</ion-button
+              >Adjust target</ion-button
             >
           } @else if (effect.override?.editable) {
-            <ion-note slot="end">Target adjustment unavailable</ion-note>
+            <ion-note slot="end"
+              >Target adjustment unavailable:
+              {{ targetUnavailableReason(effect) }}</ion-note
+            >
           }
         </ion-item>
       }

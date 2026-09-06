@@ -8,6 +8,52 @@ import {
 } from './budget-page.component';
 
 describe('BudgetPage override lifecycle', () => {
+  it('seeds first-use editing from the authoritative server monthly suggestion', () => {
+    let opened: unknown;
+    const component = Object.create(BudgetPageComponent.prototype) as {
+      openEditLineItemModal: (item: unknown) => Promise<void>;
+      editSourceEffect: (effect: unknown) => void;
+      presentToast: () => Promise<void>;
+    };
+    component.openEditLineItemModal = async (item: unknown) => {
+      opened = item;
+    };
+    component.presentToast = async () => undefined;
+
+    component.editSourceEffect({
+      effectID: 'calendar-effect',
+      kind: 'expected',
+      resolution: 'expected',
+      source: { happeningID: 'h-1', occurrenceID: 'o-1' },
+      owner: {
+        extensionID: 'calendarius',
+        entityType: 'happening',
+        entityID: 'h-1',
+        spaceID: 'space-1',
+      },
+      override: {
+        overrideID: 'happening:h-1:price-1',
+        suggestedTargetMinor: 4_000,
+        currency: 'EUR',
+        editable: true,
+      },
+      title: 'Music lessons',
+      amountMinor: 1_500,
+      periodStartDate: '2026-09-01',
+      periodEndDate: '2026-09-30',
+      attributionStatus: 'complete',
+    });
+
+    expect(opened).toMatchObject({
+      id: 'happening:h-1:price-1',
+      amount: { currency: 'EUR', value: 4_000 },
+      monthlyAmount: { currency: 'EUR', value: 4_000 },
+    });
+    expect(opened).not.toMatchObject({
+      amount: { value: 1_500 },
+    });
+  });
+
   it('does not save a modal result into a different Space', async () => {
     let currentSpaceID = 'space-a';
     let dismiss!: (result: { data: unknown; role: string }) => void;

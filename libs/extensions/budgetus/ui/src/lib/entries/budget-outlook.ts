@@ -69,6 +69,7 @@ export interface IBudgetSourceAttributionTotals {
   readonly recordedActualMinor?: number;
   readonly effectiveExpenseMinor?: number;
   readonly status: BudgetSourceCompleteness;
+  readonly regularMonthlyMinor?: number;
   readonly months: readonly IBudgetSourcePeriodTotals[];
 }
 
@@ -101,6 +102,10 @@ export interface IBudgetSourceOwner {
 export interface IBudgetSourceOverride {
   readonly overrideID: string;
   readonly currentTargetMinor?: number;
+  /** Server-owned monthly baseline for first use; never one occurrence amount. */
+  readonly suggestedTargetMinor?: number;
+  readonly currency?: BudgetEntryCurrency;
+  readonly unavailableReason?: string;
   readonly editable: boolean;
 }
 
@@ -145,6 +150,7 @@ export interface IBudgetSourceEffect {
   readonly currency?: BudgetEntryCurrency;
   readonly amountMinor?: number;
   readonly expectedMinor?: number;
+  readonly targetExpectedMinor?: number;
   readonly capturedExpectedMinor?: number;
   readonly varianceMinor?: number;
   readonly currentVarianceMinor?: number;
@@ -154,9 +160,11 @@ export interface IBudgetSourceEffect {
   readonly regular?: boolean;
   readonly contactShares?: readonly IBudgetMoneyAllocation[];
   readonly expectedContactShares?: readonly IBudgetMoneyAllocation[];
+  readonly targetExpectedContactShares?: readonly IBudgetMoneyAllocation[];
   readonly contactPayments?: readonly IBudgetMoneyAllocation[];
   readonly assetShares?: readonly IBudgetMoneyAllocation[];
   readonly expectedAssetShares?: readonly IBudgetMoneyAllocation[];
+  readonly targetExpectedAssetShares?: readonly IBudgetMoneyAllocation[];
   readonly attributionStatus: string;
   readonly contactAttributionStatus?: string;
   readonly assetAttributionStatus?: string;

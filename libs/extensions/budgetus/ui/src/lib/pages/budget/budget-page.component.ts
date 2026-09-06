@@ -542,13 +542,15 @@ export class BudgetPageComponent extends SpaceBaseComponent {
 
   protected editSourceEffect(effect: IBudgetSourceEffect): void {
     const overrideID = effect.override?.overrideID;
-    const currency = effect.currency;
-    const currentTargetMinor = effect.override?.currentTargetMinor;
+    const currency = effect.override?.currency ?? effect.currency;
+    const targetMinor =
+      effect.override?.currentTargetMinor ??
+      effect.override?.suggestedTargetMinor;
     if (
       !overrideID ||
       !effect.override?.editable ||
       !currency ||
-      currentTargetMinor === undefined
+      targetMinor === undefined
     ) {
       void this.presentToast(
         'Target adjustment is unavailable until a reliable monthly amount is known',
@@ -560,8 +562,10 @@ export class BudgetPageComponent extends SpaceBaseComponent {
       id: overrideID,
       title: effect.title,
       dateISO: effect.basisDate || effect.periodStartDate,
-      amount: { currency, value: currentTargetMinor },
-      targetAmount: { currency, value: currentTargetMinor },
+      amount: { currency, value: targetMinor },
+      ...(effect.override.currentTargetMinor === undefined
+        ? { monthlyAmount: { currency, value: targetMinor } }
+        : { targetAmount: { currency, value: targetMinor } }),
       source:
         effect.owner.extensionID === 'assetus' ? 'asset-renewal' : 'happening',
       ...(effect.amountMinor === undefined
@@ -581,9 +585,15 @@ export class BudgetPageComponent extends SpaceBaseComponent {
       return;
     }
     let relativeURL: string | undefined;
-    if (owner.extensionID === 'calendarius' && owner.entityType === 'happening') {
+    if (
+      owner.extensionID === 'calendarius' &&
+      owner.entityType === 'happening'
+    ) {
       relativeURL = `happening/${encodeURIComponent(owner.entityID)}`;
-    } else if (owner.extensionID === 'assetus' && owner.entityType === 'asset') {
+    } else if (
+      owner.extensionID === 'assetus' &&
+      owner.entityType === 'asset'
+    ) {
       relativeURL = `asset/${encodeURIComponent(owner.entityID)}`;
     } else if (owner.extensionID === 'splitus' && owner.entityType === 'bill') {
       relativeURL = `bill/${encodeURIComponent(owner.entityID)}`;

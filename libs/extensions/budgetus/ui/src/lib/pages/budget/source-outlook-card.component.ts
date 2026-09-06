@@ -75,8 +75,16 @@ export class SourceOutlookCardComponent {
   protected canAdjustTarget(effect: IBudgetSourceEffect): boolean {
     return (
       effect.override?.editable === true &&
-      effect.override.currentTargetMinor !== undefined &&
-      effect.currency !== undefined
+      (effect.override.currentTargetMinor !== undefined ||
+        effect.override.suggestedTargetMinor !== undefined) &&
+      (effect.override.currency !== undefined || effect.currency !== undefined)
+    );
+  }
+
+  protected targetUnavailableReason(effect: IBudgetSourceEffect): string {
+    return (
+      effect.override?.unavailableReason ||
+      'A reliable monthly amount and currency are not available yet'
     );
   }
 
