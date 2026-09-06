@@ -1,6 +1,6 @@
 {
   "name": "@sneat/extension-budgetus-ui",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "peerDependencies": {
     "@angular/common": ">=22.0.0 <23.0.0",
     "@angular/core": ">=22.0.0 <23.0.0",
@@ -8,7 +8,9 @@
     "@angular/forms": ">=22.0.0 <23.0.0",
     "@ionic/angular": ">=9.0.0 <10.0.0",
     "@ionic/core": ">=9.0.0 <10.0.0",
+    "firebase": "*",
     "rxjs": "^7.0.0",
+    "@sneat/api": "^0.27.0",
     "@sneat/auth-core": "^0.27.0",
     "@sneat/auth-models": "^0.27.0",
     "@sneat/auth-ui": "^0.27.0",
@@ -21,6 +23,7 @@
     "@sneat/space-services": "^0.27.0",
     "@sneat/ui": "^0.27.0",
     "@sneat/extension-budgetus-contract": ">=0.2.4 <0.3.0",
+    "@sneat/extension-contactus-contract": "^0.12.8",
     "@sneat/extension-contactus": "^0.14.6",
     "@sneat/extension-contactus-ui": "^0.14.6"
   },

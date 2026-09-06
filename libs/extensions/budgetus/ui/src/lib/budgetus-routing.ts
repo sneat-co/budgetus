@@ -15,6 +15,30 @@ export const budgetusRoutes: Route[] = [
       ),
   },
   {
+    path: 'new-entry',
+    data: { title: 'Add known item' },
+    loadComponent: () =>
+      import('./pages/budget-entry/budget-entry-form-page.component').then(
+        (m) => m.BudgetEntryFormPageComponent,
+      ),
+  },
+  {
+    path: 'entry/:entryID/edit',
+    data: { title: 'Correct known item' },
+    loadComponent: () =>
+      import('./pages/budget-entry/budget-entry-form-page.component').then(
+        (m) => m.BudgetEntryFormPageComponent,
+      ),
+  },
+  {
+    path: 'entry/:entryID',
+    data: { title: 'Known item' },
+    loadComponent: () =>
+      import('./pages/budget-entry/budget-entry-page.component').then(
+        (m) => m.BudgetEntryPageComponent,
+      ),
+  },
+  {
     path: 'lists',
     data: { title: 'Lists' },
     // canActivate: [AuthGuard],

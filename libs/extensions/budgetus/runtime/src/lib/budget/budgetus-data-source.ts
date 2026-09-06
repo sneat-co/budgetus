@@ -11,7 +11,7 @@ import {
  * The seam between the budget projection and wherever the real commitments live.
  *
  * An abstract class rather than an InjectionToken so it doubles as its own DI
- * token. `provideBudgetus()` binds it to {@link DemoBudgetusDataSource}; a host
+ * token. `provideBudgetus()` binds it to {@link UnconfiguredBudgetusDataSource}; a host
  * app that has assetus/calendarius services overrides the binding:
  *
  * ```ts
@@ -28,6 +28,8 @@ import {
  * the standalone budgetus-app.
  */
 export abstract class BudgetusDataSource {
+  readonly sourceStatus: BudgetusSourceStatus = 'complete';
+  readonly configured: boolean = true;
   abstract getAssetRenewals(
     space: ISpaceContext,
     window: IBudgetWindow,
@@ -41,6 +43,21 @@ export abstract class BudgetusDataSource {
     space: ISpaceContext,
     window: IBudgetWindow,
   ): Observable<IHappeningSourceItem[]>;
+}
+export type BudgetusSourceStatus =
+  'complete' | 'partial' | 'unavailable' | 'unsupported';
+
+/** Honest default for a host that has not wired source-extension projections. */
+@Injectable()
+export class UnconfiguredBudgetusDataSource extends BudgetusDataSource {
+  override readonly sourceStatus = 'unsupported' as const;
+  override readonly configured = false;
+  getAssetRenewals(): Observable<IAssetRenewalSourceItem[]> {
+    return of([]);
+  }
+  getHappenings(): Observable<IHappeningSourceItem[]> {
+    return of([]);
+  }
 }
 
 function isoDateInDays(days: number): string {
@@ -85,8 +102,8 @@ function nextYearlyOccurrenceISO(monthDay: string): string {
  * Demo fixtures, so the budget page renders end-to-end in the standalone
  * budgetus-app without a live backend.
  *
- * This is bound by `provideBudgetus()` and is NOT what sneat.app uses — the host
- * overrides the binding with a real data source.
+ * Exported for development stories only. Shipped apps must explicitly opt in;
+ * `provideBudgetus()` uses the honest unconfigured source.
  */
 @Injectable()
 export class DemoBudgetusDataSource extends BudgetusDataSource {
