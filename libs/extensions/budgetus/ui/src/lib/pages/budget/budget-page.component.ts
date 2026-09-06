@@ -43,10 +43,15 @@ import {
   IBudgetOverridePatch,
   IBudgetRollup,
   IBudgetusService,
+  IMoney,
   IMemberBudgetTotals,
   maskSurpriseLineItems,
   SHARED_BUDGET_MEMBER_ID,
 } from '@sneat/extension-budgetus-contract';
+import {
+  CONTACTUS_SPACE_SERVICE,
+  IContactWithBrief,
+} from '@sneat/extension-contactus-contract';
 import {
   SpaceBaseComponent,
   SpaceComponentBaseParams,
@@ -87,6 +92,29 @@ type SourceAwareBudgetLine = IBudgetLineItem & {
   readonly occurrenceProvenance?: BudgetOccurrenceView;
   readonly relatedAssets?: readonly BudgetRelatedAssetView[];
 };
+interface BudgetActualBillParticipantView {
+  readonly memberID: string;
+  readonly paid: IMoney;
+  readonly owed: IMoney;
+  readonly initialReceivable: IMoney;
+  readonly initialPayable: IMoney;
+  readonly outstandingReceivable?: IMoney;
+  readonly outstandingPayable?: IMoney;
+}
+interface BudgetActualBillView {
+  readonly billID: string;
+  readonly title: string;
+  readonly actualAmount: IMoney;
+  readonly participants: readonly BudgetActualBillParticipantView[];
+  readonly settlementStatus?: 'unsettled' | 'part_settled' | 'settled';
+  readonly recurringSource?: {
+    readonly happeningID: string;
+    readonly occurrenceID: string;
+    readonly capturedExpectedAmount?: IMoney;
+    readonly variance?: IMoney;
+  };
+  readonly relatedAssets?: readonly BudgetRelatedAssetView[];
+}
 
 // The Budget tab: a read-only rollup of derived budget lines (asset renewals +
 // priced happenings), segregated per currency, grouped by month, and broken down
@@ -146,6 +174,7 @@ export class BudgetPageComponent extends SpaceBaseComponent {
   private readonly modalCtrl = inject(ModalController);
   private readonly toastCtrl = inject(ToastController);
   private readonly entryStore = inject(BudgetEntryStore);
+  private readonly contactusSpaceService = inject(CONTACTUS_SPACE_SERVICE);
 
   protected readonly $rollup = signal<IBudgetRollup | undefined>(undefined);
   protected readonly $error = signal<Error | undefined>(undefined);
@@ -153,6 +182,9 @@ export class BudgetPageComponent extends SpaceBaseComponent {
   protected readonly $entriesTruncated = signal(false);
   protected readonly $entriesError = signal<Error | undefined>(undefined);
   protected readonly $assets = signal<readonly IBudgetAttributionOption[]>([]);
+  protected readonly $contactNames = signal<Readonly<Record<string, string>>>(
+    {},
+  );
   protected readonly $hasSourceFacts = computed(
     () =>
       !!this.$rollup()?.byCurrency.length ||
@@ -172,6 +204,16 @@ export class BudgetPageComponent extends SpaceBaseComponent {
       ? statuses
       : [{ sourceID: 'calendarius-happenings', state: this.sourceStatus }];
   });
+  protected readonly $actualBills = computed<readonly BudgetActualBillView[]>(
+    () =>
+      (
+        this.$rollup() as
+          | (IBudgetRollup & {
+              readonly actualBills?: readonly BudgetActualBillView[];
+            })
+          | undefined
+      )?.actualBills ?? [],
+  );
   protected readonly outlookFromMonth = currentMonthISO();
   protected readonly outlookMonths = 3;
   protected readonly $manualOutlook = computed<IBudgetEntryCurrencyOutlook[]>(
@@ -220,6 +262,7 @@ export class BudgetPageComponent extends SpaceBaseComponent {
   private budgetSub?: Subscription;
   private entriesSub?: Subscription;
   private assetsSub?: Subscription;
+  private contactsSub?: Subscription;
 
   constructor() {
     super();
@@ -232,16 +275,26 @@ export class BudgetPageComponent extends SpaceBaseComponent {
     this.budgetSub?.unsubscribe();
     this.entriesSub?.unsubscribe();
     this.assetsSub?.unsubscribe();
+    this.contactsSub?.unsubscribe();
     this.$rollup.set(undefined);
     this.$error.set(undefined);
     if (!spaceID) {
       this.$assets.set([]);
+      this.$contactNames.set({});
       return;
     }
     this.$entries.set(undefined);
     this.$entriesTruncated.set(false);
     this.$entriesError.set(undefined);
     this.$assets.set([]);
+    this.$contactNames.set({});
+    this.contactsSub = this.contactusSpaceService
+      .watchContactBriefs(spaceID)
+      .pipe(this.takeUntilDestroyed())
+      .subscribe({
+        next: (contacts) => this.$contactNames.set(contactNames(contacts)),
+        error: () => this.$contactNames.set({}),
+      });
     this.assetsSub = this.entryStore
       .watchAssets(spaceID)
       .pipe(this.takeUntilDestroyed())
@@ -335,7 +388,9 @@ export class BudgetPageComponent extends SpaceBaseComponent {
       ? 'Calendar happenings'
       : sourceID === 'assetus-renewals'
         ? 'Asset renewals'
-        : sourceID;
+        : sourceID === 'splitus-bills'
+          ? 'Shared bills'
+          : sourceID;
   }
 
   protected occurrence(
@@ -361,6 +416,33 @@ export class BudgetPageComponent extends SpaceBaseComponent {
 
   protected assetUrl(assetID: string): string {
     return this.spacePageUrl(`asset/${assetID}`);
+  }
+
+  protected actualBillAssets(
+    bill: BudgetActualBillView,
+  ): readonly { readonly id: string; readonly title: string }[] {
+    const assets = new Map(
+      this.$assets().map((asset) => [asset.id, asset.title]),
+    );
+    const spaceID = this.$spaceID();
+    return (bill.relatedAssets ?? [])
+      .filter((asset) => !asset.spaceID || asset.spaceID === spaceID)
+      .map((asset) => ({
+        id: asset.assetID,
+        title: assets.get(asset.assetID) ?? asset.assetID,
+      }));
+  }
+
+  protected contactName(contactID: string): string {
+    return this.$contactNames()[contactID] || contactID;
+  }
+
+  protected settlementUrl(): string {
+    return this.spacePageUrl('source-obligations');
+  }
+
+  protected settlementParams(billID: string): Readonly<Record<string, string>> {
+    return { sourceNamespace: 'splitus', sourceRecordID: billID };
   }
 
   protected iconFor(item: IBudgetLineItem): string {
@@ -420,6 +502,17 @@ export class BudgetPageComponent extends SpaceBaseComponent {
     });
     await toast.present();
   }
+}
+
+export function contactNames(
+  contacts: readonly IContactWithBrief[],
+): Readonly<Record<string, string>> {
+  return Object.fromEntries(
+    contacts.map(({ id, brief }) => [
+      id,
+      brief.shortTitle?.trim() || brief.title?.trim() || id,
+    ]),
+  );
 }
 
 function currentMonthISO(): string {

@@ -118,6 +118,155 @@
       </ion-card>
     }
   }
+  @if ($actualBills().length) {
+    <ion-card>
+      <ion-card-header>
+        <ion-card-title>Recorded shared bills</ion-card-title>
+        <ion-card-subtitle>
+          Whole Space cost, shares and settlements are shown separately
+        </ion-card-subtitle>
+      </ion-card-header>
+      <ion-list>
+        @for (bill of $actualBills(); track bill.billID) {
+          <ion-item-group>
+            <ion-item-divider color="light">
+              <ion-label
+                ><b>{{ bill.title }}</b></ion-label
+              >
+              <ion-note slot="end">{{
+                bill.actualAmount.value
+                  | decimal64p2
+                  | currency: bill.actualAmount.currency
+              }}</ion-note>
+            </ion-item-divider>
+            <ion-item lines="none">
+              <ion-label>
+                <b>Recorded whole Space cost</b>
+                <p>This cost is counted once for the Space.</p>
+                @if (
+                  bill.recurringSource?.capturedExpectedAmount;
+                  as expected
+                ) {
+                  <p>
+                    Expected when recorded:
+                    {{
+                      expected.value | decimal64p2 | currency: expected.currency
+                    }}
+                    @if (bill.recurringSource.variance; as variance) {
+                      · variance
+                      {{
+                        variance.value
+                          | decimal64p2
+                          | currency: variance.currency
+                      }}
+                    }
+                  </p>
+                }
+              </ion-label>
+            </ion-item>
+            @for (
+              participant of bill.participants;
+              track participant.memberID
+            ) {
+              <ion-item>
+                <ion-icon name="person-outline" slot="start" color="medium" />
+                <ion-label>
+                  {{ contactName(participant.memberID) }}
+                  <p>
+                    Paid
+                    {{
+                      participant.paid.value
+                        | decimal64p2
+                        | currency: participant.paid.currency
+                    }}
+                    · share
+                    {{
+                      participant.owed.value
+                        | decimal64p2
+                        | currency: participant.owed.currency
+                    }}
+                  </p>
+                  @if (participant.initialReceivable.value) {
+                    <p>
+                      Original receivable
+                      {{
+                        participant.initialReceivable.value
+                          | decimal64p2
+                          | currency: participant.initialReceivable.currency
+                      }}
+                      @if (participant.outstandingReceivable; as outstanding) {
+                        · outstanding
+                        {{
+                          outstanding.value
+                            | decimal64p2
+                            | currency: outstanding.currency
+                        }}
+                      }
+                    </p>
+                  }
+                  @if (participant.initialPayable.value) {
+                    <p>
+                      Original payable
+                      {{
+                        participant.initialPayable.value
+                          | decimal64p2
+                          | currency: participant.initialPayable.currency
+                      }}
+                      @if (participant.outstandingPayable; as outstanding) {
+                        · outstanding
+                        {{
+                          outstanding.value
+                            | decimal64p2
+                            | currency: outstanding.currency
+                        }}
+                      }
+                    </p>
+                  }
+                </ion-label>
+              </ion-item>
+            }
+            @for (asset of actualBillAssets(bill); track asset.id) {
+              <ion-item
+                [routerLink]="assetUrl(asset.id)"
+                button="true"
+                detail="true"
+              >
+                <ion-icon name="home-outline" slot="start" color="medium" />
+                <ion-label
+                  >Related property or asset
+                  <p>{{ asset.title }}</p></ion-label
+                >
+              </ion-item>
+            }
+            @if (bill.settlementStatus) {
+              <ion-item
+                [routerLink]="settlementUrl()"
+                [queryParams]="settlementParams(bill.billID)"
+                button="true"
+                detail="true"
+              >
+                <ion-icon
+                  name="swap-horizontal-outline"
+                  slot="start"
+                  color="medium"
+                />
+                <ion-label>
+                  Debt settlement
+                  <p>
+                    {{
+                      bill.settlementStatus === 'settled'
+                        ? 'Settled; repayment is not income.'
+                        : 'Open in Debtus. Repayment will reduce the balance, not create income.'
+                    }}
+                  </p>
+                </ion-label>
+              </ion-item>
+            }
+          </ion-item-group>
+        }
+      </ion-list>
+    </ion-card>
+  }
   <!-- One block per currency. Amounts are NEVER summed across currencies. -->
   @for (currency of $currencies(); track currency.currency) {
     <ion-card>
