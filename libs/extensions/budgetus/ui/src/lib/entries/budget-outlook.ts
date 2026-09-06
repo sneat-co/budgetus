@@ -42,18 +42,129 @@ export interface IBudgetOutlookSourceStatus {
   readonly reason?: string;
 }
 
+export type BudgetSourceCompleteness = 'complete' | 'incomplete';
+
+export interface IBudgetSourcePeriodTotals {
+  readonly monthISO: string;
+  readonly knownExpectedMinor?: number;
+  readonly recordedActualMinor: number;
+  readonly effectiveExpenseMinor?: number;
+  readonly status: BudgetSourceCompleteness;
+}
+
+export interface IBudgetSourceAttributionTotals {
+  readonly id: string;
+  readonly knownExpectedMinor?: number;
+  readonly recordedActualMinor: number;
+  readonly effectiveExpenseMinor?: number;
+  readonly status: BudgetSourceCompleteness;
+  readonly months: readonly IBudgetSourcePeriodTotals[];
+}
+
+export interface IBudgetSourceCurrencyOutlook {
+  readonly currency: BudgetEntryCurrency;
+  readonly knownExpectedMinor?: number;
+  readonly recordedActualMinor: number;
+  readonly effectiveExpenseMinor?: number;
+  readonly status: BudgetSourceCompleteness;
+  readonly regularMonthlyMinor?: number;
+  readonly mostExpensiveMonthISO?: string;
+  readonly months: readonly IBudgetSourcePeriodTotals[];
+  readonly contacts: readonly IBudgetSourceAttributionTotals[];
+  readonly assets: readonly IBudgetSourceAttributionTotals[];
+}
+
+export interface IBudgetSourceIdentity {
+  readonly happeningID: string;
+  readonly occurrenceID: string;
+  readonly priceID?: string;
+}
+
+export interface IBudgetSourceOwner {
+  readonly extensionID: string;
+  readonly entityType: string;
+  readonly entityID: string;
+  readonly spaceID: string;
+}
+
+export interface IBudgetSourceOverride {
+  readonly overrideID: string;
+  readonly currentTargetMinor?: number;
+  readonly editable: boolean;
+}
+
+export interface IBudgetMoneyAllocation {
+  readonly id: string;
+  readonly amountMinor: number;
+}
+
+export interface IBudgetDebtusObligation {
+  readonly lineID: string;
+  readonly debtorContactID: string;
+  readonly creditorContactID: string;
+  readonly currency: BudgetEntryCurrency;
+  readonly principalAmount: string;
+  readonly outstandingAmount: string;
+  readonly repaidAmount: string;
+  readonly creditAmount: string;
+  readonly status: string;
+}
+
+export interface IBudgetDebtusStatus {
+  readonly status: string;
+  readonly obligations: readonly IBudgetDebtusObligation[];
+  readonly settlementTarget: {
+    readonly route: string;
+    readonly spaceID: string;
+    readonly sourceNamespace: string;
+    readonly sourceRecordID: string;
+    readonly lineID?: string;
+  };
+}
+
+export interface IBudgetSourceEffect {
+  readonly effectID: string;
+  readonly kind: 'expected' | 'actual';
+  readonly resolution: string;
+  readonly source: IBudgetSourceIdentity;
+  readonly owner: IBudgetSourceOwner;
+  readonly override?: IBudgetSourceOverride;
+  readonly billID?: string;
+  readonly title: string;
+  readonly currency?: BudgetEntryCurrency;
+  readonly amountMinor?: number;
+  readonly expectedMinor?: number;
+  readonly capturedExpectedMinor?: number;
+  readonly varianceMinor?: number;
+  readonly currentVarianceMinor?: number;
+  readonly periodStartDate: string;
+  readonly periodEndDate: string;
+  readonly basisDate?: string;
+  readonly regular?: boolean;
+  readonly contactShares?: readonly IBudgetMoneyAllocation[];
+  readonly expectedContactShares?: readonly IBudgetMoneyAllocation[];
+  readonly contactPayments?: readonly IBudgetMoneyAllocation[];
+  readonly assetShares?: readonly IBudgetMoneyAllocation[];
+  readonly expectedAssetShares?: readonly IBudgetMoneyAllocation[];
+  readonly attributionStatus: string;
+  readonly sourceAttributionBasis?:
+    'captured_at_acceptance' | 'current_owner_fallback';
+  readonly unknownRoleLinks?: readonly string[];
+  readonly debtus?: IBudgetDebtusStatus;
+}
+
 export interface IBudgetOutlookResponse {
   readonly fromMonthISO: string;
   readonly months: number;
   readonly manualOutlook: readonly IBudgetManualCurrencyOutlook[];
   readonly sourceOutlook: {
-    readonly byCurrency: readonly unknown[];
+    readonly byCurrency: readonly IBudgetSourceCurrencyOutlook[];
     readonly sourceStatuses: readonly IBudgetOutlookSourceStatus[];
-    readonly actualBills: readonly unknown[];
-    readonly topExpenses: readonly unknown[];
+    readonly actualBills: readonly IBudgetSourceEffect[];
+    readonly topExpenses: readonly IBudgetSourceEffect[];
   };
   readonly details: {
-    readonly items: readonly unknown[];
+    readonly items: readonly IBudgetSourceEffect[];
     readonly nextCursor?: string;
   };
 }

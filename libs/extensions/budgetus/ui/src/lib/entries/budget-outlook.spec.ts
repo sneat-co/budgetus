@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  IBudgetSourceEffect,
   IBudgetOutlookResponse,
   manualOutlookFromResponse,
 } from './budget-outlook';
@@ -28,7 +29,10 @@ describe('manualOutlookFromResponse', () => {
         actualBills: [],
         topExpenses: [],
       },
-      details: { items, nextCursor: 'opaque' },
+      details: {
+        items: items as readonly IBudgetSourceEffect[],
+        nextCursor: 'opaque',
+      },
     });
 
     expect(manualOutlookFromResponse(response([]))).toBe(manualOutlook);

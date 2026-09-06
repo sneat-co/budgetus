@@ -1,4 +1,4 @@
-import { CurrencyPipe } from '@angular/common';
+import { CurrencyPipe, DatePipe } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -65,6 +65,7 @@ import {
   IBudgetEntry,
   IBudgetManualCurrencyOutlook,
   IBudgetOutlookResponse,
+  BudgetOutlookService,
   manualOutlookFromResponse,
 } from '../../entries';
 
@@ -136,6 +137,7 @@ export interface BudgetProjectionResolutionView {
   templateUrl: './budget-page.component.html',
   imports: [
     CurrencyPipe,
+    DatePipe,
     Decimal64p2Pipe,
     RouterLink,
     IonHeader,
@@ -181,6 +183,7 @@ export class BudgetPageComponent extends SpaceBaseComponent {
   private readonly modalCtrl = inject(ModalController);
   private readonly toastCtrl = inject(ToastController);
   private readonly entryStore = inject(BudgetEntryStore);
+  private readonly outlookService = inject(BudgetOutlookService);
   private readonly contactusSpaceService = inject(CONTACTUS_SPACE_SERVICE);
 
   protected readonly $rollup = signal<IBudgetRollup | undefined>(undefined);
@@ -192,6 +195,7 @@ export class BudgetPageComponent extends SpaceBaseComponent {
     undefined,
   );
   protected readonly $outlookError = signal<Error | undefined>(undefined);
+  protected readonly $outlookRefreshedAt = signal<Date | undefined>(undefined);
   protected readonly $assets = signal<readonly IBudgetAttributionOption[]>([]);
   protected readonly $contactNames = signal<Readonly<Record<string, string>>>(
     {},
@@ -238,6 +242,11 @@ export class BudgetPageComponent extends SpaceBaseComponent {
       !!this.$spaceID() &&
       this.$outlook() === undefined &&
       !this.$outlookError(),
+  );
+  protected readonly $manualSourceStatus = computed(() =>
+    this.$outlook()?.sourceOutlook.sourceStatuses.find(
+      ({ source }) => source === 'budgetus_entries',
+    ),
   );
   // Canonical tri-state formula (sneat-specs states.md): loading is "space
   // known, rollup not arrived yet, no error" — distinct from "loaded, empty".
@@ -287,6 +296,14 @@ export class BudgetPageComponent extends SpaceBaseComponent {
       .subscribe((spaceID) => this.loadBudget(spaceID));
   }
 
+  ionViewWillEnter(): void {
+    const spaceID = this.$spaceID();
+    if (!spaceID || this.$outlook() === undefined) return;
+    this.$outlook.set(undefined);
+    this.$outlookError.set(undefined);
+    void this.loadOutlook(spaceID, ++this.outlookGeneration);
+  }
+
   private loadBudget(spaceID: string | undefined): void {
     this.budgetSub?.unsubscribe();
     this.entriesSub?.unsubscribe();
@@ -296,6 +313,7 @@ export class BudgetPageComponent extends SpaceBaseComponent {
     this.$error.set(undefined);
     this.$outlook.set(undefined);
     this.$outlookError.set(undefined);
+    this.$outlookRefreshedAt.set(undefined);
     this.$entries.set(undefined);
     this.$entriesTruncated.set(false);
     this.$entriesError.set(undefined);
@@ -356,7 +374,7 @@ export class BudgetPageComponent extends SpaceBaseComponent {
     generation: number,
   ): Promise<void> {
     try {
-      const outlook = await this.entryStore.getOutlook({
+      const outlook = await this.outlookService.get({
         spaceID,
         fromMonthISO: this.outlookFromMonth,
         months: this.outlookMonths,
@@ -365,6 +383,7 @@ export class BudgetPageComponent extends SpaceBaseComponent {
       if (generation !== this.outlookGeneration || spaceID !== this.$spaceID())
         return;
       this.$outlook.set(outlook);
+      this.$outlookRefreshedAt.set(new Date());
     } catch (err) {
       if (generation !== this.outlookGeneration || spaceID !== this.$spaceID())
         return;

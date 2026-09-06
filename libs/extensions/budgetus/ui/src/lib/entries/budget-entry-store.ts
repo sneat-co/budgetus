@@ -18,10 +18,6 @@ import {
   IPreviewBudgetEntryAllocationsRequest,
   IPreviewBudgetEntryAllocationsResponse,
 } from './budget-entry';
-import {
-  IBudgetOutlookRequest,
-  IBudgetOutlookResponse,
-} from './budget-outlook';
 
 export interface IBudgetEntryPage<T> {
   readonly items: readonly T[];
@@ -164,15 +160,6 @@ export class BudgetEntryStore extends ModuleSpaceItemService<
     return firstValueFrom(
       this.sneatApiService.post<IPreviewBudgetEntryAllocationsResponse>(
         'budgetus/entries_allocations_preview',
-        request,
-      ),
-    );
-  }
-
-  getOutlook(request: IBudgetOutlookRequest): Promise<IBudgetOutlookResponse> {
-    return firstValueFrom(
-      this.sneatApiService.post<IBudgetOutlookResponse>(
-        'budgetus/outlook',
         request,
       ),
     );

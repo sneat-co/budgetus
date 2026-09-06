@@ -43,6 +43,12 @@
         This is a view of the facts recorded so far, not a bank balance or a
         complete account of spending.
       </p>
+      @if ($outlookRefreshedAt(); as refreshedAt) {
+        <p>
+          Summary refreshed {{ refreshedAt | date: 'mediumTime' }}. Reopen or
+          retry this page to include changes made by other members.
+        </p>
+      }
       <ion-button [routerLink]="spacePageUrl('new-entry')"
         ><ion-icon name="add-outline" slot="start" />Add known income or
         expense</ion-button
@@ -524,6 +530,23 @@
       ></ion-card
     >
   } @else {
+    @if ($manualSourceStatus(); as status) {
+      @if (status.status !== 'complete') {
+        <ion-card color="warning">
+          <ion-card-header>
+            <ion-card-title>Known entries are incomplete</ion-card-title>
+          </ion-card-header>
+          <ion-card-content>
+            The server could not include every known entry in this summary.
+            @if (status.reason === 'record_limit') {
+              The bounded record limit was reached. No partial total is shown.
+            } @else if (status.reason) {
+              Reason: {{ status.reason }}.
+            }
+          </ion-card-content>
+        </ion-card>
+      }
+    }
     @for (currency of $manualOutlook(); track currency.currency) {
       <ion-card
         ><ion-card-header
@@ -604,6 +627,14 @@
           >
         </ion-list></ion-card
       >
+    } @empty {
+      @if ($manualSourceStatus()?.status === 'complete') {
+        <ion-card>
+          <ion-card-content>
+            No known manual income or expenses are recorded for this window.
+          </ion-card-content>
+        </ion-card>
+      }
     }
     <ion-card
       ><ion-list>
