@@ -159,25 +159,3 @@ export function computeEntryOutlook(
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([currency, states]) => ({ currency, ...states }));
 }
-export function assertAllocations(
-  amountMinor: number,
-  allocations: readonly { id: string; amountMinor: number }[] | undefined,
-  label: string,
-): void {
-  if (!allocations?.length) return;
-  const ids = new Set<string>();
-  let sum = 0;
-  for (const allocation of allocations) {
-    if (!allocation.id.trim() || ids.has(allocation.id))
-      throw new Error(`${label} allocations need unique IDs`);
-    ids.add(allocation.id);
-    assertValidAmountMinor(allocation.amountMinor);
-    sum += allocation.amountMinor;
-    if (!Number.isSafeInteger(sum))
-      throw new Error(
-        `${label} allocation total exceeds the safe integer range`,
-      );
-  }
-  if (sum !== amountMinor)
-    throw new Error(`${label} allocations must total the entry amount`);
-}

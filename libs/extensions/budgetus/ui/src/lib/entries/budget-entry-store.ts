@@ -15,6 +15,8 @@ import {
   IBudgetEntryRevisionDbo,
   ISaveBudgetEntryRequest,
   ISaveBudgetEntryResponse,
+  IPreviewBudgetEntryAllocationsRequest,
+  IPreviewBudgetEntryAllocationsResponse,
 } from './budget-entry';
 
 export interface IBudgetEntryPage<T> {
@@ -148,6 +150,16 @@ export class BudgetEntryStore extends ModuleSpaceItemService<
     return firstValueFrom(
       this.sneatApiService.post<ISaveBudgetEntryResponse>(
         'budgetus/entries_save',
+        request,
+      ),
+    );
+  }
+  previewAllocations(
+    request: IPreviewBudgetEntryAllocationsRequest,
+  ): Promise<IPreviewBudgetEntryAllocationsResponse> {
+    return firstValueFrom(
+      this.sneatApiService.post<IPreviewBudgetEntryAllocationsResponse>(
+        'budgetus/entries_allocations_preview',
         request,
       ),
     );

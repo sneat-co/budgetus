@@ -68,6 +68,37 @@ export interface ISaveBudgetEntryResponse {
   readonly updatedAt: string;
 }
 
+export type BudgetEntryAllocationStrategy =
+  'none' | 'equal' | 'preserved_proportion';
+export interface IPreviewBudgetEntryAllocationsRequest {
+  readonly spaceID: string;
+  readonly entryID: string;
+  readonly expectedRevision: number;
+  readonly amountMinor: number;
+  readonly currency: BudgetEntryCurrency;
+  readonly contactIDs?: readonly string[];
+  readonly assetIDs?: readonly string[];
+  readonly intent?: {
+    readonly previousAmountMinor: number;
+    readonly contacts?: readonly IBudgetEntryAllocation[];
+    readonly assets?: readonly IBudgetEntryAllocation[];
+  };
+}
+export interface IPreviewBudgetEntryAllocationsResponse {
+  readonly entryID: string;
+  readonly basedOnRevision: number;
+  readonly amountMinor: number;
+  readonly currency: BudgetEntryCurrency;
+  readonly allocations: {
+    readonly contacts?: readonly IBudgetEntryAllocation[];
+    readonly assets?: readonly IBudgetEntryAllocation[];
+  };
+  readonly strategies: {
+    readonly contacts: BudgetEntryAllocationStrategy;
+    readonly assets: BudgetEntryAllocationStrategy;
+  };
+}
+
 export function canManageBudgetEntries(roles: readonly string[]): boolean {
   return roles.some((role) => role === 'owner' || role === 'admin');
 }

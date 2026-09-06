@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  assertAllocations,
   computeEntryOutlook,
   entryOccurrenceDates,
   parseMajorAmountToMinor,
@@ -108,30 +107,5 @@ describe('budget entry forecast', () => {
     expect(() =>
       entryOccurrenceDates(entry({ startDate: '1899-12-01' }), '2026-01', 1),
     ).toThrow();
-  });
-  it('requires each attribution dimension to total exactly', () => {
-    expect(() =>
-      assertAllocations(
-        4000,
-        [
-          { id: 'a', amountMinor: 2000 },
-          { id: 'b', amountMinor: 2000 },
-        ],
-        'Contact',
-      ),
-    ).not.toThrow();
-    expect(() =>
-      assertAllocations(4000, [{ id: 'a', amountMinor: 1000 }], 'Contact'),
-    ).toThrow('must total');
-    expect(() =>
-      assertAllocations(
-        Number.MAX_SAFE_INTEGER,
-        [
-          { id: 'a', amountMinor: Number.MAX_SAFE_INTEGER },
-          { id: 'b', amountMinor: 1 },
-        ],
-        'Contact',
-      ),
-    ).toThrow('safe integer');
   });
 });

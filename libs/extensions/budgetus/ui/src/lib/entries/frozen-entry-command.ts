@@ -19,6 +19,15 @@ export class FrozenEntryCommand<TRequest, TResponse> {
     return response;
   }
 
+  async retry(
+    sender: (request: TRequest) => Promise<TResponse>,
+  ): Promise<TResponse> {
+    if (!this.request) throw new Error('There is no frozen request to retry');
+    const response = await sender(this.request);
+    this.request = undefined;
+    return response;
+  }
+
   clear(): void {
     this.request = undefined;
   }

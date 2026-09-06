@@ -2,4 +2,4 @@ export * from './budget-entry';
 export * from './budget-entry-forecast';
 export * from './budget-entry-store';
 export * from './frozen-entry-command';
-export * from './entry-allocation';
+export * from './allocation-preview-coordinator';

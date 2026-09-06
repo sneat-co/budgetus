@@ -93,8 +93,13 @@
           inputmode="decimal"
           required
           [(ngModel)]="amount"
+          (ngModelChange)="allocationDraftChanged()"
           placeholder="120.00"
-        /><ion-select slot="end" aria-label="Currency" [(ngModel)]="currency"
+        /><ion-select
+          slot="end"
+          aria-label="Currency"
+          [(ngModel)]="currency"
+          (ngModelChange)="allocationDraftChanged()"
           ><ion-select-option value="EUR">EUR</ion-select-option
           ><ion-select-option value="GBP">GBP</ion-select-option
           ><ion-select-option value="USD">USD</ion-select-option></ion-select
@@ -174,6 +179,33 @@
             placeholder="Why did this value change?"
         /></ion-item>
       }
+      @if (allocationPreviewPending()) {
+        <ion-item>
+          <ion-spinner name="dots" slot="start" />
+          <ion-label>Verifying the allocation…</ion-label>
+        </ion-item>
+      } @else if (allocationPreviewError()) {
+        <ion-item color="danger">
+          <ion-label>
+            Allocation could not be verified
+            <p>{{ allocationPreviewError() }}</p>
+          </ion-label>
+          <ion-button
+            slot="end"
+            fill="outline"
+            (click)="retryAllocationPreview()"
+            >Retry</ion-button
+          >
+        </ion-item>
+      } @else if (
+        (contactIDs().length || assetIDs().length) && allocationPreviewReady()
+      ) {
+        <ion-item color="success">
+          <ion-label
+            >Allocation verified for this amount and currency.</ion-label
+          >
+        </ion-item>
+      }
     </ion-list>
     @if (error()) {
       <p>
@@ -183,7 +215,12 @@
     <ion-button
       expand="block"
       (click)="save()"
-      [disabled]="saving() || !canEdit()"
+      [disabled]="
+        saving() ||
+        !canEdit() ||
+        ((contactIDs().length || assetIDs().length) &&
+          (!allocationPreviewReady() || allocationPreviewPending()))
+      "
     >
       @if (saving()) {
         <ion-spinner name="dots" />

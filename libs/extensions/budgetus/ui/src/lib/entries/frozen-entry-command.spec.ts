@@ -12,9 +12,7 @@ describe('FrozenEntryCommand', () => {
       command.send(original, () => Promise.reject(new Error('timeout'))),
     ).rejects.toThrow('timeout');
     const sender = vi.fn().mockResolvedValue(4);
-    await expect(
-      command.send({ operationID: 'op-2', expectedRevision: 4 }, sender),
-    ).resolves.toBe(4);
+    await expect(command.retry(sender)).resolves.toBe(4);
     expect(sender).toHaveBeenCalledWith(original);
     expect(command.pending).toBe(false);
   });
