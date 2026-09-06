@@ -63,8 +63,9 @@ import {
   IBudgetAttributionOption,
   BudgetEntryStore,
   IBudgetEntry,
-  IBudgetEntryCurrencyOutlook,
-  computeEntryOutlook,
+  IBudgetManualCurrencyOutlook,
+  IBudgetOutlookResponse,
+  manualOutlookFromResponse,
 } from '../../entries';
 
 type BudgetSourceState = 'complete' | 'partial' | 'unavailable' | 'unsupported';
@@ -187,6 +188,10 @@ export class BudgetPageComponent extends SpaceBaseComponent {
   protected readonly $entries = signal<IBudgetEntry[] | undefined>(undefined);
   protected readonly $entriesTruncated = signal(false);
   protected readonly $entriesError = signal<Error | undefined>(undefined);
+  protected readonly $outlook = signal<IBudgetOutlookResponse | undefined>(
+    undefined,
+  );
+  protected readonly $outlookError = signal<Error | undefined>(undefined);
   protected readonly $assets = signal<readonly IBudgetAttributionOption[]>([]);
   protected readonly $contactNames = signal<Readonly<Record<string, string>>>(
     {},
@@ -225,13 +230,14 @@ export class BudgetPageComponent extends SpaceBaseComponent {
   );
   protected readonly outlookFromMonth = currentMonthISO();
   protected readonly outlookMonths = 3;
-  protected readonly $manualOutlook = computed<IBudgetEntryCurrencyOutlook[]>(
+  protected readonly $manualOutlook = computed<
+    readonly IBudgetManualCurrencyOutlook[]
+  >(() => manualOutlookFromResponse(this.$outlook()));
+  protected readonly $manualOutlookLoading = computed(
     () =>
-      computeEntryOutlook(
-        this.$entries() ?? [],
-        this.outlookFromMonth,
-        this.outlookMonths,
-      ),
+      !!this.$spaceID() &&
+      this.$outlook() === undefined &&
+      !this.$outlookError(),
   );
   // Canonical tri-state formula (sneat-specs states.md): loading is "space
   // known, rollup not arrived yet, no error" — distinct from "loaded, empty".
@@ -272,6 +278,7 @@ export class BudgetPageComponent extends SpaceBaseComponent {
   private entriesSub?: Subscription;
   private assetsSub?: Subscription;
   private contactsSub?: Subscription;
+  private outlookGeneration = 0;
 
   constructor() {
     super();
@@ -287,16 +294,20 @@ export class BudgetPageComponent extends SpaceBaseComponent {
     this.contactsSub?.unsubscribe();
     this.$rollup.set(undefined);
     this.$error.set(undefined);
+    this.$outlook.set(undefined);
+    this.$outlookError.set(undefined);
+    this.$entries.set(undefined);
+    this.$entriesTruncated.set(false);
+    this.$entriesError.set(undefined);
+    const outlookGeneration = ++this.outlookGeneration;
     if (!spaceID) {
       this.$assets.set([]);
       this.$contactNames.set({});
       return;
     }
-    this.$entries.set(undefined);
-    this.$entriesTruncated.set(false);
-    this.$entriesError.set(undefined);
     this.$assets.set([]);
     this.$contactNames.set({});
+    void this.loadOutlook(spaceID, outlookGeneration);
     this.contactsSub = this.contactusSpaceService
       .watchContactBriefs(spaceID)
       .pipe(this.takeUntilDestroyed())
@@ -338,6 +349,29 @@ export class BudgetPageComponent extends SpaceBaseComponent {
         this.$error.set(err instanceof Error ? err : new Error(String(err)));
       },
     });
+  }
+
+  private async loadOutlook(
+    spaceID: string,
+    generation: number,
+  ): Promise<void> {
+    try {
+      const outlook = await this.entryStore.getOutlook({
+        spaceID,
+        fromMonthISO: this.outlookFromMonth,
+        months: this.outlookMonths,
+        pageSize: 100,
+      });
+      if (generation !== this.outlookGeneration || spaceID !== this.$spaceID())
+        return;
+      this.$outlook.set(outlook);
+    } catch (err) {
+      if (generation !== this.outlookGeneration || spaceID !== this.$spaceID())
+        return;
+      this.$outlookError.set(
+        err instanceof Error ? err : new Error(String(err)),
+      );
+    }
   }
 
   protected reload(): void {

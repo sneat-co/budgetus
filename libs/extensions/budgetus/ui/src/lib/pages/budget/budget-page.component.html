@@ -507,19 +507,20 @@
   }
 
   <!-- Persisted manual facts remain separate from source-owned projections. -->
-  @if ($entriesError()) {
+  @if ($outlookError()) {
     <ion-card
       ><ion-card-content
         ><ion-text color="danger"
-          >Manual entries are unavailable:
-          {{ $entriesError()?.message }}</ion-text
+          >Known financial summary is unavailable:
+          {{ $outlookError()?.message }}</ion-text
         ></ion-card-content
       ></ion-card
     >
-  } @else if ($entries() === undefined) {
+  } @else if ($manualOutlookLoading()) {
     <ion-card
       ><ion-card-content
-        ><ion-spinner name="lines" /> Loading known entries…</ion-card-content
+        ><ion-spinner name="lines" /> Loading known financial
+        summary…</ion-card-content
       ></ion-card
     >
   } @else {
@@ -606,15 +607,27 @@
     }
     <ion-card
       ><ion-list>
-        @if ($entriesTruncated()) {
+        @if ($entriesError()) {
+          <ion-item color="danger"
+            ><ion-label
+              >Known item details are unavailable:
+              {{ $entriesError()?.message }}</ion-label
+            ></ion-item
+          >
+        } @else if ($entries() === undefined) {
+          <ion-item
+            ><ion-spinner name="lines" /> Loading known item details…</ion-item
+          >
+        } @else if ($entriesTruncated()) {
           <ion-item color="warning"
             ><ion-label
-              >Showing the first 100 known items. Totals on this page are
-              partial.</ion-label
+              >Showing the first 100 known item details. The summary above is
+              calculated by the server from the full bounded data
+              set.</ion-label
             ></ion-item
           >
         }
-        @for (entry of $entries(); track entry.id) {
+        @for (entry of $entries() ?? []; track entry.id) {
           @if (!entry.archived) {
             <ion-item button="true" detail="true" [routerLink]="entryUrl(entry)"
               ><ion-label
