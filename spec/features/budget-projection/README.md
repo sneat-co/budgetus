@@ -35,6 +35,13 @@ The existing term-normalized monthly cost below is an estimate of regular cost,
 not a prediction of cash payment dates. In particular, annual prices spread over
 months must not hide their eventual full payment.
 
+The design-only [AI agents idea](../../ideas/financial-life-agents.md) inventories
+future background enrichment, proactive explanations, in-app conversation and
+external-agent access, including a private Space Bills inbox for auto-forwarding.
+No AI behavior is implemented by this Feature expansion. Future agents consume
+the same source provenance and use owner commands with existing financial guards;
+their proposals are not verified financial facts.
+
 ## Problem
 
 A paid happening carries prices, not a budget. Turning one into the other needs
@@ -343,6 +350,12 @@ function and line coverage of the payer rule) and
 `edit-budget-line-modal.component.spec.ts`.
 
 ## Open Questions
+
+- Future AI work: choose the first measured experiment, provider data/retention
+  policy and explicitly permitted auto-apply scope. The recommended experiments
+  and Bills inbox naming are in the linked Idea; these decisions do not block
+  the current deterministic Budgetus implementation. Generic channel and mail
+  ingress ownership remains in the Integration Channels Feature.
 
 - ~~Overrides live in `localStorage`; the intended store is Firestore.~~
   **Settled** — see [budget-overrides](../budget-overrides/README.md).

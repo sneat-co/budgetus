@@ -432,6 +432,17 @@ relevant owner API. Budgetus consumes committed owner results with observation,
 extractor/schema revision and source links. No dependency on a particular
 automation provider and no invoice-to-payment inference.
 
+Future AI adapters are specified in the [financial-life agents Idea](../../ideas/financial-life-agents.md).
+They can enrich observations, explain bounded projections and propose typed
+owner commands through UI, chat or external skills. Source IDs/revisions,
+completeness, deterministic totals and immutable owner receipts are the plug-in
+boundary. An AI proposal cannot become a verified amount, paid bill, settlement
+or cross-Space permission simply by appearing in a tool response. A future
+Space-specific Bills inbox supports automatic forwarding through Channels;
+mail arrival is observation intake, not authority to create financial effects.
+Only documentation/comments are added now; no AI provider, tool server, agent
+identity, ingestion service or automated mutation is implemented.
+
 ## Non-goals and decisions still requiring evidence
 
 Not a complete ledger, tax advice, zero-based budget, automatic bank connector,
