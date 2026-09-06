@@ -61,7 +61,7 @@ func SaveEntry(ctx facade.ContextWithUser, request dto4budgetus.SaveEntryRequest
 				return fmt.Errorf("load Budgetus actor roles: %w", e)
 			}
 			brief := actorRecord.Data.Spaces[string(request.SpaceID)]
-			if brief == nil || !(brief.HasRole(const4contactus.SpaceMemberRoleOwner) || brief.HasRole(const4contactus.SpaceMemberRoleAdmin)) {
+			if brief == nil || !brief.HasRole(const4contactus.SpaceMemberRoleOwner) && !brief.HasRole(const4contactus.SpaceMemberRoleAdmin) {
 				return facade.ErrUnauthorized
 			}
 			// RunSpaceItemWorker authenticates membership but deliberately does not
