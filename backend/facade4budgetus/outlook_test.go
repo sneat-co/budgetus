@@ -260,6 +260,16 @@ func TestLoadFinancialRenewalsDisclosesProviderFailuresAndSnapshotLimits(t *test
 	}
 }
 
+func TestLoadFinancialRenewalsKeepsOverdueReminderVisible(t *testing.T) {
+	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10}
+	overdue := dto4assetus.RenewalItem{AssetID: "car", Kind: "insurance", DueOn: "2026-08-01", TemporalBasis: "recorded_overdue"}
+	service := OutlookService{FinancialRenewals: outlookRenewalSource{response: dto4assetus.FinancialRenewalsResponse{Renewals: []dto4assetus.RenewalItem{}, OverdueRenewals: []dto4assetus.RenewalItem{overdue}, SnapshotConsistent: true}}}
+	items, complete, reason := service.loadFinancialRenewals(facade.NewContextWithUserID(context.Background(), testUserID), request)
+	if !complete || reason != "" || len(items) != 1 || items[0].TemporalBasis != "recorded_overdue" {
+		t.Fatalf("overdue renewal discarded: items=%+v complete=%v reason=%q", items, complete, reason)
+	}
+}
+
 func TestLoadOutlookOverridesEnforcesAuthorityAndStorageIntegrity(t *testing.T) {
 	ctx, db := newTestDBWithSpace(t, testUserID)
 	if _, _, err := loadOutlookOverrides(userCtx(ctx, otherUserID), testSpaceID); !errors.Is(err, facade.ErrUnauthorized) {

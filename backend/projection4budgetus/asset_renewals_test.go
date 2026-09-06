@@ -73,4 +73,62 @@ func TestApplyHappeningOverridesRetainsOwnerBaselineAndUsesTarget(t *testing.T) 
 	}
 }
 
+func TestApplyHappeningOverrideIsOneMonthlyTargetAcrossOccurrences(t *testing.T) {
+	first, second := int64(1500), int64(1500)
+	projection := SourceProjection{
+		Totals: []CurrencySourceTotals{{Currency: "EUR", KnownExpectedMinor: minorPointer(3000), EffectiveExpenseMinor: minorPointer(3000), Status: "complete"}},
+		Effects: []SourceEffect{
+			{Kind: "expected", Resolution: "expected", Source: SourceIdentity{HappeningID: "lesson", PriceID: "per-lesson"}, Currency: "EUR", AmountMinor: &first, PeriodStartDate: "2026-09-03", PeriodEndDate: "2026-09-03", Regular: true, ContactShares: []MoneyAllocation{{ID: "child", AmountMinor: 1500}}},
+			{Kind: "expected", Resolution: "expected", Source: SourceIdentity{HappeningID: "lesson", PriceID: "per-lesson"}, Currency: "EUR", AmountMinor: &second, PeriodStartDate: "2026-09-10", PeriodEndDate: "2026-09-10", Regular: true, ContactShares: []MoneyAllocation{{ID: "child", AmountMinor: 1500}}},
+		},
+	}
+	overrides := map[string]dbo4budgetus.BudgetOverrideDbo{"happening:lesson:per-lesson": {TargetAmountMinor: 4001, Currency: "EUR"}}
+	if err := ApplyHappeningOverrides(&projection, overrides); err != nil {
+		t.Fatal(err)
+	}
+	if *projection.Effects[0].AmountMinor != 2001 || *projection.Effects[1].AmountMinor != 2000 {
+		t.Fatalf("monthly target was applied per occurrence: %+v", projection.Effects)
+	}
+	if *projection.Effects[0].ExpectedMinor != 1500 || *projection.Effects[1].ExpectedMinor != 1500 || projection.Effects[0].ContactShares[0].AmountMinor != 2001 {
+		t.Fatalf("baseline or reallocated shares lost: %+v", projection.Effects)
+	}
+	if *projection.Totals[0].KnownExpectedMinor != 4001 || *projection.Totals[0].EffectiveExpenseMinor != 4001 {
+		t.Fatalf("monthly target totals = %+v", projection.Totals)
+	}
+	if err := ApplyRegularMonthlySummary(&projection, "2026-09", 1); err != nil || projection.Totals[0].RegularMonthlyMinor == nil || *projection.Totals[0].RegularMonthlyMinor != 4001 {
+		t.Fatalf("regular baseline did not use overridden target: %+v, %v", projection.Totals, err)
+	}
+}
+
+func TestHappeningWithoutOverrideStillExposesEditableTargetMetadata(t *testing.T) {
+	amount := int64(1200)
+	projection := SourceProjection{Effects: []SourceEffect{{Kind: "expected", Resolution: "expected", Source: SourceIdentity{HappeningID: "lesson", PriceID: "monthly"}, Currency: "EUR", AmountMinor: &amount}}}
+	if err := ApplyHappeningOverrides(&projection, nil); err != nil {
+		t.Fatal(err)
+	}
+	if projection.Effects[0].Override == nil || projection.Effects[0].Override.OverrideID != "happening:lesson:monthly" || !projection.Effects[0].Override.Editable || projection.Effects[0].Override.CurrentTargetMinor != nil {
+		t.Fatalf("missing first-use target metadata: %+v", projection.Effects[0])
+	}
+}
+
+func TestAssetRenewalRetainsOwnerBaselineAndRejectsUnsupportedCurrency(t *testing.T) {
+	owner := money.Amount{Currency: "EUR", Value: decimal.Decimal64p2(1200)}
+	override := map[string]dbo4budgetus.BudgetOverrideDbo{"asset-renewal:domain:contract:2026-10-10": {TargetAmountMinor: 1500, Currency: "EUR"}}
+	projection := SourceProjection{}
+	if err := AddAssetRenewals(&projection, "space1", []dto4assetus.RenewalItem{{AssetID: "domain", Kind: "contract", DueOn: "2026-10-10", Amount: &owner}}, override); err != nil {
+		t.Fatal(err)
+	}
+	if projection.Effects[0].ExpectedMinor == nil || *projection.Effects[0].ExpectedMinor != 1200 || *projection.Effects[0].AmountMinor != 1500 {
+		t.Fatalf("owner baseline lost by override: %+v", projection.Effects[0])
+	}
+	unsupported := money.Amount{Currency: "CAD", Value: decimal.Decimal64p2(1200)}
+	projection = SourceProjection{}
+	if err := AddAssetRenewals(&projection, "space1", []dto4assetus.RenewalItem{{AssetID: "domain", Kind: "contract", DueOn: "2026-10-10", Amount: &unsupported}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(projection.Effects) != 1 || projection.Effects[0].AmountMinor != nil || len(projection.Totals) != 0 || len(projection.IncompleteReasons) != 1 {
+		t.Fatalf("unsupported currency became a trusted cost: %+v", projection)
+	}
+}
+
 func minorPointer(value int64) *int64 { return &value }

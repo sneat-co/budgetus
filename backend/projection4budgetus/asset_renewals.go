@@ -15,18 +15,21 @@ func ApplyHappeningOverrides(projection *SourceProjection, overrides map[string]
 	for i := range projection.Totals {
 		totals[projection.Totals[i].Currency] = &projection.Totals[i]
 	}
+	type groupKey struct{ overrideID, monthISO string }
+	groups := make(map[groupKey][]int)
 	for i := range projection.Effects {
 		effect := &projection.Effects[i]
 		if effect.Source.HappeningID == "" || effect.Source.PriceID == "" {
 			continue
 		}
 		overrideID := dbo4budgetus.NewHappeningSeriesOverrideID(effect.Source.HappeningID, effect.Source.PriceID)
+		effect.Override = &SourceOverride{OverrideID: overrideID, Editable: true}
 		current, ok := overrides[overrideID]
 		if !ok {
 			continue
 		}
 		target := current.TargetAmountMinor
-		effect.Override = &SourceOverride{OverrideID: overrideID, CurrentTargetMinor: &target, Editable: true}
+		effect.Override.CurrentTargetMinor = &target
 		if current.Currency != effect.Currency {
 			projection.IncompleteReasons = append(projection.IncompleteReasons, "happening_override_currency_mismatch")
 			continue
@@ -34,11 +37,30 @@ func ApplyHappeningOverrides(projection *SourceProjection, overrides map[string]
 		if effect.Kind != "expected" || effect.AmountMinor == nil {
 			continue
 		}
-		ownerAmount := *effect.AmountMinor
-		effect.ExpectedMinor = &ownerAmount
-		effect.AmountMinor = &target
-		delta := target - ownerAmount
-		if total := totals[effect.Currency]; total != nil {
+		groups[groupKey{overrideID: overrideID, monthISO: effectMonthISO(*effect)}] = append(groups[groupKey{overrideID: overrideID, monthISO: effectMonthISO(*effect)}], i)
+	}
+	for key, indexes := range groups {
+		current := overrides[key.overrideID]
+		base, remainder := current.TargetAmountMinor/int64(len(indexes)), current.TargetAmountMinor%int64(len(indexes))
+		var ownerTotal int64
+		for position, index := range indexes {
+			effect := &projection.Effects[index]
+			ownerAmount := *effect.AmountMinor
+			if err := checkedAdd(&ownerTotal, ownerAmount); err != nil {
+				return err
+			}
+			effect.ExpectedMinor = &ownerAmount
+			amount := base
+			if int64(position) < remainder {
+				amount++
+			}
+			effect.AmountMinor = &amount
+			effect.ContactShares = reallocateSourceShares(effect.ContactShares, amount)
+			effect.AssetShares = reallocateSourceShares(effect.AssetShares, amount)
+		}
+		delta := current.TargetAmountMinor - ownerTotal
+		currency := projection.Effects[indexes[0]].Currency
+		if total := totals[currency]; total != nil {
 			if total.KnownExpectedMinor != nil {
 				if err := checkedAdjust(total.KnownExpectedMinor, delta); err != nil {
 					return err
@@ -53,6 +75,17 @@ func ApplyHappeningOverrides(projection *SourceProjection, overrides map[string]
 	}
 	sort.Strings(projection.IncompleteReasons)
 	return populateSourceSummaries(projection)
+}
+
+func reallocateSourceShares(existing []MoneyAllocation, total int64) []MoneyAllocation {
+	if len(existing) == 0 {
+		return existing
+	}
+	ids := make([]string, len(existing))
+	for i := range existing {
+		ids[i] = existing[i].ID
+	}
+	return equalAllocations(ids, total)
 }
 
 func checkedAdjust(total *int64, delta int64) error {
@@ -88,6 +121,8 @@ func AddAssetRenewals(projection *SourceProjection, spaceID string, renewals []d
 		var amount int64
 		if renewal.Amount != nil {
 			amount, effect.Currency = int64(renewal.Amount.Value), string(renewal.Amount.Currency)
+			ownerAmount := amount
+			effect.ExpectedMinor = &ownerAmount
 		}
 		if current, ok := overrides[overrideID]; ok {
 			target := current.TargetAmountMinor
@@ -100,6 +135,12 @@ func AddAssetRenewals(projection *SourceProjection, spaceID string, renewals []d
 			amount, effect.Currency = target, current.Currency
 		}
 		if effect.Currency == "" {
+			projection.Effects = append(projection.Effects, effect)
+			continue
+		}
+		if !supportedSourceCurrency(effect.Currency) {
+			projection.IncompleteReasons = append(projection.IncompleteReasons, "unsupported_asset_currency")
+			effect.AmountMinor = nil
 			projection.Effects = append(projection.Effects, effect)
 			continue
 		}
@@ -131,4 +172,8 @@ func AddAssetRenewals(projection *SourceProjection, spaceID string, renewals []d
 	sort.Slice(projection.Totals, func(i, j int) bool { return projection.Totals[i].Currency < projection.Totals[j].Currency })
 	sort.Strings(projection.IncompleteReasons)
 	return populateSourceSummaries(projection)
+}
+
+func supportedSourceCurrency(currency string) bool {
+	return currency == "EUR" || currency == "GBP" || currency == "USD"
 }

@@ -107,15 +107,15 @@ func (s OutlookService) Get(ctx facade.ContextWithUser, request dto4budgetus.Out
 	if err != nil {
 		return dto4budgetus.OutlookResponse{}, fmt.Errorf("project owner financial effects: %w", err)
 	}
-	if err = applyRegularMonthlySummary(&projection, request.FromMonthISO, request.Months); err != nil {
-		return dto4budgetus.OutlookResponse{}, fmt.Errorf("summarize regular owner financial effects: %w", err)
-	}
 	projection4budgetus.SetProjectionSpaceOwner(&projection, string(request.SpaceID))
 	if err = applyHappeningOverrides(&projection, overrides); err != nil {
 		return dto4budgetus.OutlookResponse{}, fmt.Errorf("apply Budgetus happening overrides: %w", err)
 	}
 	if err = addAssetRenewals(&projection, string(request.SpaceID), renewals, overrides); err != nil {
 		return dto4budgetus.OutlookResponse{}, fmt.Errorf("project Assetus renewals: %w", err)
+	}
+	if err = applyRegularMonthlySummary(&projection, request.FromMonthISO, request.Months); err != nil {
+		return dto4budgetus.OutlookResponse{}, fmt.Errorf("summarize regular owner financial effects: %w", err)
 	}
 	if !renewalsComplete {
 		projection.IncompleteReasons = append(projection.IncompleteReasons, renewalsReason)
@@ -198,10 +198,14 @@ func (s OutlookService) loadFinancialRenewals(ctx facade.ContextWithUser, reques
 	if response.Renewals == nil || response.OverdueRenewals == nil {
 		return []dto4assetus.RenewalItem{}, false, "invalid_owner_record"
 	}
+	items := append(append(make([]dto4assetus.RenewalItem, 0, len(response.Renewals)+len(response.OverdueRenewals)), response.Renewals...), response.OverdueRenewals...)
 	if !response.SnapshotConsistent {
-		return response.Renewals, false, response.IncompleteReason
+		return items, false, response.IncompleteReason
 	}
-	return response.Renewals, true, ""
+	// Overdue entries are reminders with unknown payment status. Keep them in
+	// detail for surprise prevention; their absent amount keeps them excluded
+	// from trusted totals.
+	return items, true, ""
 }
 
 func loadOutlookEntries(ctx facade.ContextWithUser, spaceID coretypes.SpaceID) (entries []dbo4budgetus.EntrySnapshot, complete bool, err error) {
