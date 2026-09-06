@@ -57,6 +57,32 @@ aggregation. Web, mobile, bot, and other clients render the response and may
 sort or group only the visible rows. All money uses integer minor units and no
 total mixes currencies.
 
+### Due financial obligations on the calendar
+
+An issued unpaid bill or invoice is a payable or receivable owned by Debtus. It
+is distinct from an expected bill or commitment whose invoice has not been
+issued, and from the existing Splitus bill, which records an actual payment and
+its economic shares. Debtus remains authoritative for principal, partial
+settlement, outstanding balance, status, and every financial transition.
+
+When an obligation has a due date, Debtus can create and maintain a generic
+linked Calendarius happening so the date appears in the calendar and todo
+views. Calendarius does not import Debtus models or learn financial semantics.
+The Calendar-owned happening contains a generic owner link, stable source,
+obligation and installment identity, and the presentation data needed to
+navigate back to the obligation. It carries no price and does not copy the
+amount, currency, balance, or settlement state, so Budgetus cannot count it as
+another financial effect. The generic link grants no write authority over the
+Debtus record.
+
+A due date is a date-only calendar fact. It is neither midnight in an inferred
+timezone nor an all-day event with a 24-hour duration. Owner lifecycle commands
+must create, reschedule, and retire the linked happening idempotently through a
+generic backend facade. Completing the todo presentation cannot mark the debt
+paid or bypass Debtus mutation authority; settlement in Debtus drives the
+appropriate linked-happening state. Implementation of this integration is
+pending while the existing generic happening support is verified.
+
 ## Manual facts
 
 A manual entry is income or expense in one of three separate states: planned,
@@ -177,6 +203,9 @@ When a source is capped, fails, or changes during cursor replay:
   without changing the expense or income totals.
 - **ac:transfer-is-neutral** — an owner-classified transfer contributes to
   neither income nor expense.
+- **ac:due-obligation-link** — a dated unpaid obligation appears as a generic
+  date-only happening without copying money or allowing todo completion to
+  settle it.
 - **ac:paging-independent** — page size 1, page size 50, and later cursors have
   identical full-window currency, month, contact, and asset summaries.
 - **ac:incomplete-withholds** — incomplete sources never turn a detail page into
