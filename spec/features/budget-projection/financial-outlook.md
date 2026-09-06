@@ -390,13 +390,22 @@ principal/credit explicitly, never delete settled transfers.
 
 ## Backend authority for outlook and reconciliation
 
+This applies the platform-wide rule confirmed on 6 September 2026: every
+Sneat app and extension keeps business rules in its owning backend. Budgetus,
+Splitus, Debtus, Bookius and Calendarius are examples, not exceptions or the
+limit of this rule. Web, mobile, Telegram and future AI clients share the same
+owner facades. Clients may format, sort and group loaded visible information;
+they must not implement business calculations or infer authoritative results
+from a page of records. Syntactic input checks do not replace server validation;
+business previews, such as proposed allocation amounts, also use the backend.
+
 The Budgetus backend owns financial matching, effective amounts, allocations,
 override application and per-currency outlook totals. The initial client-side
 reconciliation implementation was withdrawn after review of this boundary.
 Existing client projection tests supply migration cases; they do not justify
 maintaining a second authoritative implementation in each client.
 
-The client sends a Space and bounded date window. It never supplies trusted
+The client sends a Space and bounded calendar-month window. It never supplies trusted
 candidate amounts, computed matches, allocation totals or membership claims.
 Budgetus obtains source facts through the owning extensions' public Go facades,
 with authenticated actor context. All persistence access uses DALgo. The host
@@ -423,6 +432,22 @@ separately authorized reads must not be described as a single transactional
 snapshot: preserve source revisions and observation metadata, and refuse
 uncertain matches. Where one consistent snapshot is needed, expose owner ports
 that participate in a caller-owned DALgo read transaction.
+
+Summary scope and detail pagination are independent. The server computes each
+summary from all authorized facts matching the requested Space and window before
+slicing detail rows. Changing page size or following a cursor must not change a
+summary for the same source revisions. A source scan cap or failure withholds
+the affected total and explains why it is unavailable; a partial sum must not
+occupy a total field. Detail cursors are bound to the query and source revision
+basis, or explicitly report that the data changed and require a fresh read.
+Tests compare page sizes 1 and 50 with material facts outside the first page,
+and exercise capped sources, concurrent changes and revoked membership.
+
+The initial request uses `spaceID`, `fromMonthISO`, `months` (1 through 12),
+`pageSize` and an optional `cursor`. A calendar-month economic outlook is not a
+30-day cash forecast: term costs without known due dates must not imply payment
+dates. Manual planned, expected and actual income/expense remain separately
+typed. Unrelated manual expectations and actuals are not automatically netted.
 
 The cutover inventory includes the client projection service, source adapters,
 target application, manual-entry calculation, Splitus aggregation, standalone

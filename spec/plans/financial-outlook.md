@@ -220,7 +220,15 @@ the read; it does not change whole-Space totals to that actor's personal share.
 Return provenance, exact allocations, baseline/actual resolution and incomplete
 source states. Port the client financial regression cases to the backend and
 cut every live consumer over to the server response; UI retains formatting,
-navigation and draft validation. No copied source schedules are persisted.
+navigation and syntactic input checks. Business previews use the same server
+rules. This is the shared platform boundary for every app and extension,
+including Telegram and future AI clients. No copied source schedules are persisted.
+
+Verify that page sizes 1 and 50 return identical full-window summaries for the
+same source revisions, including facts outside the first detail page. Capped
+or failed source reads must withhold affected totals instead of returning
+partial sums. Preserve separate manual planned/expected/actual states and
+calendar-month economic periods; do not imply unknown cash payment dates.
 
 **Annotation Amendment:** actor=codex; at=2026-09-06T11:49:32Z; reason=Record real invitation acceptance and the direct source resolution review gap; before_sha256=516001523354a089305c2f4b0788a9ecfe45e85ba6eb9dcd780f8f0a5a127a92
 ### Task 7: Reconciliation and import-ready effect contracts
