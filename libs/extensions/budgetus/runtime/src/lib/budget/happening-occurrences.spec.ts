@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import {
   applyOccurrenceAdjustments,
   happeningOccurrences,
+  parseLocalDate,
   slotOccurrenceDates,
+  windowDateRange,
 } from './happening-occurrences';
 
 describe('happening occurrences', () => {
@@ -96,5 +98,26 @@ describe('happening occurrences', () => {
         new Date(2026, 11, 31),
       ),
     ).toEqual([]);
+    expect(
+      slotOccurrenceDates(
+        { repeats: 'fortnightly', weekdays: ['tu'] },
+        new Date(2026, 8, 1),
+        new Date(2026, 8, 30),
+      ),
+    ).toEqual([]);
+  });
+
+  it('rejects rolled calendar dates and invalid or unbounded windows', () => {
+    expect(parseLocalDate('2026-02-31')).toBeUndefined();
+    expect(parseLocalDate('2026-13-01')).toBeUndefined();
+    expect(
+      windowDateRange({ fromMonthISO: '2026-13', months: 1 }),
+    ).toBeUndefined();
+    expect(
+      windowDateRange({ fromMonthISO: '2026-01', months: Infinity }),
+    ).toBeUndefined();
+    expect(
+      windowDateRange({ fromMonthISO: '2026-01', months: 121 }),
+    ).toBeUndefined();
   });
 });

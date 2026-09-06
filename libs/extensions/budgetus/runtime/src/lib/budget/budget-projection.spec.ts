@@ -77,9 +77,7 @@ function weekdaysInMonth(monthISO: string, weekday: number): string[] {
   const d = new Date(year, month - 1, 1);
   while (d.getMonth() === month - 1) {
     if (d.getDay() === weekday) {
-      dates.push(
-        `${monthISO}-${String(d.getDate()).padStart(2, '0')}`,
-      );
+      dates.push(`${monthISO}-${String(d.getDate()).padStart(2, '0')}`);
     }
     d.setDate(d.getDate() + 1);
   }
@@ -96,10 +94,10 @@ describe('windowMonthsISO', () => {
     ]);
   });
 
-  it('always yields at least one month', () => {
-    expect(windowMonthsISO({ fromMonthISO: '2026-05', months: 0 })).toEqual([
-      '2026-05',
-    ]);
+  it('rejects a zero-length window instead of changing the requested period', () => {
+    expect(() =>
+      windowMonthsISO({ fromMonthISO: '2026-05', months: 0 }),
+    ).toThrow(RangeError);
   });
 });
 
@@ -253,8 +251,13 @@ describe('cost model: term x cadence', () => {
       // A standing commitment bills every month of the window, whatever its
       // cadence.
       expect(lines).toHaveLength(12);
-      for (const line of lines.slice(0, 11)) {
-        expect(line.monthlyAmount?.value).toBe(c.expectedMonthly);
+      for (const line of lines) {
+        expect(line.monthlyAmount?.value).toBeGreaterThanOrEqual(
+          Math.floor(c.expectedYearTotal / 12),
+        );
+        expect(line.monthlyAmount?.value).toBeLessThanOrEqual(
+          Math.ceil(c.expectedYearTotal / 12),
+        );
       }
       const [rollup] = computeBudgetRollup(lines, YEAR).byCurrency;
       expect(rollup.windowTotal.value).toBe(c.expectedYearTotal);
@@ -276,8 +279,13 @@ describe('cost model: term x cadence', () => {
     // Only seven months have a 31st. Billing only months-with-occurrences would
     // charge 7/12 of the real cost.
     const on31 = [
-      '2026-01-31', '2026-03-31', '2026-05-31', '2026-07-31',
-      '2026-08-31', '2026-10-31', '2026-12-31',
+      '2026-01-31',
+      '2026-03-31',
+      '2026-05-31',
+      '2026-07-31',
+      '2026-08-31',
+      '2026-10-31',
+      '2026-12-31',
     ];
     const lines = projectHappeningPriceLines(
       happening({ repeats: 'monthly', occurrenceDatesISO: on31 }),
@@ -307,10 +315,13 @@ describe('cost model: term x cadence', () => {
     expect(line.monthlyAmount?.value).toBe(12000);
   });
 
-  it('produces no lines for a term price when nothing occurs in the window', () => {
+  it('does not bill a term commitment whose active range starts after the window', () => {
     expect(
       projectHappeningPriceLines(
-        happening({ occurrenceDatesISO: ['2030-01-06'] }),
+        happening({
+          occurrenceDatesISO: ['2030-01-06'],
+          activeFromISO: '2030-01-01',
+        }),
         price('month', 6000),
         JAN,
       ),
@@ -354,7 +365,10 @@ describe('cost model: term=single counts real occurrences', () => {
   it('produces no lines at all when nothing occurs in the window', () => {
     expect(
       projectHappeningPriceLines(
-        happening({ occurrenceDatesISO: ['2030-01-06'] }),
+        happening({
+          occurrenceDatesISO: ['2030-01-06'],
+          activeFromISO: '2030-01-01',
+        }),
         price('single', 1200),
         JAN,
       ),
@@ -399,9 +413,8 @@ describe('rounding', () => {
     expect(line.monthlyAmount?.value).toBe(4333);
   });
 
-  it('keeps the remainder in the final month so months sum to the window total', () => {
-    // EUR 1000.00/year = 8333.33/month; 12 x 8333 = 99996, so the last month
-    // must absorb the missing 4 minor units.
+  it('distributes remainders without losing the exact window total', () => {
+    // EUR 1000.00/year leaves four cents to distribute among twelve months.
     const lines = projectHappeningPriceLines(
       happening({
         occurrenceDatesISO: windowMonthsISO(YEAR).map((m) => `${m}-15`),
@@ -410,8 +423,8 @@ describe('rounding', () => {
       YEAR,
     );
     const values = lines.map((l) => l.monthlyAmount?.value ?? 0);
-    expect(values.slice(0, 11)).toEqual(new Array(11).fill(8333));
-    expect(values[11]).toBe(100000 - 8333 * 11);
+    expect(values.slice(0, 4)).toEqual(new Array(4).fill(8334));
+    expect(values.slice(4)).toEqual(new Array(8).fill(8333));
     expect(values.reduce((a, b) => a + b, 0)).toBe(100000);
   });
 });
@@ -505,9 +518,9 @@ describe('per-member rollup', () => {
     // 6001 does not divide by 2; the odd unit goes to the first member by id.
     expect(byMember.get('alex')).toBe(3001);
     expect(byMember.get('sam')).toBe(3000);
-    expect(
-      eur.byMember.reduce((sum, m) => sum + m.windowTotal.value, 0),
-    ).toBe(eur.windowTotal.value);
+    expect(eur.byMember.reduce((sum, m) => sum + m.windowTotal.value, 0)).toBe(
+      eur.windowTotal.value,
+    );
   });
 
   it('buckets a cost with no participants as shared', () => {
@@ -911,14 +924,14 @@ describe('gift classification', () => {
 });
 
 describe('defensive inputs', () => {
-  it('treats a term length below 1 as 1 rather than dividing by zero', () => {
-    const [line] = projectHappeningPriceLines(
-      happening(),
-      price('month', 6000, { term: { unit: 'month', length: 0 } }),
-      JAN,
-    );
-    expect(line.monthlyAmount?.value).toBe(6000);
-    expect(Number.isFinite(line.monthlyAmount?.value)).toBe(true);
+  it('rejects an invalid price term instead of inventing a billing duration', () => {
+    expect(() =>
+      projectHappeningPriceLines(
+        happening(),
+        price('month', 6000, { term: { unit: 'month', length: 0 } }),
+        JAN,
+      ),
+    ).toThrow(RangeError);
   });
 
   it('drops empty member ids instead of creating a nameless bucket', () => {
@@ -1322,3 +1335,100 @@ describe('applyOverrides series-key precedence', () => {
     expect(patched.every((item) => item.targetAmount === undefined)).toBe(true);
   });
 });
+
+describe('financial safety regressions', () => {
+  it('never manufactures a negative final month for half-cent estimates', () => {
+    const values = projectHappeningPriceLines(
+      happening(),
+      price('month', 1, { term: { unit: 'month', length: 2 } }),
+      YEAR,
+    ).map((line) => line.monthlyAmount?.value ?? 0);
+    expect(values).toEqual([1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0]);
+    expect(values.reduce((a, b) => a + b, 0)).toBe(6);
+  });
+
+  it('retains active standing costs even without an attendance date in the window', () => {
+    const lines = projectHappeningPriceLines(
+      happening({ occurrenceDatesISO: [], activeFromISO: '2025-01-01' }),
+      price('month', 6000),
+      JAN,
+    );
+    expect(lines.map((line) => line.monthlyAmount?.value)).toEqual([6000]);
+  });
+
+  it('still excludes attendance prices without occurrences', () => {
+    expect(
+      projectHappeningPriceLines(
+        happening({ occurrenceDatesISO: [] }),
+        price('single', 1200),
+        JAN,
+      ),
+    ).toEqual([]);
+  });
+
+  it('fails explicitly when occurrence multiplication exceeds safe minor units', () => {
+    expect(() =>
+      projectHappeningPriceLines(
+        happening(),
+        price('single', Number.MAX_SAFE_INTEGER, { expenseQuantity: 2 }),
+        JAN,
+      ),
+    ).toThrow(RangeError);
+  });
+
+  it.each([NaN, Infinity, -1, 1.5, Number.MAX_SAFE_INTEGER + 1])(
+    'rejects invalid source amount %s',
+    (value) => {
+      expect(() =>
+        projectHappeningPriceLines(happening(), price('month', value), JAN),
+      ).toThrow(RangeError);
+    },
+  );
+
+  it('rounds a large safe rational without floating-point precision loss', () => {
+    const amount = Number.MAX_SAFE_INTEGER;
+    const [line] = projectHappeningPriceLines(
+      happening(),
+      price('year', amount),
+      JAN,
+    );
+    const expected = Number(
+      (BigInt(amount) * BigInt(2) + BigInt(12)) / BigInt(24),
+    );
+    expect(line.monthlyAmount?.value).toBe(expected);
+  });
+
+  it('rejects rollup overflow across individually valid amounts', () => {
+    const lines = projectHappeningPriceLines(
+      happening(),
+      price('month', Number.MAX_SAFE_INTEGER),
+      JAN,
+    );
+    expect(() => computeBudgetRollup([...lines, ...lines], JAN)).toThrow(
+      RangeError,
+    );
+  });
+
+  it.each([
+    { fromMonthISO: '2026-13', months: 1 },
+    { fromMonthISO: '2026-01', months: Infinity },
+    { fromMonthISO: '2026-01', months: 0 },
+    { fromMonthISO: '2026-01', months: 1.5 },
+    { fromMonthISO: '2026-01', months: 121 },
+    { fromMonthISO: '9999-12', months: 2 },
+  ])('rejects invalid or unbounded window %j', (window) => {
+    expect(() => windowMonthsISO(window)).toThrow(RangeError);
+  });
+});
+
+it.each([NaN, Infinity, -1, 0.5, Number.MAX_SAFE_INTEGER + 1])(
+  'does not silently drop malformed quantity %s through the public happening projection',
+  (expenseQuantity) => {
+    expect(() =>
+      projectHappeningLines(
+        happening({ prices: [price('month', 1000, { expenseQuantity })] }),
+        JAN,
+      ),
+    ).toThrow(RangeError);
+  },
+);

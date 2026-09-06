@@ -76,9 +76,35 @@ const FALLBACK_RENEWAL_KIND_LABEL: Record<AssetRenewalKind, string> = {
  */
 const FALLBACK_NO_AMOUNT_CURRENCY = 'EUR';
 
-/** Half-up rounding to whole minor units. */
-function halfUp(value: number): number {
-  return Math.floor(value + 0.5);
+const ZERO = BigInt(0);
+const ONE = BigInt(1);
+const TWO = BigInt(2);
+const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
+
+/** Reject invalid source values before arithmetic can discard a cent. */
+function minorInteger(value: number): bigint {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new RangeError('Budget amounts must be nonnegative safe integers');
+  }
+  return BigInt(value);
+}
+
+function safeAmount(value: bigint): number {
+  if (value < ZERO || value > MAX_SAFE) {
+    throw new RangeError('Budget total exceeds the supported money range');
+  }
+  return Number(value);
+}
+
+function sumAmounts(values: readonly number[]): number {
+  return safeAmount(
+    values.reduce((sum, value) => sum + minorInteger(value), ZERO),
+  );
+}
+
+/** Half-up rounding of a nonnegative rational, without floating point. */
+function roundedRatio(numerator: bigint, denominator: bigint): bigint {
+  return (numerator * TWO + denominator) / (denominator * TWO);
 }
 
 // ── Window helpers ──────────────────────────────────────────────────────────
@@ -98,7 +124,20 @@ export function defaultBudgetWindow(now: Date = new Date()): IBudgetWindow {
 
 /** Every `YYYY-MM` the window covers, ascending. */
 export function windowMonthsISO(window: IBudgetWindow): string[] {
+  if (
+    !/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(window.fromMonthISO) ||
+    !Number.isSafeInteger(window.months) ||
+    window.months < 1 ||
+    window.months > 120
+  ) {
+    throw new RangeError(
+      'Budget window must contain 1 to 120 valid calendar months',
+    );
+  }
   const [year, month] = window.fromMonthISO.split('-').map(Number);
+  if (year < 1900 || year * 12 + month - 1 + window.months > 10000 * 12) {
+    throw new RangeError('Budget window is outside supported calendar years');
+  }
   const months: string[] = [];
   for (let i = 0; i < Math.max(1, window.months); i++) {
     const d = new Date(year, month - 1 + i, 1);
@@ -132,6 +171,14 @@ export interface IProjectedBudgetLineItem extends IBudgetLineItem {
 
 /** True when a price is flagged as an expense. */
 export function isExpensePrice(price: IHappeningPriceSourceItem): boolean {
+  if (
+    !Number.isSafeInteger(price.expenseQuantity) ||
+    price.expenseQuantity < 0
+  ) {
+    throw new RangeError(
+      `Invalid budget expense quantity for price ${price.priceID}`,
+    );
+  }
   return price.expenseQuantity >= 1;
 }
 
@@ -142,17 +189,22 @@ export function isExpensePrice(price: IHappeningPriceSourceItem): boolean {
  * `single` is excluded here on purpose: its cost comes from counting real
  * occurrences, not from a per-month factor.
  */
-function termsPerMonth(term: IPriceTerm): number | null {
-  const length = term.length >= 1 ? term.length : 1;
+function termsPerMonth(term: IPriceTerm): readonly [bigint, bigint] | null {
+  if (!Number.isSafeInteger(term.length) || term.length < 1) {
+    throw new RangeError(
+      'Budget price term length must be a positive safe integer',
+    );
+  }
+  const length = BigInt(term.length);
   switch (term.unit) {
     case 'week':
-      return 52 / 12 / length;
+      return [BigInt(52), BigInt(12) * length];
     case 'month':
-      return 1 / length;
+      return [ONE, length];
     case 'quarter':
-      return 1 / (3 * length);
+      return [ONE, BigInt(3) * length];
     case 'year':
-      return 1 / (12 * length);
+      return [ONE, BigInt(12) * length];
     default:
       return null;
   }
@@ -169,19 +221,24 @@ function termLabelOf(term: IPriceTerm): string {
 }
 
 /**
- * Splits `total` across `months` so the months sum EXACTLY to the window total
- * for this commitment.
- *
- * Every month carries the same nominal figure except the last, which absorbs
- * the rounding remainder. Without this, twelve independently-rounded months can
- * drift up to 6 cents away from the annual figure shown beside them.
+ * Round the window total once, then apportion whole minor units evenly.
+ * Earlier months win remainder ties. No month can become negative and no pair
+ * differs by more than one minor unit, even for a half-cent monthly estimate.
  */
-function allocateEvenly(exactMonthly: number, monthCount: number): number[] {
-  const nominal = halfUp(exactMonthly);
-  const exactTotal = halfUp(exactMonthly * monthCount);
-  const amounts = new Array<number>(monthCount).fill(nominal);
-  amounts[monthCount - 1] = exactTotal - nominal * (monthCount - 1);
-  return amounts;
+function allocateEvenly(
+  numerator: bigint,
+  denominator: bigint,
+  monthCount: number,
+): number[] {
+  if (!monthCount) return [];
+  const count = BigInt(monthCount);
+  const total = roundedRatio(numerator * count, denominator);
+  safeAmount(total);
+  const base = total / count;
+  const remainder = total % count;
+  return Array.from({ length: monthCount }, (_, index) =>
+    safeAmount(base + (BigInt(index) < remainder ? ONE : ZERO)),
+  );
 }
 
 interface IMonthOccurrences {
@@ -262,11 +319,23 @@ export function projectHappeningPriceLines(
     happening,
     new Set(windowMonthsISO(window)),
   );
-  if (months.size === 0) {
+  if (
+    months.size === 0 &&
+    (price.term.unit === 'single' || happening.repeats === 'once')
+  ) {
     return [];
   }
 
-  const quantity = Math.max(1, price.expenseQuantity);
+  const amountMinor = minorInteger(price.amountMinor);
+  if (
+    !Number.isSafeInteger(price.expenseQuantity) ||
+    price.expenseQuantity < 1
+  ) {
+    throw new RangeError(
+      'Budget expense quantity must be a positive safe integer',
+    );
+  }
+  const quantity = BigInt(price.expenseQuantity);
   const isRegular = happening.repeats !== 'once';
   const memberIDs = normalizeMemberIDs(happening.memberIDs);
   const isGiftLine = !!happening.isGift && happening.repeats === 'yearly';
@@ -307,13 +376,23 @@ export function projectHappeningPriceLines(
   if (price.term.unit === 'single') {
     return Array.from(months.entries()).map(([monthISO, occurrences]) => {
       const allocations = new Map<string, number>();
+      const occurrenceAmount = safeAmount(amountMinor * quantity);
       for (const occurrenceMemberIDs of occurrences.memberIDsByOccurrence) {
         for (const [memberID, share] of splitMinorUnitsAcrossMembers(
-          price.amountMinor * quantity,
+          occurrenceAmount,
           occurrenceMemberIDs ?? memberIDs,
         )) {
-          allocations.set(memberID, (allocations.get(memberID) ?? 0) + share);
+          allocations.set(
+            memberID,
+            sumAmounts([allocations.get(memberID) ?? 0, share]),
+          );
         }
+      }
+      const monthlyValue = safeAmount(
+        amountMinor * quantity * BigInt(occurrences.count),
+      );
+      if (sumAmounts(Array.from(allocations.values())) !== monthlyValue) {
+        throw new RangeError('Occurrence allocations do not equal line total');
       }
       return {
         ...lineBase(monthISO, occurrences.firstDateISO),
@@ -325,12 +404,12 @@ export function projectHappeningPriceLines(
           scheduledCount: occurrences.count,
           canceledCount: occurrences.canceledCount,
           adjustedCount: occurrences.adjustedCount,
-          priceQuantity: quantity,
+          priceQuantity: price.expenseQuantity,
           estimateBasis: 'pre-adjustment-schedule' as const,
         },
         monthlyAmount: {
           currency: price.currency,
-          value: price.amountMinor * quantity * occurrences.count,
+          value: monthlyValue,
         },
       };
     });
@@ -358,8 +437,11 @@ export function projectHappeningPriceLines(
     }));
   }
 
-  const exactMonthly = price.amountMinor * quantity * perMonth;
-  const allocated = allocateEvenly(exactMonthly, billedMonths.length);
+  const allocated = allocateEvenly(
+    amountMinor * quantity * perMonth[0],
+    perMonth[1],
+    billedMonths.length,
+  );
 
   return billedMonths.map(({ monthISO, dateISO }, i) => ({
     ...lineBase(monthISO, dateISO),
@@ -608,14 +690,14 @@ function rollupOneCurrency(
       monthISO,
       total: {
         currency,
-        value: monthItems.reduce((sum, i) => sum + summableValueOf(i), 0),
+        value: sumAmounts(monthItems.map(summableValueOf)),
       },
       items: monthItems,
     }));
 
   const windowTotal: IMoney = {
     currency,
-    value: byMonth.reduce((sum, g) => sum + g.total.value, 0),
+    value: sumAmounts(byMonth.map((g) => g.total.value)),
   };
 
   let mostExpensiveMonthISO = '';
@@ -646,12 +728,15 @@ function rollupOneCurrency(
   }
   const nominalByCommitment = new Map<string, number>();
   for (const [key, values] of regularByCommitment) {
-    const sum = values.reduce((a, b) => a + b, 0);
-    nominalByCommitment.set(key, halfUp(sum / values.length));
+    const sum = minorInteger(sumAmounts(values));
+    nominalByCommitment.set(
+      key,
+      safeAmount(roundedRatio(sum, BigInt(values.length))),
+    );
   }
   const regularMonthlyTotal: IMoney = {
     currency,
-    value: Array.from(nominalByCommitment.values()).reduce((a, b) => a + b, 0),
+    value: sumAmounts(Array.from(nominalByCommitment.values())),
   };
 
   return {
@@ -673,7 +758,10 @@ function rollupByMember(
   for (const item of items) {
     const shares = sharesForItem(item);
     for (const [memberID, share] of shares) {
-      windowByMember.set(memberID, (windowByMember.get(memberID) ?? 0) + share);
+      windowByMember.set(
+        memberID,
+        sumAmounts([windowByMember.get(memberID) ?? 0, share]),
+      );
     }
   }
 
@@ -690,11 +778,11 @@ function rollupByMember(
     const totals = new Map<string, number>();
     for (const line of commitmentLines) {
       for (const [memberID, share] of sharesForItem(line)) {
-        totals.set(memberID, (totals.get(memberID) ?? 0) + share);
+        totals.set(memberID, sumAmounts([totals.get(memberID) ?? 0, share]));
       }
     }
     const nominal = nominalByCommitment.get(key) ?? 0;
-    const total = Array.from(totals.values()).reduce((a, b) => a + b, 0);
+    const total = sumAmounts(Array.from(totals.values()));
     const memberIDs = Array.from(totals.keys()).sort();
     const nominalShares =
       total > 0
@@ -703,7 +791,7 @@ function rollupByMember(
     for (const [memberID, share] of nominalShares) {
       regularByMember.set(
         memberID,
-        (regularByMember.get(memberID) ?? 0) + share,
+        sumAmounts([regularByMember.get(memberID) ?? 0, share]),
       );
     }
   }
@@ -730,12 +818,38 @@ function rollupByMember(
 }
 
 function sharesForItem(item: IBudgetLineItem): ReadonlyMap<string, number> {
+  if (item.excludedFromTotals) {
+    return new Map();
+  }
   if (item.memberAllocations?.length) {
-    return new Map(
-      item.memberAllocations.map((allocation) => [
-        allocation.memberID,
-        allocation.amount.value,
-      ]),
+    const currency = item.monthlyAmount?.currency ?? item.amount.currency;
+    const weights = new Map<string, number>();
+    for (const allocation of item.memberAllocations) {
+      const [memberID] = normalizeMemberIDs([allocation.memberID]);
+      if (!memberID || weights.has(memberID)) {
+        throw new RangeError('Budget member allocations contain duplicate IDs');
+      }
+      if (allocation.amount.currency !== currency) {
+        throw new RangeError(
+          'Budget member allocation currency does not match line',
+        );
+      }
+      minorInteger(allocation.amount.value);
+      weights.set(memberID, allocation.amount.value);
+    }
+    const totalWeight = sumAmounts(Array.from(weights.values()));
+    const effectiveAmount = summableValueOf(item);
+    if (!item.targetAmount && totalWeight !== effectiveAmount) {
+      throw new RangeError('Budget member allocations do not equal line total');
+    }
+    if (totalWeight === 0) {
+      return splitMinorUnitsAcrossMembers(effectiveAmount, [...weights.keys()]);
+    }
+    return allocateByWeights(
+      effectiveAmount,
+      [...weights.keys()].sort(),
+      weights,
+      totalWeight,
     );
   }
   return splitMinorUnitsAcrossMembers(
@@ -751,13 +865,19 @@ function allocateByWeights(
   totalWeight: number,
 ): ReadonlyMap<string, number> {
   const result = new Map<string, number>();
-  let assigned = 0;
+  const amountMinor = minorInteger(amount);
+  const total = minorInteger(totalWeight);
+  if (total === ZERO) {
+    throw new RangeError('Budget allocation weight must be positive');
+  }
+  let assigned = ZERO;
   memberIDs.forEach((memberID, index) => {
+    const weight = minorInteger(weights.get(memberID) ?? 0);
     const share =
       index === memberIDs.length - 1
-        ? amount - assigned
-        : Math.floor((amount * (weights.get(memberID) ?? 0)) / totalWeight);
-    result.set(memberID, share);
+        ? amountMinor - assigned
+        : (amountMinor * weight) / total;
+    result.set(memberID, safeAmount(share));
     assigned += share;
   });
   return result;

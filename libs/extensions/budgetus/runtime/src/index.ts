@@ -13,6 +13,7 @@ export {
 export type {
   AssetRenewalKind,
   IAssetRenewalSourceItem,
+  IBudgetSourceObservation,
   IHappeningPriceSourceItem,
   IHappeningSourceItem,
   IPriceTerm,

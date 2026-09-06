@@ -62,8 +62,18 @@ export function parseLocalDate(iso?: string): Date | undefined {
   if (!m) {
     return undefined;
   }
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  return Number.isNaN(d.getTime()) ? undefined : d;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  if (year < 1900 || year > 9999 || month < 1 || month > 12 || day < 1) {
+    return undefined;
+  }
+  const d = new Date(year, month - 1, day);
+  return d.getFullYear() === year &&
+    d.getMonth() === month - 1 &&
+    d.getDate() === day
+    ? d
+    : undefined;
 }
 
 /** The first and last calendar day the rollup window covers, inclusive. */
@@ -72,13 +82,27 @@ export function windowDateRange(window: IBudgetWindow): DateRange | undefined {
   if (!m) {
     return undefined;
   }
-  const months = Math.max(1, Math.floor(window.months || 1));
+  if (
+    !Number.isSafeInteger(window.months) ||
+    window.months < 1 ||
+    window.months > 120
+  ) {
+    return undefined;
+  }
+  const months = window.months;
   const year = Number(m[1]);
   const monthIndex = Number(m[2]) - 1;
+  if (year < 1900 || year > 9999 || monthIndex < 0 || monthIndex > 11) {
+    return undefined;
+  }
+  const to = new Date(year, monthIndex + months, 0);
+  if (to.getFullYear() > 9999) {
+    return undefined;
+  }
   return {
     from: new Date(year, monthIndex, 1),
     // Day 0 of the month AFTER the last one is the last day of the last one.
-    to: new Date(year, monthIndex + months, 0),
+    to,
   };
 }
 
@@ -229,16 +253,10 @@ export function slotOccurrenceDates(
     case 'weekly':
       return weekdayDates(weekdays, rangeStart, rangeEnd, 1, rangeStart);
     case 'fortnightly':
-      // Phase comes from the slot's own start date when it has one; otherwise
-      // the window start is the only anchor available. The alternate-week phase
-      // may then be off by a week, but the cadence and the count stay real.
-      return weekdayDates(
-        weekdays,
-        rangeStart,
-        rangeEnd,
-        2,
-        slotStart ?? rangeStart,
-      );
+      // Without a persisted anchor the alternate-week phase is unknowable.
+      return slotStart
+        ? weekdayDates(weekdays, rangeStart, rangeEnd, 2, slotStart)
+        : [];
     case 'monthly':
       if (slot.day) {
         return dayOfMonthDates(slot.day, rangeStart, rangeEnd);

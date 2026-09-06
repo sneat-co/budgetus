@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyOverrides,
   computeBudgetRollup,
   projectBudgetLineItems,
 } from './budget-projection';
@@ -66,5 +67,78 @@ describe('recurring happening projection', () => {
         ]),
       ),
     ).toEqual({ alice: 4000, bob: 4000 });
+  });
+
+  it('rescales occurrence allocations to an exact override amount', () => {
+    const item = {
+      id: 'happening:utility:session:2026-09',
+      title: 'Utility',
+      dateISO: '2026-09-01',
+      amount: { currency: 'EUR', value: 4 },
+      monthlyAmount: { currency: 'EUR', value: 4 },
+      memberAllocations: [
+        { memberID: 'alice', amount: { currency: 'EUR', value: 3 } },
+        { memberID: 'bob', amount: { currency: 'EUR', value: 1 } },
+      ],
+      isRegular: true,
+      source: 'happening' as const,
+    };
+    const [overridden] = applyOverrides([item], {
+      [item.id]: { targetAmount: { currency: 'EUR', value: 101 } },
+    });
+    const members = computeBudgetRollup([overridden], {
+      fromMonthISO: '2026-09',
+      months: 1,
+    }).byCurrency[0].byMember;
+    expect(members.map((member) => member.windowTotal.value)).toEqual([75, 26]);
+  });
+
+  it('does not attribute excluded lines through stale allocations', () => {
+    const rollup = computeBudgetRollup(
+      [
+        {
+          id: 'excluded',
+          title: 'Unknown fee',
+          dateISO: '2026-09-01',
+          amount: { currency: 'EUR', value: 50 },
+          memberAllocations: [
+            { memberID: 'alice', amount: { currency: 'EUR', value: 50 } },
+          ],
+          excludedFromTotals: 'unsupported-term',
+          isRegular: true,
+          source: 'happening',
+        },
+      ],
+      { fromMonthISO: '2026-09', months: 1 },
+    );
+    expect(rollup.byCurrency).toEqual([]);
+  });
+
+  it('apportions MAX_SAFE_INTEGER using exact integer products', () => {
+    const maximum = Number.MAX_SAFE_INTEGER;
+    const [currency] = computeBudgetRollup(
+      [
+        {
+          id: 'maximum',
+          title: 'Maximum',
+          dateISO: '2026-09-01',
+          amount: { currency: 'EUR', value: maximum },
+          monthlyAmount: { currency: 'EUR', value: maximum },
+          memberAllocations: [
+            {
+              memberID: 'alice',
+              amount: { currency: 'EUR', value: maximum - 1 },
+            },
+            { memberID: 'bob', amount: { currency: 'EUR', value: 1 } },
+          ],
+          isRegular: false,
+          source: 'happening',
+        },
+      ],
+      { fromMonthISO: '2026-09', months: 1 },
+    ).byCurrency;
+    expect(currency.byMember.map((member) => member.windowTotal.value)).toEqual(
+      [maximum - 1, 1],
+    );
   });
 });

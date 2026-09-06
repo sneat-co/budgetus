@@ -125,6 +125,32 @@ describe('Calendarius Budgetus observation', () => {
     );
   });
 
+  it.each([
+    ['ended', { start: { date: '2025-01-15' }, end: { date: '2026-08-15' } }],
+    ['future', { start: { date: '2026-10-15' } }],
+  ])(
+    'does not project a %s standing commitment outside the window',
+    (_label, timing) => {
+      const observation = observePricedRecurrings(
+        recurring({
+          slots: { bill: { repeats: 'monthly', ...timing } },
+          prices: [
+            {
+              id: 'monthly',
+              term: { unit: 'month', length: 1 },
+              amount: { currency: 'EUR', value: 12000 },
+              expenseQuantity: 1,
+            },
+          ],
+        }),
+        { days: [], failed: false },
+        RANGE,
+        'space1',
+      );
+      expect(observation.items).toEqual([]);
+    },
+  );
+
   it('degrades only adjustment accuracy when the bounded day read fails', () => {
     const observation = observePricedRecurrings(
       recurring(),

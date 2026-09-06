@@ -4,6 +4,11 @@ import {
 } from '@sneat/extension-budgetus-contract';
 import { IHappeningOccurrence } from './happening-occurrences';
 
+/**
+ * Facts observed from an authorized owning source, with explicit completeness.
+ * Future AI estimates must remain distinct from these verified source facts and
+ * from recorded actuals; they must not overwrite either provenance category.
+ */
 export interface IBudgetSourceObservation<T> {
   readonly items: readonly T[];
   readonly status: IBudgetSourceStatus;

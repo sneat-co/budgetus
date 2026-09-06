@@ -24,6 +24,7 @@ import {
   Observable,
   of,
   shareReplay,
+  switchMap,
 } from 'rxjs';
 import { BudgetusDataSource } from './budgetus-data-source';
 import {
@@ -142,37 +143,91 @@ export class CalendariusBudgetusDataSource extends BudgetusDataSource {
       this.watchDays(space.id, range),
       this.watchSingles(space.id, range),
     ]).pipe(
-      map(([record, daysRead, singles]) => {
+      switchMap(([record, daysRead, singles]) => {
         const recurrings = observePricedRecurrings(
           record.dbo?.recurringHappenings,
           daysRead,
           range,
           space.id,
         );
-        const reasons = [
-          ...(recurrings.status.reasons ?? []),
-          ...(singles.capped
-            ? [
-                {
-                  code: 'occurrence-cap-reached' as const,
-                  message: `One-off happenings reached the ${SINGLES_CAP}-record read cap.`,
-                },
-              ]
-            : []),
-        ];
-        return {
-          items: [...recurrings.items, ...singles.items],
-          status: {
-            ...recurrings.status,
-            state: reasons.length
-              ? ('partial' as const)
-              : recurrings.status.state,
-            ...(reasons.length ? { reasons } : {}),
-            ...(singles.capped
-              ? { cap: { limit: SINGLES_CAP, observed: SINGLES_CAP } }
-              : {}),
-          },
-        };
+        const missingRelatedIDs = recurrings.items
+          .filter((item) => {
+            const brief = record.dbo?.recurringHappenings?.[item.happeningID];
+            return !hasLinkedContacts(
+              happeningPayersFromRelated(brief?.related),
+            );
+          })
+          .map((item) => item.happeningID);
+        const resolved$ = missingRelatedIDs.length
+          ? combineLatest(
+              missingRelatedIDs.map((happeningID) =>
+                this.happenings
+                  .watchModuleSpaceItem<IHappeningDbo>(space, happeningID)
+                  .pipe(
+                    map(({ dbo }) => ({
+                      happeningID,
+                      dbo,
+                      failed: !dbo,
+                    })),
+                    catchError(() =>
+                      of({ happeningID, dbo: undefined, failed: true }),
+                    ),
+                  ),
+              ),
+            )
+          : of([]);
+        return resolved$.pipe(
+          map((resolved) => {
+            const resolutionFailed = resolved.some((entry) => entry.failed);
+            const resolvedByID = new Map(
+              resolved.map((entry) => [entry.happeningID, entry.dbo]),
+            );
+            const recurringItems = recurrings.items.map((item) => {
+              const dbo = resolvedByID.get(item.happeningID);
+              if (!dbo) return item;
+              const payers = happeningPayersFromRelated(dbo.related);
+              return {
+                ...item,
+                memberIDs: payers.payerContactIDs,
+                unrecognizedRoleLinks: payers.unrecognizedRoleLinks,
+                relatedAssets: assetRefsFromRelated(dbo.related),
+              };
+            });
+            const reasons = [
+              ...(recurrings.status.reasons ?? []),
+              ...(resolutionFailed
+                ? [
+                    {
+                      code: 'source-read-failed' as const,
+                      message:
+                        'Legacy happening participant attribution could not be resolved.',
+                    },
+                  ]
+                : []),
+              ...(singles.capped
+                ? [
+                    {
+                      code: 'occurrence-cap-reached' as const,
+                      message: `One-off happenings reached the ${SINGLES_CAP}-record read cap.`,
+                    },
+                  ]
+                : []),
+            ];
+            return {
+              items: [...recurringItems, ...singles.items],
+              status: {
+                ...recurrings.status,
+                state: reasons.length
+                  ? ('partial' as const)
+                  : recurrings.status.state,
+                ...(reasons.length ? { reasons } : {}),
+                ...(singles.capped
+                  ? { cap: { limit: SINGLES_CAP, observed: SINGLES_CAP } }
+                  : {}),
+              },
+            };
+          }),
+        );
       }),
       catchError((error: unknown) =>
         of({
@@ -276,13 +331,19 @@ export function observePricedRecurrings(
       if (!happening || happening.status !== 'active') return [];
       const prices = expensePrices(happening.prices);
       if (!prices.length) return [];
+      const slots = Object.values(happening.slots ?? {});
+      const activeRange = slotsActiveRange(happening.slots, range);
+      // Known slots that do not intersect the requested window are ended or
+      // future commitments, so even a standing price must not be projected.
+      if (slots.length && !activeRange) return [];
+      if (!slots.length && hasStandingPrice(prices)) hasUnsupported = true;
       const baseOccurrences = happeningOccurrences(
         happeningID,
         happening.slots,
         range.from,
         range.to,
       );
-      if (hasUnsupportedCadence(happening.slots)) hasUnsupported = true;
+      if (hasUnsupportedSchedule(happening.slots)) hasUnsupported = true;
       const occurrences = applyOccurrenceAdjustments(
         baseOccurrences,
         adjustmentsByDate,
@@ -323,8 +384,8 @@ export function observePricedRecurrings(
               : occurrence.effectiveDateISO,
           ),
           prices,
-          activeFromISO: slotsActiveRange(happening.slots, range)?.fromISO,
-          activeToISO: slotsActiveRange(happening.slots, range)?.toISO,
+          activeFromISO: activeRange?.fromISO,
+          activeToISO: activeRange?.toISO,
           memberIDs: payers.payerContactIDs,
           unrecognizedRoleLinks: payers.unrecognizedRoleLinks,
           relatedAssets,
@@ -433,11 +494,13 @@ function cadenceOf(
   return 'once';
 }
 
-function hasUnsupportedCadence(
+function hasUnsupportedSchedule(
   slots: Readonly<Record<string, IHappeningSlot>> | undefined,
 ): boolean {
   return Object.values(slots ?? {}).some(
-    (slot) => !CADENCE_BY_REPEATS[slot.repeats],
+    (slot) =>
+      !CADENCE_BY_REPEATS[slot.repeats] ||
+      (slot.repeats === 'fortnightly' && !slot.start?.date),
   );
 }
 
