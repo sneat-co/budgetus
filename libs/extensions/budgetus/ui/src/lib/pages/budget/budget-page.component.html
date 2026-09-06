@@ -148,7 +148,7 @@
                 </p>
                 @if (
                   bill.projectionResolution?.state === 'matched' &&
-                  bill.projectionResolution.replacedExpectedAmount;
+                    bill.projectionResolution.replacedExpectedAmount;
                   as replaced
                 ) {
                   <p>
@@ -403,9 +403,9 @@
             </ion-item-divider>
             @for (item of group.items; track item.id) {
               <ion-item
-                button="true"
+                [button]="!isResolvedByActual(item)"
                 detail="false"
-                (click)="openEditLineItemModal(item)"
+                (click)="openLineItem(item)"
               >
                 <ion-icon
                   [name]="iconFor(item)"
@@ -442,6 +442,12 @@
                         (click)="$event.stopPropagation()"
                         >{{ asset.title }}</a
                       >
+                    </p>
+                  }
+                  @if (isResolvedByActual(item)) {
+                    <p>
+                      Replaced by its recorded shared bill for this period. Edit
+                      the source bill to correct the actual.
                     </p>
                   }
                 </ion-label>

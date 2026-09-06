@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   budgetProjectionResolutionMessage,
   contactNames,
+  resolvedLineItemIDs,
 } from './budget-page.component';
 
 describe('BudgetPage helpers', () => {
@@ -50,4 +51,25 @@ describe('budgetProjectionResolutionMessage', () => {
       );
     },
   );
+});
+
+describe('resolvedLineItemIDs', () => {
+  it('locks only lines replaced through an exact source match', () => {
+    expect([
+      ...resolvedLineItemIDs([
+        {
+          projectionResolution: {
+            state: 'matched',
+            affectedLineItemIDs: ['expected-september'],
+          },
+        },
+        {
+          projectionResolution: {
+            state: 'ambiguous',
+            affectedLineItemIDs: ['still-expected'],
+          },
+        },
+      ]),
+    ]).toEqual(['expected-september']);
+  });
 });

@@ -101,7 +101,7 @@ interface BudgetActualBillParticipantView {
   readonly outstandingReceivable?: IMoney;
   readonly outstandingPayable?: IMoney;
 }
-interface BudgetActualBillView {
+export interface BudgetActualBillView {
   readonly billID: string;
   readonly title: string;
   readonly actualAmount: IMoney;
@@ -219,6 +219,9 @@ export class BudgetPageComponent extends SpaceBaseComponent {
             })
           | undefined
       )?.actualBills ?? [],
+  );
+  protected readonly $resolvedLineItemIDs = computed(() =>
+    resolvedLineItemIDs(this.$actualBills()),
   );
   protected readonly outlookFromMonth = currentMonthISO();
   protected readonly outlookMonths = 3;
@@ -405,6 +408,21 @@ export class BudgetPageComponent extends SpaceBaseComponent {
     return (item as SourceAwareBudgetLine).occurrenceProvenance;
   }
 
+  protected isResolvedByActual(item: IBudgetLineItem): boolean {
+    return this.$resolvedLineItemIDs().has(item.id);
+  }
+
+  protected async openLineItem(item: IBudgetLineItem): Promise<void> {
+    if (this.isResolvedByActual(item)) {
+      await this.presentToast(
+        'This expected cost was replaced by its recorded shared bill. Change the source bill instead.',
+        false,
+      );
+      return;
+    }
+    await this.openEditLineItemModal(item);
+  }
+
   protected relatedAssets(
     item: IBudgetLineItem,
   ): readonly { readonly id: string; readonly title: string }[] {
@@ -538,6 +556,18 @@ export function budgetProjectionResolutionMessage(
     default:
       return 'This bill is not matched to a projected cost. No expectation was replaced.';
   }
+}
+
+export function resolvedLineItemIDs(
+  bills: readonly Pick<BudgetActualBillView, 'projectionResolution'>[],
+): ReadonlySet<string> {
+  return new Set(
+    bills.flatMap((bill) =>
+      bill.projectionResolution?.state === 'matched'
+        ? [...(bill.projectionResolution.affectedLineItemIDs ?? [])]
+        : [],
+    ),
+  );
 }
 
 function currentMonthISO(): string {
