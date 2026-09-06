@@ -194,6 +194,32 @@ func TestOutlookServiceComputesCompleteSummaryBeforePaging(t *testing.T) {
 	}
 }
 
+func TestOutlookWithholdsTotalsWhenLegacyPriceChoiceIsAmbiguous(t *testing.T) {
+	ctx, _ := newTestDBWithSpace(t, testUserID)
+	periods := []calendariusmodels.FinancialCommitmentPeriodFact{{OccurrenceID: "month:2026-09", PeriodStartDate: "2026-09-01", PeriodEndDate: "2026-09-30"}}
+	monthly := calendariusmodels.FinancialCommitmentPriceFact{PriceID: "monthly", AmountMinor: 4000, Currency: "EUR", ExpenseQuantity: 1, Term: calendariusmodels.FinancialCommitmentTerm{Unit: "month", Length: 1}, Periods: periods}
+	ambiguous := calendariusmodels.FinancialCommitmentFact{SpaceID: string(testSpaceID), HappeningID: "lesson", Title: "Music", Prices: []calendariusmodels.FinancialCommitmentPriceFact{monthly, {PriceID: "per-lesson", AmountMinor: 1500, Currency: "EUR", ExpenseQuantity: 1, Term: calendariusmodels.FinancialCommitmentTerm{Unit: "single", Length: 1}, Periods: []calendariusmodels.FinancialCommitmentPeriodFact{}}}, Occurrences: []calendariusmodels.FinancialCommitmentOccurrenceFact{{OccurrenceID: "slot@2026-09-02", ScheduledDate: "2026-09-02", EffectiveDate: "2026-09-02"}}}
+	known := calendariusmodels.FinancialCommitmentFact{SpaceID: string(testSpaceID), HappeningID: "mortgage", Title: "Mortgage", Prices: []calendariusmodels.FinancialCommitmentPriceFact{monthly}, Occurrences: []calendariusmodels.FinancialCommitmentOccurrenceFact{}}
+	service := OutlookService{FinancialCommitments: &pagedCommitmentSource{pages: []calendariusmodels.FinancialCommitmentPage{{Facts: []calendariusmodels.FinancialCommitmentFact{ambiguous, known}}}}, Bills: &outlookBillSource{}, FinancialRenewals: outlookRenewalSource{}}
+	got, err := service.Get(userCtx(ctx, testUserID), dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Details.Items) != 1 || got.Details.Items[0].Source.HappeningID != "mortgage" {
+		t.Fatalf("ambiguous alternatives leaked into details: %+v", got.Details)
+	}
+	if len(got.SourceOutlook.ByCurrency) != 1 {
+		t.Fatalf("source summaries = %+v", got.SourceOutlook)
+	}
+	total := got.SourceOutlook.ByCurrency[0]
+	if total.Status != "incomplete" || total.KnownExpectedMinor != nil || total.EffectiveExpenseMinor != nil || len(got.SourceOutlook.TopExpenses) != 0 {
+		t.Fatalf("partial source facts claimed complete totals: %+v", got.SourceOutlook)
+	}
+	if got.SourceOutlook.SourceStatuses[1].Reason != "pricing_option_not_selected" {
+		t.Fatalf("missing actionable source reason: %+v", got.SourceOutlook.SourceStatuses)
+	}
+}
+
 func TestOutlookServiceFirstUseWorksWithOnlySalaryAndRent(t *testing.T) {
 	ctx, db := newTestDBWithSpace(t, testUserID)
 	seedOutlookEntry(t, ctx, db, "salary", dbo4budgetus.EntrySnapshot{Title: "Salary", Direction: "income", State: "expected", AmountMinor: 300000, Currency: "EUR", Frequency: "monthly", StartDate: "2026-01-01"})

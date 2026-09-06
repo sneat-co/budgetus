@@ -31,6 +31,14 @@ func ProjectFinancialCommitmentsWithProvenance(facts []calendariusmodels.Financi
 			return nil, nil, nil, errors.New("duplicate financial commitment fact")
 		}
 		seenFacts[key] = struct{}{}
+		// Legacy expense flags do not identify an agreed option. Multiple
+		// marked prices can be alternatives, so summing them invents obligations.
+		// Source-owned agreements will supply the explicit selection; until then
+		// retain the source data and withhold this ambiguous legacy estimate.
+		if len(fact.Prices) > 1 {
+			diagnostics = append(diagnostics, "pricing_option_not_selected:"+fact.HappeningID)
+			continue
+		}
 		for _, price := range fact.Prices {
 			priceProvenance, err := SummarizeOccurrenceProvenance(fact, price)
 			if err != nil {

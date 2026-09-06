@@ -330,6 +330,11 @@ func (s OutlookService) loadCommitments(ctx context.Context, userID string, requ
 		return nil, nil, false, "invalid_owner_record"
 	}
 	if len(diagnostics) > 0 {
+		for _, diagnostic := range diagnostics {
+			if strings.HasPrefix(diagnostic, "pricing_option_not_selected:") {
+				return items, provenance, true, "pricing_option_not_selected"
+			}
+		}
 		return items, provenance, true, "owner_facts_incomplete"
 	}
 	return items, provenance, true, ""
