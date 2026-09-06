@@ -148,8 +148,20 @@ func TestProjectSourceEffectsKeepsExpectedWhenActualIdentityIsDuplicate(t *testi
 	if got.Totals[0].Status != "incomplete" || got.Totals[0].EffectiveExpenseMinor != nil {
 		t.Fatalf("duplicate effective total = %+v", got.Totals[0])
 	}
-	if got.Effects[0].ContactShares[0].ID != "a" || got.Effects[0].ContactShares[0].AmountMinor != 6001 || len(got.Effects[0].UnknownRoleLinks) != 1 {
+	if len(got.Effects[0].ContactShares) != 0 || got.Effects[0].AttributionStatus != "incomplete" || len(got.Effects[0].UnknownRoleLinks) != 1 {
 		t.Fatalf("attribution=%+v", got.Effects[0])
+	}
+}
+
+func TestProjectSourceEffectsLeavesKnownCostUnattributedWithoutParticipants(t *testing.T) {
+	expected := int64(2500)
+	candidate := calendariusmodels.FinancialOccurrenceCandidate{HappeningID: "lesson", OccurrenceID: "o", Currency: "EUR", ExpectedMinor: &expected, PricingAvailability: calendariusmodels.FinancialPricingAvailable, ContactLinks: []calendariusmodels.FinancialOccurrenceContactLink{{ContactID: "teacher", Roles: []string{"teacher"}}}}
+	got, err := ProjectSourceEffects([]calendariusmodels.FinancialOccurrenceCandidate{candidate}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Effects[0].AttributionStatus != "unattributed" || len(got.Effects[0].ContactShares) != 0 || got.Totals[0].EffectiveExpenseMinor == nil || *got.Totals[0].EffectiveExpenseMinor != expected {
+		t.Fatalf("unattributed known cost = %+v", got)
 	}
 }
 

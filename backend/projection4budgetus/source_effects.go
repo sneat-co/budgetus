@@ -39,6 +39,7 @@ type SourceEffect struct {
 	ContactShares         []MoneyAllocation                `json:"contactShares,omitempty"`
 	ContactPayments       []MoneyAllocation                `json:"contactPayments,omitempty"`
 	AssetShares           []MoneyAllocation                `json:"assetShares,omitempty"`
+	AttributionStatus     string                           `json:"attributionStatus"`
 	UnknownRoleLinks      []string                         `json:"unknownRoleLinks,omitempty"`
 	Debtus                *contract4splitus.DebtusStatusV1 `json:"debtus,omitempty"`
 }
@@ -170,7 +171,7 @@ func ProjectSourceEffects(candidates []calendariusmodels.FinancialOccurrenceCand
 		if err != nil {
 			return SourceProjection{}, err
 		}
-		effect := SourceEffect{Kind: "actual", Resolution: resolution, Source: key, BillID: bill.BillID, Currency: string(bill.Currency), AmountMinor: &amount, Debtus: bill.Debtus}
+		effect := SourceEffect{Kind: "actual", Resolution: resolution, Source: key, BillID: bill.BillID, Currency: string(bill.Currency), AmountMinor: &amount, AttributionStatus: "complete", Debtus: bill.Debtus}
 		if bill.Utility != nil {
 			effect.PeriodStartDate = bill.Utility.Period.StartDate
 			effect.PeriodEndDate = bill.Utility.Period.EndDate
@@ -239,7 +240,7 @@ func compatibleBills(candidate calendariusmodels.FinancialOccurrenceCandidate, b
 }
 
 func expectedSourceEffect(candidate calendariusmodels.FinancialOccurrenceCandidate, key SourceIdentity, resolution string) SourceEffect {
-	effect := SourceEffect{Kind: "expected", Resolution: resolution, Source: key, Title: candidate.Title, Currency: candidate.Currency, AmountMinor: candidate.ExpectedMinor, PeriodStartDate: candidate.PeriodStartDate, PeriodEndDate: candidate.PeriodEndDate}
+	effect := SourceEffect{Kind: "expected", Resolution: resolution, Source: key, Title: candidate.Title, Currency: candidate.Currency, AmountMinor: candidate.ExpectedMinor, PeriodStartDate: candidate.PeriodStartDate, PeriodEndDate: candidate.PeriodEndDate, AttributionStatus: "complete"}
 	payers := make([]string, 0)
 	for _, link := range candidate.ContactLinks {
 		payer, unknown := sourcePayer(link.Roles)
@@ -253,7 +254,13 @@ func expectedSourceEffect(candidate calendariusmodels.FinancialOccurrenceCandida
 	sort.Strings(payers)
 	sort.Strings(effect.UnknownRoleLinks)
 	if candidate.ExpectedMinor != nil {
-		effect.ContactShares = equalAllocations(payers, *candidate.ExpectedMinor)
+		if len(effect.UnknownRoleLinks) > 0 {
+			effect.AttributionStatus = "incomplete"
+		} else if len(payers) == 0 {
+			effect.AttributionStatus = "unattributed"
+		} else {
+			effect.ContactShares = equalAllocations(payers, *candidate.ExpectedMinor)
+		}
 		effect.AssetShares = equalAllocations(candidate.AssetIDs, *candidate.ExpectedMinor)
 	}
 	return effect
