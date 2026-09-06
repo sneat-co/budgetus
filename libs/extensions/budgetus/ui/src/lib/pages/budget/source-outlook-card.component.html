@@ -186,8 +186,54 @@
                   }
                 </p>
               }
+              @if (bill.currentVarianceMinor !== undefined) {
+                <p>
+                  Variance from the current expected amount:
+                  {{
+                    bill.currentVarianceMinor
+                      | decimal64p2
+                      | currency: bill.currency
+                  }}
+                </p>
+              }
+              @if (bill.sourceAttributionBasis === 'current_owner_fallback') {
+                <p>
+                  Current source links are a fallback; historic expected
+                  attribution is incomplete.
+                </p>
+              }
             </ion-label>
           </ion-item>
+          @for (share of bill.contactShares ?? []; track share.id) {
+            <ion-item>
+              <ion-label>
+                Share · {{ contactNames()[share.id] || share.id }}
+              </ion-label>
+              <ion-note slot="end">{{
+                share.amountMinor | decimal64p2 | currency: bill.currency
+              }}</ion-note>
+            </ion-item>
+          }
+          @for (payment of bill.contactPayments ?? []; track payment.id) {
+            <ion-item>
+              <ion-label>
+                Paid · {{ contactNames()[payment.id] || payment.id }}
+              </ion-label>
+              <ion-note slot="end">{{
+                payment.amountMinor | decimal64p2 | currency: bill.currency
+              }}</ion-note>
+            </ion-item>
+          }
+          @for (asset of bill.assetShares ?? []; track asset.id) {
+            <ion-item>
+              <ion-label>
+                Asset · {{ assetNames()[asset.id] || asset.id }}
+              </ion-label>
+              <ion-note slot="end">{{
+                asset.amountMinor | decimal64p2 | currency: bill.currency
+              }}</ion-note>
+            </ion-item>
+          }
           @for (
             obligation of bill.debtus?.obligations ?? [];
             track obligation.lineID

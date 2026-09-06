@@ -171,6 +171,37 @@ describe('SourceOutlookCardComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('€30.00');
     expect(fixture.nativeElement.textContent).not.toContain('€120.00');
   });
+
+  it('renders server paid, share and asset allocations independently', async () => {
+    await TestBed.configureTestingModule({
+      imports: [SourceOutlookCardComponent],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(SourceOutlookCardComponent);
+    const response = responseWithEffectFallback();
+    const bill = {
+      ...response.details.items[0],
+      billID: 'bill-1',
+      contactShares: [{ id: 'friend', amountMinor: 4_000 }],
+      contactPayments: [{ id: 'family', amountMinor: 10_000 }],
+      assetShares: [{ id: 'house', amountMinor: 10_000 }],
+    };
+    fixture.componentRef.setInput('outlook', {
+      ...response,
+      sourceOutlook: { ...response.sourceOutlook, actualBills: [bill] },
+    });
+    fixture.componentRef.setInput('contactNames', {
+      friend: 'Friendly family',
+      family: 'Our family',
+    });
+    fixture.componentRef.setInput('assetNames', { house: 'Shared house' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const text = fixture.nativeElement.textContent.replace(/\s+/g, ' ');
+
+    expect(text).toMatch(/Share · Friendly family\s*€40\.00/);
+    expect(text).toMatch(/Paid · Our family\s*€100\.00/);
+    expect(text).toMatch(/Asset · Shared house\s*€100\.00/);
+  });
 });
 
 function responseWithEffectFallback(): IBudgetOutlookResponse {
