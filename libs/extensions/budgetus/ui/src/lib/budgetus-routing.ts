@@ -1,4 +1,6 @@
 import { Route } from '@angular/router';
+import { BudgetEntryStore } from './entries/budget-entry-store';
+import { BudgetOutlookService } from './entries/budget-outlook.service';
 // import {AuthGuard} from '../../services/auth-guard.service';
 // import {guardRoute} from '../../utils/guard-route';
 
@@ -8,6 +10,8 @@ export const budgetusRoutes: Route[] = [
     // budget line items. Reachable from the space menu ("Budget" item,
     // BudgetusSpaceMenuComponent) alongside the existing "Lists" item.
     path: 'budget',
+    // Resolve authenticated services from the session ancestor, not the public root.
+    providers: [BudgetEntryStore, BudgetOutlookService],
     data: { title: 'Budget' },
     loadComponent: () =>
       import('./pages/budget/budget-page.component').then(
@@ -16,6 +20,8 @@ export const budgetusRoutes: Route[] = [
   },
   {
     path: 'new-entry',
+    // Resolve authenticated services from the session ancestor, not the public root.
+    providers: [BudgetEntryStore, BudgetOutlookService],
     data: { title: 'Add known item' },
     loadComponent: () =>
       import('./pages/budget-entry/budget-entry-form-page.component').then(
@@ -24,6 +30,8 @@ export const budgetusRoutes: Route[] = [
   },
   {
     path: 'entry/:entryID/edit',
+    // Resolve authenticated services from the session ancestor, not the public root.
+    providers: [BudgetEntryStore, BudgetOutlookService],
     data: { title: 'Correct known item' },
     loadComponent: () =>
       import('./pages/budget-entry/budget-entry-form-page.component').then(
@@ -32,6 +40,8 @@ export const budgetusRoutes: Route[] = [
   },
   {
     path: 'entry/:entryID',
+    // Resolve authenticated services from the session ancestor, not the public root.
+    providers: [BudgetEntryStore, BudgetOutlookService],
     data: { title: 'Known item' },
     loadComponent: () =>
       import('./pages/budget-entry/budget-entry-page.component').then(

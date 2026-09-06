@@ -1,15 +1,13 @@
+import { createEnvironmentInjector, EnvironmentInjector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { SneatApiService } from '@sneat/api';
-import { Firestore } from 'firebase/firestore';
+import { SNEAT_FIREBASE_APP } from '@sneat/core';
+import { initializeApp, deleteApp } from 'firebase/app';
+import { of } from 'rxjs';
+import { budgetusRoutes } from '../budgetus-routing';
+import { BudgetOutlookService } from './budget-outlook.service';
 import { vi } from 'vitest';
 import { BudgetEntryStore, assetAttributionTitle } from './budget-entry-store';
-
-vi.mock('firebase/firestore', async (importOriginal) => {
-  const original = await importOriginal<typeof import('firebase/firestore')>();
-  return Object.assign({}, original, {
-    collection: vi.fn(() => ({ type: 'collection' })),
-  });
-});
 
 describe('assetAttributionTitle', () => {
   it('uses the actual Assetus name field', () => {
@@ -28,16 +26,54 @@ describe('assetAttributionTitle', () => {
 });
 
 describe('BudgetEntryStore composition', () => {
-  it('uses the Firestore instance provided through shared Space services', () => {
-    const firestore = { type: 'host-firestore' };
-    TestBed.configureTestingModule({
-      providers: [
-        BudgetEntryStore,
-        { provide: Firestore, useValue: firestore },
-        { provide: SneatApiService, useValue: {} },
+  it('resolves Firebase and API from the authenticated session below the public root', async () => {
+    const app = initializeApp(
+      { projectId: 'demo-budgetus-composition' },
+      'budgetus-session-composition',
+    );
+    const post = vi.fn(() => of({}));
+    TestBed.configureTestingModule({});
+    const root = TestBed.inject(EnvironmentInjector);
+    const session = createEnvironmentInjector(
+      [
+        { provide: SNEAT_FIREBASE_APP, useValue: app },
+        { provide: SneatApiService, useValue: { post } },
       ],
-    });
-
-    expect(TestBed.inject(BudgetEntryStore)).toBeInstanceOf(BudgetEntryStore);
+      root,
+    );
+    try {
+      for (const path of [
+        'budget',
+        'new-entry',
+        'entry/:entryID/edit',
+        'entry/:entryID',
+      ]) {
+        const route = budgetusRoutes.find((item) => item.path === path)!;
+        const child = createEnvironmentInjector(route.providers ?? [], session);
+        try {
+          expect(child.get(BudgetEntryStore)).toBeInstanceOf(BudgetEntryStore);
+          await child
+            .get(BudgetOutlookService)
+            .get({
+              spaceID: 'household',
+              fromMonthISO: '2026-09',
+              months: 1,
+              pageSize: 50,
+            });
+        } finally {
+          child.destroy();
+        }
+      }
+      expect(post).toHaveBeenCalledTimes(4);
+      expect(post).toHaveBeenLastCalledWith('budgetus/outlook', {
+        spaceID: 'household',
+        fromMonthISO: '2026-09',
+        months: 1,
+        pageSize: 50,
+      });
+    } finally {
+      session.destroy();
+      await deleteApp(app);
+    }
   });
 });
