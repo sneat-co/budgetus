@@ -1,0 +1,166 @@
+<ion-header
+  ><ion-toolbar color="light"
+    ><ion-buttons slot="start"
+      ><ion-back-button
+        [defaultHref]="
+          spacePageUrl(editing ? 'entry/' + entryID : 'budget')
+        " /></ion-buttons
+    ><ion-title>{{ pageTitle() }}</ion-title></ion-toolbar
+  ></ion-header
+>
+<ion-content class="cardy ion-padding">
+  <p>
+    <ion-text color="medium"
+      ><b
+        >Visible to all members of this space, including change history.</b
+      ></ion-text
+    >
+  </p>
+  @if (!canEdit()) {
+    <p>
+      <ion-text color="warning"
+        >Only Space owners and admins can save financial items.</ion-text
+      >
+    </p>
+  }
+  @if (loading()) {
+    <ion-spinner /><ion-text color="medium"> Loading entry…</ion-text>
+  } @else {
+    <ion-list>
+      <ion-item
+        ><ion-input
+          label="Title"
+          labelPlacement="stacked"
+          required
+          [(ngModel)]="title"
+          placeholder="Salary, mortgage, electricity…"
+      /></ion-item>
+      <ion-item
+        ><ion-select
+          label="Direction"
+          labelPlacement="stacked"
+          [(ngModel)]="direction"
+          ><ion-select-option value="income">Income</ion-select-option
+          ><ion-select-option value="expense"
+            >Expense</ion-select-option
+          ></ion-select
+        ></ion-item
+      >
+      <ion-item
+        ><ion-select
+          label="Evidence state"
+          labelPlacement="stacked"
+          [(ngModel)]="state"
+          (ionChange)="stateChanged()"
+          [disabled]="editing"
+          ><ion-select-option value="expected">Known expected</ion-select-option
+          ><ion-select-option value="planned">Planned</ion-select-option
+          ><ion-select-option value="actual"
+            >Recorded actual</ion-select-option
+          ></ion-select
+        >
+        @if (editing) {
+          <ion-note
+            >State is evidence, so corrections cannot turn an expectation into
+            an actual payment.</ion-note
+          >
+        }
+      </ion-item>
+      <ion-item
+        ><ion-input
+          label="Amount"
+          labelPlacement="stacked"
+          inputmode="decimal"
+          required
+          [(ngModel)]="amount"
+          placeholder="120.00"
+        /><ion-select slot="end" aria-label="Currency" [(ngModel)]="currency"
+          ><ion-select-option value="EUR">EUR</ion-select-option
+          ><ion-select-option value="GBP">GBP</ion-select-option
+          ><ion-select-option value="USD">USD</ion-select-option></ion-select
+        ></ion-item
+      >
+      <ion-item
+        ><ion-select
+          label="Frequency"
+          labelPlacement="stacked"
+          [(ngModel)]="frequency"
+          [disabled]="state === 'actual'"
+          ><ion-select-option value="once">Once</ion-select-option
+          ><ion-select-option value="monthly"
+            >Monthly</ion-select-option
+          ></ion-select
+        ></ion-item
+      >
+      <ion-item
+        ><ion-input
+          label="Starts"
+          labelPlacement="stacked"
+          type="date"
+          required
+          [(ngModel)]="startDate"
+      /></ion-item>
+      @if (frequency === 'monthly') {
+        <ion-item
+          ><ion-input
+            label="Ends (optional)"
+            labelPlacement="stacked"
+            type="date"
+            [(ngModel)]="endDate"
+        /></ion-item>
+      }
+      <ion-item
+        ><ion-input
+          label="Category (optional)"
+          labelPlacement="stacked"
+          [(ngModel)]="category"
+      /></ion-item>
+      <ion-item
+        ><ion-input
+          label="Contact IDs (optional, comma separated)"
+          labelPlacement="stacked"
+          [(ngModel)]="contactIDs"
+        /><ion-note
+          >Use existing contacts from this space. The amount is allocated
+          equally and exactly.</ion-note
+        ></ion-item
+      >
+      <ion-item
+        ><ion-input
+          label="Asset IDs (optional, comma separated)"
+          labelPlacement="stacked"
+          [(ngModel)]="assetIDs"
+        /><ion-note
+          >Use existing assets from this space. The amount is allocated equally
+          and exactly.</ion-note
+        ></ion-item
+      >
+      @if (editing) {
+        <ion-item
+          ><ion-textarea
+            label="Correction reason"
+            labelPlacement="stacked"
+            required
+            [(ngModel)]="reason"
+            placeholder="Why did this value change?"
+        /></ion-item>
+      }
+    </ion-list>
+    @if (error()) {
+      <p>
+        <ion-text color="danger">{{ error() }}</ion-text>
+      </p>
+    }
+    <ion-button
+      expand="block"
+      (click)="save()"
+      [disabled]="saving() || !canEdit()"
+    >
+      @if (saving()) {
+        <ion-spinner name="dots" />
+      } @else {
+        {{ editing ? 'Save correction' : 'Save known item' }}
+      }
+    </ion-button>
+  }
+</ion-content>

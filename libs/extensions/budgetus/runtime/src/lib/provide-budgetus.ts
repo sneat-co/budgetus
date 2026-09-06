@@ -4,7 +4,7 @@ import {
   BudgetusDataSource,
   BudgetusOverridesStore,
   BudgetusProjectionService,
-  DemoBudgetusDataSource,
+  UnconfiguredBudgetusDataSource,
   LocalBudgetusOverridesStore,
 } from './budget';
 import { BudgetusService, ListService } from './services';
@@ -31,11 +31,11 @@ export function provideBudgetus(): Provider[] {
     // follow a member across devices and become visible to the space:
     //   { provide: BudgetusOverridesStore, useClass: FirestoreHttpOverridesStore }
     { provide: BudgetusOverridesStore, useClass: LocalBudgetusOverridesStore },
-    // The demo source is the default so the standalone budgetus-app renders
+    // The standalone app must disclose that extension projections are not wired.
     // without a backend. A host with real assetus/calendarius services
     // OVERRIDES this binding after calling provideBudgetus():
     //   { provide: BudgetusDataSource, useClass: SneatAppBudgetusDataSource }
-    { provide: BudgetusDataSource, useClass: DemoBudgetusDataSource },
+    { provide: BudgetusDataSource, useClass: UnconfiguredBudgetusDataSource },
     BudgetusService,
     { provide: BUDGETUS_SERVICE, useExisting: BudgetusService },
   ];

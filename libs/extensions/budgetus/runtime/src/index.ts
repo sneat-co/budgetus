@@ -9,6 +9,7 @@ export * from './lib/provide-budgetus';
 export {
   BudgetusDataSource,
   DemoBudgetusDataSource,
+  UnconfiguredBudgetusDataSource,
 } from './lib/budget/budgetus-data-source';
 export type {
   AssetRenewalKind,

@@ -54,6 +54,12 @@ import {
 import { ClassName } from '@sneat/ui';
 import { Subscription } from 'rxjs';
 import { EditBudgetLineModalComponent } from './edit-budget-line-modal.component';
+import {
+  BudgetEntryStore,
+  IBudgetEntry,
+  IBudgetEntryCurrencyOutlook,
+  computeEntryOutlook,
+} from '../../entries';
 
 // The Budget tab: a read-only rollup of derived budget lines (asset renewals +
 // priced happenings), segregated per currency, grouped by month, and broken down
@@ -105,9 +111,27 @@ export class BudgetPageComponent extends SpaceBaseComponent {
   private readonly budgetusService = inject<IBudgetusService>(BUDGETUS_SERVICE);
   private readonly modalCtrl = inject(ModalController);
   private readonly toastCtrl = inject(ToastController);
+  private readonly entryStore = inject(BudgetEntryStore);
 
   protected readonly $rollup = signal<IBudgetRollup | undefined>(undefined);
   protected readonly $error = signal<Error | undefined>(undefined);
+  protected readonly $entries = signal<IBudgetEntry[] | undefined>(undefined);
+  protected readonly $entriesError = signal<Error | undefined>(undefined);
+  protected readonly $hasSourceFacts = computed(
+    () =>
+      !!this.$rollup()?.byCurrency.length ||
+      !!this.$rollup()?.excludedItems.length,
+  );
+  protected readonly outlookFromMonth = currentMonthISO();
+  protected readonly outlookMonths = 3;
+  protected readonly $manualOutlook = computed<IBudgetEntryCurrencyOutlook[]>(
+    () =>
+      computeEntryOutlook(
+        this.$entries() ?? [],
+        this.outlookFromMonth,
+        this.outlookMonths,
+      ),
+  );
   // Canonical tri-state formula (sneat-specs states.md): loading is "space
   // known, rollup not arrived yet, no error" — distinct from "loaded, empty".
   protected readonly $loading = computed(
@@ -144,6 +168,7 @@ export class BudgetPageComponent extends SpaceBaseComponent {
   });
 
   private budgetSub?: Subscription;
+  private entriesSub?: Subscription;
 
   constructor() {
     super();
@@ -154,11 +179,24 @@ export class BudgetPageComponent extends SpaceBaseComponent {
 
   private loadBudget(spaceID: string | undefined): void {
     this.budgetSub?.unsubscribe();
+    this.entriesSub?.unsubscribe();
     this.$rollup.set(undefined);
     this.$error.set(undefined);
     if (!spaceID) {
       return;
     }
+    this.$entries.set(undefined);
+    this.$entriesError.set(undefined);
+    this.entriesSub = this.entryStore
+      .watchEntries(spaceID)
+      .pipe(this.takeUntilDestroyed())
+      .subscribe({
+        next: (entries) => this.$entries.set(entries),
+        error: (err: unknown) =>
+          this.$entriesError.set(
+            err instanceof Error ? err : new Error(String(err)),
+          ),
+      });
     // Pass the FULL space context when the service accepts one: this page has
     // already loaded the space brief/dbo, and a real data source may need more
     // than an id (calendarius's HappeningService takes a context). Falling back
@@ -166,15 +204,13 @@ export class BudgetPageComponent extends SpaceBaseComponent {
     const watch$ = this.budgetusService.watchBudgetForSpace
       ? this.budgetusService.watchBudgetForSpace(this.space)
       : this.budgetusService.watchBudget(spaceID);
-    this.budgetSub = watch$
-      .pipe(this.takeUntilDestroyed())
-      .subscribe({
-        next: (rollup) => this.$rollup.set(rollup),
-        error: (err: unknown) => {
-          this.errorLogger.logError(err, 'Failed to load budget');
-          this.$error.set(err instanceof Error ? err : new Error(String(err)));
-        },
-      });
+    this.budgetSub = watch$.pipe(this.takeUntilDestroyed()).subscribe({
+      next: (rollup) => this.$rollup.set(rollup),
+      error: (err: unknown) => {
+        this.errorLogger.logError(err, 'Failed to load budget');
+        this.$error.set(err instanceof Error ? err : new Error(String(err)));
+      },
+    });
   }
 
   protected reload(): void {
@@ -190,6 +226,18 @@ export class BudgetPageComponent extends SpaceBaseComponent {
       month: 'long',
       year: 'numeric',
     });
+  }
+
+  protected entryUrl(entry: IBudgetEntry): string {
+    return this.spacePageUrl(`entry/${entry.id}`);
+  }
+
+  protected stateTitle(state: 'planned' | 'expected' | 'actual'): string {
+    return state === 'actual'
+      ? 'Recorded actual'
+      : state === 'expected'
+        ? 'Known expected'
+        : 'Planned';
   }
 
   protected memberTitle(member: IMemberBudgetTotals): string {
@@ -232,7 +280,10 @@ export class BudgetPageComponent extends SpaceBaseComponent {
     if (item.isSurprise && !this.$revealSurprises()) {
       // Masked lines cannot be meaningfully edited without revealing them —
       // avoids editing a line whose title currently reads "Hidden surprise".
-      await this.presentToast('Reveal surprises first to edit this line', false);
+      await this.presentToast(
+        'Reveal surprises first to edit this line',
+        false,
+      );
       return;
     }
     const modal = await this.modalCtrl.create({
@@ -271,4 +322,9 @@ export class BudgetPageComponent extends SpaceBaseComponent {
     });
     await toast.present();
   }
+}
+
+function currentMonthISO(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }

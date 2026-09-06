@@ -2,7 +2,7 @@ import { BUDGETUS_SERVICE } from '@sneat/extension-budgetus-contract';
 import {
   BudgetusDataSource,
   BudgetusOverridesStore,
-  DemoBudgetusDataSource,
+  UnconfiguredBudgetusDataSource,
   LocalBudgetusOverridesStore,
 } from './budget';
 import { BudgetusService, ListService } from './services';
@@ -30,11 +30,11 @@ describe('provideBudgetus', () => {
     });
   });
 
-  it('binds BudgetusDataSource to the demo data source (prototype)', () => {
+  it('binds BudgetusDataSource to an honest unconfigured source', () => {
     const providers = provideBudgetus();
     expect(providers).toContainEqual({
       provide: BudgetusDataSource,
-      useClass: DemoBudgetusDataSource,
+      useClass: UnconfiguredBudgetusDataSource,
     });
   });
 });

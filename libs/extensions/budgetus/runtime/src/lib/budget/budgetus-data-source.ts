@@ -11,7 +11,7 @@ import {
  * The seam between the budget projection and wherever the real commitments live.
  *
  * An abstract class rather than an InjectionToken so it doubles as its own DI
- * token. `provideBudgetus()` binds it to {@link DemoBudgetusDataSource}; a host
+ * token. `provideBudgetus()` binds it to {@link UnconfiguredBudgetusDataSource}; a host
  * app that has assetus/calendarius services overrides the binding:
  *
  * ```ts
@@ -28,6 +28,7 @@ import {
  * the standalone budgetus-app.
  */
 export abstract class BudgetusDataSource {
+  readonly configured: boolean = true;
   abstract getAssetRenewals(
     space: ISpaceContext,
     window: IBudgetWindow,
@@ -41,6 +42,18 @@ export abstract class BudgetusDataSource {
     space: ISpaceContext,
     window: IBudgetWindow,
   ): Observable<IHappeningSourceItem[]>;
+}
+
+/** Honest default for a host that has not wired source-extension projections. */
+@Injectable()
+export class UnconfiguredBudgetusDataSource extends BudgetusDataSource {
+  override readonly configured = false;
+  getAssetRenewals(): Observable<IAssetRenewalSourceItem[]> {
+    return of([]);
+  }
+  getHappenings(): Observable<IHappeningSourceItem[]> {
+    return of([]);
+  }
 }
 
 function isoDateInDays(days: number): string {
