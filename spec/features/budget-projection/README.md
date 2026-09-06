@@ -193,7 +193,7 @@ whole-happening and subject scopes, incomplete-source withholding, cursor
 snapshot checks, and page-independent summaries. The paired Budgetus runtime
 and UI compile locally, and the Budgetus UI test suite passes.
 
-Two persisted browser journeys have additional local evidence:
+Three persisted browser journeys have additional local evidence:
 
 - `tests/budgetus/manual-entry-live.spec.ts` creates a fresh family Space through
   HTTPS, then uses the UI to record monthly expected salary of EUR 2,000 and a
@@ -210,12 +210,23 @@ Two persisted browser journeys have additional local evidence:
   reload the settled state. The backend outlook check proves repayment leaves
   Budgetus income at zero and does not change the original economic expense.
 
-The integrated calendar-linked shared-budget browser journey is still in
-progress. It must prove that selected recurring terms flow from Calendarius to
-the shared bill, receivable, repayment, cold reload, and unchanged Budgetus
-income/expense totals without intercepted responses or fake records. Bilateral
-agreement perspectives and economic rollups across each party's private family
-Space are future work. This feature therefore remains **Implementing**.
+- The integrated Sneat.app journey at
+  `tests/splitus/housemates-live.spec.ts` creates a fresh shared Space and proves
+  that the guest cannot access it before accepting an invitation. It also
+  proves that each actor's private Space remains isolated before and after the
+  guest joins. A known Calendarius commitment supplies the exact EUR 120 monthly
+  charge. The UI records a EUR 100 shared bill with EUR 60/EUR 40 contact
+  allocations and EUR 100 asset attribution. Budgetus then shows EUR 100 for
+  the reconciled current month and EUR 120 for the next month. Debtus repayment
+  reduces the EUR 40 receivable to zero; both actors can cold-read the settled
+  result, while the backend keeps income at zero. Page sizes 1 and 50 and the
+  next cursor return identical full-window totals. The real local journey passed
+  1/1 in 7.9 seconds without intercepted responses or fake financial records.
+
+The Calendarius selected-option UI remains pending, and these changes are
+locally validated but unpublished. Bilateral agreement perspectives and
+economic rollups across each party's private family Space are future work. This
+feature therefore remains **Implementing**.
 
 ## Open Questions
 
