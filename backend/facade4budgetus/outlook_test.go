@@ -193,6 +193,28 @@ func TestOutlookServiceComputesCompleteSummaryBeforePaging(t *testing.T) {
 	}
 }
 
+func TestOutlookServiceFirstUseWorksWithOnlySalaryAndRent(t *testing.T) {
+	ctx, db := newTestDBWithSpace(t, testUserID)
+	seedOutlookEntry(t, ctx, db, "salary", dbo4budgetus.EntrySnapshot{Title: "Salary", Direction: "income", State: "expected", AmountMinor: 300000, Currency: "EUR", Frequency: "monthly", StartDate: "2026-01-01"})
+	seedOutlookEntry(t, ctx, db, "rent", dbo4budgetus.EntrySnapshot{Title: "Rent", Direction: "expense", State: "expected", AmountMinor: 120000, Currency: "EUR", Frequency: "monthly", StartDate: "2026-01-01"})
+	service := OutlookService{FinancialCommitments: &outlookOccurrenceSource{}, Bills: &outlookBillSource{}, FinancialRenewals: outlookRenewalSource{}}
+	got, err := service.Get(userCtx(ctx, testUserID), dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 2, PageSize: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.ManualOutlook) != 1 || got.ManualOutlook[0].Expected.IncomeMinor != 600000 || got.ManualOutlook[0].Expected.ExpenseMinor != 240000 || got.ManualOutlook[0].Expected.LikelyPositionMinor != 360000 {
+		t.Fatalf("first-use manual outlook = %+v", got.ManualOutlook)
+	}
+	if len(got.SourceOutlook.ByCurrency) != 0 || len(got.Details.Items) != 0 {
+		t.Fatalf("empty owner sources = %+v/%+v", got.SourceOutlook, got.Details)
+	}
+	for _, status := range got.SourceOutlook.SourceStatuses {
+		if status.Status != "complete" {
+			t.Fatalf("empty configured source marked incomplete: %+v", status)
+		}
+	}
+}
+
 func TestOutlookServiceIncludesAssetRenewalAndBudgetusOverride(t *testing.T) {
 	ctx, db := newTestDBWithSpace(t, testUserID)
 	now := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
