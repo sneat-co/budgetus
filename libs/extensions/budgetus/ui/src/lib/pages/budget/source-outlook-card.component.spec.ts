@@ -153,6 +153,7 @@ describe('SourceOutlookCardComponent', () => {
       imports: [SourceOutlookCardComponent],
     }).compileComponents();
     const fixture = TestBed.createComponent(SourceOutlookCardComponent);
+    fixture.componentRef.setInput('spaceID', 'space-1');
     const response = responseWithEffectFallback();
     fixture.componentRef.setInput('outlook', {
       ...response,
@@ -180,6 +181,7 @@ describe('SourceOutlookCardComponent', () => {
       imports: [SourceOutlookCardComponent],
     }).compileComponents();
     const fixture = TestBed.createComponent(SourceOutlookCardComponent);
+    fixture.componentRef.setInput('spaceID', 'space-1');
     const response = responseWithEffectFallback();
     fixture.componentRef.setInput('outlook', {
       ...response,
@@ -188,6 +190,7 @@ describe('SourceOutlookCardComponent', () => {
           ...effect,
           override: {
             overrideID: 'bill:bill-1',
+            currentTargetMinor: 10_000,
             editable: true,
           },
         })),
@@ -221,6 +224,39 @@ describe('SourceOutlookCardComponent', () => {
       'splitus:bill:bill-1',
     ]);
     expect(opened).toHaveLength(1);
+  });
+
+  it('does not link a source owner from another Space or invent a target seed', async () => {
+    await TestBed.configureTestingModule({
+      imports: [SourceOutlookCardComponent],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(SourceOutlookCardComponent);
+    const response = responseWithEffectFallback();
+    fixture.componentRef.setInput('spaceID', 'space-b');
+    fixture.componentRef.setInput('outlook', {
+      ...response,
+      details: {
+        items: response.details.items.map((effect) => ({
+          ...effect,
+          override: { overrideID: 'bill:bill-1', editable: true },
+        })),
+      },
+    });
+    const opened: IBudgetSourceEffect[] = [];
+    fixture.componentInstance.openSource.subscribe((effect) =>
+      opened.push(effect),
+    );
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const sourceItem = Array.from<HTMLElement>(
+      fixture.nativeElement.querySelectorAll('ion-item'),
+    ).find((item) => item.textContent.includes('source splitus/bill'));
+    expect(sourceItem).toBeDefined();
+    sourceItem?.click();
+    expect(opened).toEqual([]);
+    expect(sourceItem?.textContent).toContain('Target adjustment unavailable');
+    expect(sourceItem?.querySelector('ion-button')).toBeNull();
   });
 
   it('renders server paid, share and asset allocations independently', async () => {

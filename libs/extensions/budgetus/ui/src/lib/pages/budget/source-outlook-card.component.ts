@@ -53,6 +53,7 @@ import {
 })
 export class SourceOutlookCardComponent {
   readonly outlook = input.required<IBudgetOutlookResponse>();
+  readonly spaceID = input('');
   readonly contactNames = input<Readonly<Record<string, string>>>({});
   readonly assetNames = input<Readonly<Record<string, string>>>({});
   readonly surpriseEffectIDs = input<ReadonlySet<string>>(new Set());
@@ -62,11 +63,20 @@ export class SourceOutlookCardComponent {
 
   protected hasSourcePage(effect: IBudgetSourceEffect): boolean {
     const owner = effect.owner;
+    if (owner.spaceID !== this.spaceID()) return false;
     return (
       (owner.extensionID === 'calendarius' &&
         owner.entityType === 'happening') ||
       (owner.extensionID === 'assetus' && owner.entityType === 'asset') ||
       (owner.extensionID === 'splitus' && owner.entityType === 'bill')
+    );
+  }
+
+  protected canAdjustTarget(effect: IBudgetSourceEffect): boolean {
+    return (
+      effect.override?.editable === true &&
+      effect.override.currentTargetMinor !== undefined &&
+      effect.currency !== undefined
     );
   }
 

@@ -328,13 +328,15 @@
           } @else {
             <ion-note slot="end">Not counted</ion-note>
           }
-          @if (effect.override?.editable) {
+          @if (canAdjustTarget(effect)) {
             <ion-button
               fill="clear"
               slot="end"
               (click)="$event.stopPropagation(); editEffect.emit(effect)"
-              >Adjust target</ion-button
+            >Adjust target</ion-button
             >
+          } @else if (effect.override?.editable) {
+            <ion-note slot="end">Target adjustment unavailable</ion-note>
           }
         </ion-item>
       }

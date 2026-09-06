@@ -543,13 +543,25 @@ export class BudgetPageComponent extends SpaceBaseComponent {
   protected editSourceEffect(effect: IBudgetSourceEffect): void {
     const overrideID = effect.override?.overrideID;
     const currency = effect.currency;
-    if (!overrideID || !effect.override?.editable || !currency) return;
-    const value = effect.override.currentTargetMinor ?? effect.amountMinor ?? 0;
+    const currentTargetMinor = effect.override?.currentTargetMinor;
+    if (
+      !overrideID ||
+      !effect.override?.editable ||
+      !currency ||
+      currentTargetMinor === undefined
+    ) {
+      void this.presentToast(
+        'Target adjustment is unavailable until a reliable monthly amount is known',
+        true,
+      );
+      return;
+    }
     const item: IBudgetLineItem = {
       id: overrideID,
       title: effect.title,
       dateISO: effect.basisDate || effect.periodStartDate,
-      amount: { currency, value },
+      amount: { currency, value: currentTargetMinor },
+      targetAmount: { currency, value: currentTargetMinor },
       source:
         effect.owner.extensionID === 'assetus' ? 'asset-renewal' : 'happening',
       ...(effect.amountMinor === undefined
@@ -561,6 +573,13 @@ export class BudgetPageComponent extends SpaceBaseComponent {
 
   protected openSourceEffect(effect: IBudgetSourceEffect): void {
     const owner = effect.owner;
+    if (owner.spaceID !== this.$spaceID()) {
+      void this.presentToast(
+        'This source belongs to another space and cannot be opened here',
+        true,
+      );
+      return;
+    }
     let relativeURL: string | undefined;
     if (owner.extensionID === 'calendarius' && owner.entityType === 'happening') {
       relativeURL = `happening/${encodeURIComponent(owner.entityID)}`;
@@ -584,6 +603,8 @@ export class BudgetPageComponent extends SpaceBaseComponent {
       );
       return;
     }
+    const openingSpaceID = this.$spaceID();
+    if (!openingSpaceID) return;
     const modal = await this.modalCtrl.create({
       component: EditBudgetLineModalComponent,
       componentProps: { lineItem: item },
@@ -593,19 +614,22 @@ export class BudgetPageComponent extends SpaceBaseComponent {
     if (role === 'cancel' || !data) {
       return;
     }
-    const spaceID = this.$spaceID();
-    if (!spaceID) {
+    if (this.$spaceID() !== openingSpaceID) {
+      await this.presentToast(
+        'Space changed while editing. Your changes were not saved.',
+        true,
+      );
       return;
     }
     try {
       await this.budgetusService.setOverride(
-        spaceID,
+        openingSpaceID,
         item.id,
         data as IBudgetOverridePatch,
       );
       this.$outlook.set(undefined);
       this.$outlookError.set(undefined);
-      void this.loadOutlook(spaceID, ++this.outlookGeneration);
+      void this.loadOutlook(openingSpaceID, ++this.outlookGeneration);
       await this.presentToast('Budget updated', false);
     } catch (err) {
       this.errorLogger.logError(err, 'Failed to save budget override');

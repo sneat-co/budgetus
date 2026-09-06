@@ -1,10 +1,72 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BudgetPageComponent,
   budgetProjectionResolutionMessage,
   contactNames,
   resolvedLineItemIDs,
   surpriseEffectIDs,
 } from './budget-page.component';
+
+describe('BudgetPage override lifecycle', () => {
+  it('does not save a modal result into a different Space', async () => {
+    let currentSpaceID = 'space-a';
+    let dismiss!: (result: { data: unknown; role: string }) => void;
+    const saved: unknown[] = [];
+    const toasts: string[] = [];
+    const component = Object.create(BudgetPageComponent.prototype) as {
+      $spaceID: () => string;
+      $revealSurprises: () => boolean;
+      modalCtrl: {
+        create: () => Promise<{
+          present: () => Promise<void>;
+          onWillDismiss: () => Promise<{ data: unknown; role: string }>;
+        }>;
+      };
+      budgetusService: { setOverride: (...args: unknown[]) => Promise<void> };
+      presentToast: (message: string) => Promise<void>;
+      openEditLineItemModal: (item: unknown) => Promise<void>;
+    };
+    component.$spaceID = () => currentSpaceID;
+    component.$revealSurprises = () => true;
+    component.modalCtrl = {
+      create: async () => ({
+        present: async () => undefined,
+        onWillDismiss: () =>
+          new Promise((resolve) => {
+            dismiss = resolve;
+          }),
+      }),
+    };
+    component.budgetusService = {
+      setOverride: async (...args: unknown[]) => {
+        saved.push(args);
+      },
+    };
+    component.presentToast = async (message: string) => {
+      toasts.push(message);
+    };
+
+    const editing = component.openEditLineItemModal({
+      id: 'happening:h-1:price-1',
+      title: 'Lessons',
+      source: 'happening',
+      dateISO: '2026-09-01',
+      amount: { currency: 'EUR', value: 4_000 },
+    });
+    await Promise.resolve();
+    currentSpaceID = 'space-b';
+    dismiss({
+      role: 'save',
+      data: { targetAmount: { currency: 'EUR', value: 4_000 } },
+    });
+    await editing;
+
+    expect(saved).toEqual([]);
+    expect(toasts).toContain(
+      'Space changed while editing. Your changes were not saved.',
+    );
+  });
+});
 
 describe('BudgetPage helpers', () => {
   it('names shared bill participants from Space contacts', () => {

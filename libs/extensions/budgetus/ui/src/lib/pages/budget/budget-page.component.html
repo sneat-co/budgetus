@@ -58,6 +58,7 @@
   @if ($outlook(); as outlook) {
     <budgetus-source-outlook-card
       [outlook]="outlook"
+      [spaceID]="$spaceID() || ''"
       [contactNames]="$contactNames()"
       [assetNames]="assetNames()"
       [surpriseEffectIDs]="$surpriseEffectIDs()"
