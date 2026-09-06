@@ -1,10 +1,14 @@
 package facade4budgetus
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
 
+	"github.com/dal-go/dalgo/dal"
+	"github.com/dal-go/record"
+	"github.com/sneat-co/budgetus/backend/dal4budgetus"
 	"github.com/sneat-co/budgetus/backend/dbo4budgetus"
 	"github.com/sneat-co/budgetus/backend/dto4budgetus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
@@ -133,6 +137,13 @@ func TestSetOverride_isIdempotentForTheSameRequest(t *testing.T) {
 	if first.OverrideID != second.OverrideID {
 		t.Errorf("override id changed between calls: %q then %q", first.OverrideID, second.OverrideID)
 	}
+	if !first.UpdatedAt.Equal(second.UpdatedAt) {
+		t.Errorf("same-value retry retimestamped override: %v then %v", first.UpdatedAt, second.UpdatedAt)
+	}
+	head := new(dbo4budgetus.BudgetOverrideAuditHeadDbo)
+	if err := db.Get(ctx, dal4budgetus.NewOverrideAuditHeadRecord(testSpaceID, id, head)); err != nil || head.Revision != 1 {
+		t.Fatalf("same-value retry history head = %+v, %v; want revision 1", head, err)
+	}
 
 	stored, found := readOverride(t, ctx, db, id)
 	if !found {
@@ -156,6 +167,13 @@ func TestSetOverride_overwritesAnEarlierTargetOnTheSameLine(t *testing.T) {
 	stored, _ := readOverride(t, ctx, db, id)
 	if stored.TargetAmountMinor != 9000 {
 		t.Errorf("stored.TargetAmountMinor = %d, want 9000", stored.TargetAmountMinor)
+	}
+	revision := new(dbo4budgetus.BudgetOverrideRevisionDbo)
+	if err := db.Get(ctx, dal4budgetus.NewOverrideRevisionRecord(testSpaceID, id, 2, revision)); err != nil {
+		t.Fatal(err)
+	}
+	if revision.Before == nil || revision.Before.TargetAmountMinor != 7000 || revision.After == nil || revision.After.TargetAmountMinor != 9000 || revision.Actor != testUserID || revision.At.IsZero() {
+		t.Fatalf("change revision = %+v", revision)
 	}
 }
 
@@ -310,7 +328,7 @@ func TestDeleteOverride_succeedsWhenThereIsNothingToDelete(t *testing.T) {
 }
 
 func TestDeleteOverride_isIdempotent(t *testing.T) {
-	ctx, _ := newTestDBWithSpace(t, testUserID)
+	ctx, db := newTestDBWithSpace(t, testUserID)
 
 	id := dbo4budgetus.NewHappeningSeriesOverrideID("hap1", "single1")
 	if _, err := SetOverride(userCtx(ctx, testUserID), setRequest(id, 7000)); err != nil {
@@ -321,7 +339,50 @@ func TestDeleteOverride_isIdempotent(t *testing.T) {
 			t.Fatalf("DeleteOverride() call %d = %v, want nil", i+1, err)
 		}
 	}
+	head := new(dbo4budgetus.BudgetOverrideAuditHeadDbo)
+	if err := db.Get(ctx, dal4budgetus.NewOverrideAuditHeadRecord(testSpaceID, id, head)); err != nil || head.Revision != 2 {
+		t.Fatalf("delete retry history head = %+v, %v; want revision 2", head, err)
+	}
 }
+
+func TestDeleteThenRecreatePreservesHistory(t *testing.T) {
+	ctx, db := newTestDBWithSpace(t, testUserID)
+	id := dbo4budgetus.NewHappeningSeriesOverrideID("hap1", "single1")
+	if _, err := SetOverride(userCtx(ctx, testUserID), setRequest(id, 1000)); err != nil {
+		t.Fatal(err)
+	}
+	deleteReq := deleteRequest(id)
+	deleteReq.Reason = "No longer expected"
+	if err := DeleteOverride(userCtx(ctx, testUserID), deleteReq); err != nil {
+		t.Fatal(err)
+	}
+	setReq := setRequest(id, 1200)
+	setReq.Reason = "Expected again"
+	if _, err := SetOverride(userCtx(ctx, testUserID), setReq); err != nil {
+		t.Fatal(err)
+	}
+	for revisionNumber, want := range map[int64]struct{ before, after *int64 }{
+		1: {nil, int64Pointer(1000)},
+		2: {int64Pointer(1000), nil},
+		3: {nil, int64Pointer(1200)},
+	} {
+		revision := new(dbo4budgetus.BudgetOverrideRevisionDbo)
+		if err := db.Get(ctx, dal4budgetus.NewOverrideRevisionRecord(testSpaceID, id, revisionNumber, revision)); err != nil {
+			t.Fatalf("revision %d: %v", revisionNumber, err)
+		}
+		if (revision.Before == nil) != (want.before == nil) || (revision.After == nil) != (want.after == nil) {
+			t.Fatalf("revision %d shape = %+v", revisionNumber, revision)
+		}
+		if want.before != nil && revision.Before.TargetAmountMinor != *want.before {
+			t.Fatalf("revision %d before = %d", revisionNumber, revision.Before.TargetAmountMinor)
+		}
+		if want.after != nil && revision.After.TargetAmountMinor != *want.after {
+			t.Fatalf("revision %d after = %d", revisionNumber, revision.After.TargetAmountMinor)
+		}
+	}
+}
+
+func int64Pointer(value int64) *int64 { return &value }
 
 func TestDeleteOverride_leavesOtherLinesAlone(t *testing.T) {
 	ctx, db := newTestDBWithSpace(t, testUserID)
@@ -416,7 +477,7 @@ func TestSetOverride_refusesToStoreAnOverrideWithNoAuthor(t *testing.T) {
 func TestSetOverride_reportsAStorageWriteFailure(t *testing.T) {
 	ctx, db := newTestDBWithSpace(t, testUserID)
 	boom := errors.New("storage is unavailable")
-	failingCtx := facade.WithSneatDB(ctx, failingWriteDB{DB: db, failSet: boom})
+	failingCtx := facade.WithSneatDB(ctx, failingWriteDB{DB: db, failSetMulti: boom})
 
 	id := dbo4budgetus.NewHappeningSeriesOverrideID("hap1", "single1")
 	_, err := SetOverride(userCtx(failingCtx, testUserID), setRequest(id, 7000))
@@ -428,6 +489,25 @@ func TestSetOverride_reportsAStorageWriteFailure(t *testing.T) {
 	}
 	if _, found := readOverride(t, ctx, db, id); found {
 		t.Error("a failed write left a record behind")
+	}
+}
+
+func TestDeleteOverride_rollsBackWhenHistoryWriteFails(t *testing.T) {
+	ctx, db := newTestDBWithSpace(t, testUserID)
+	id := dbo4budgetus.NewHappeningSeriesOverrideID("hap1", "single1")
+	if _, err := SetOverride(userCtx(ctx, testUserID), setRequest(id, 7000)); err != nil {
+		t.Fatal(err)
+	}
+	boom := errors.New("history storage unavailable")
+	failingCtx := facade.WithSneatDB(ctx, failingWriteDB{DB: db, failSetMulti: boom})
+	if err := DeleteOverride(userCtx(failingCtx, testUserID), deleteRequest(id)); !errors.Is(err, boom) {
+		t.Fatalf("DeleteOverride() = %v, want %v", err, boom)
+	}
+	if _, found := readOverride(t, ctx, db, id); !found {
+		t.Fatal("failed audit write committed the live deletion")
+	}
+	if err := db.Get(ctx, dal4budgetus.NewOverrideRevisionRecord(testSpaceID, id, 2, nil)); !record.IsNotFound(err) {
+		t.Fatalf("failed delete revision unexpectedly persisted: %v", err)
 	}
 }
 
@@ -452,5 +532,60 @@ func TestDeleteOverride_reportsAStorageDeleteFailure(t *testing.T) {
 	// reported as having removed anything.
 	if _, found := readOverride(t, ctx, db, id); !found {
 		t.Error("a failed delete removed the record anyway")
+	}
+}
+
+func TestOverrideAuditReadAndRevisionLimitFailures(t *testing.T) {
+	id := dbo4budgetus.NewHappeningSeriesOverrideID("hap1", "single1")
+	for _, operation := range []string{"set", "delete"} {
+		for _, failedPath := range []string{"overrides/" + id, "overrideAudit/" + id} {
+			t.Run(operation+" "+failedPath, func(t *testing.T) {
+				ctx, db := newTestDBWithSpace(t, testUserID)
+				if strings.Contains(failedPath, "overrideAudit") || operation == "delete" {
+					if _, err := SetOverride(userCtx(ctx, testUserID), setRequest(id, 7000)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				boom := errors.New("read unavailable")
+				ctx = facade.WithSneatDB(ctx, failingWriteDB{DB: db, failGet: func(r record.Record) error {
+					if strings.Contains(r.Key().String(), failedPath) {
+						return boom
+					}
+					return nil
+				}})
+				var err error
+				if operation == "set" {
+					_, err = SetOverride(userCtx(ctx, testUserID), setRequest(id, 9000))
+				} else {
+					err = DeleteOverride(userCtx(ctx, testUserID), deleteRequest(id))
+				}
+				if !errors.Is(err, boom) {
+					t.Fatalf("error = %v, want %v", err, boom)
+				}
+			})
+		}
+	}
+	for _, operation := range []string{"set", "delete"} {
+		t.Run(operation+" revision cap", func(t *testing.T) {
+			ctx, db := newTestDBWithSpace(t, testUserID)
+			if _, err := SetOverride(userCtx(ctx, testUserID), setRequest(id, 7000)); err != nil {
+				t.Fatal(err)
+			}
+			head := &dbo4budgetus.BudgetOverrideAuditHeadDbo{Revision: dto4budgetus.MaxEntryRevisions}
+			if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+				return tx.Set(ctx, dal4budgetus.NewOverrideAuditHeadRecord(testSpaceID, id, head))
+			}); err != nil {
+				t.Fatal(err)
+			}
+			var err error
+			if operation == "set" {
+				_, err = SetOverride(userCtx(ctx, testUserID), setRequest(id, 9000))
+			} else {
+				err = DeleteOverride(userCtx(ctx, testUserID), deleteRequest(id))
+			}
+			if err == nil || !strings.Contains(err.Error(), "history exceeds") {
+				t.Fatalf("revision cap error = %v", err)
+			}
+		})
 	}
 }

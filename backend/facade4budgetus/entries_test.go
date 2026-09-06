@@ -3,6 +3,7 @@ package facade4budgetus
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/dal-go/dalgo/dal"
@@ -25,6 +26,60 @@ func validEntryRequest() dto4budgetus.SaveEntryRequest {
 		Direction: "income", State: "expected", AmountMinor: 300000,
 		Currency: "EUR", Frequency: "monthly", StartDate: "2026-09-01",
 	}
+}
+
+func TestSaveEntryAdditionalFailureBoundaries(t *testing.T) {
+	t.Run("invalid request", func(t *testing.T) {
+		ctx, _ := newTestDBWithSpace(t, testUserID)
+		request := validEntryRequest()
+		request.AmountMinor = 0
+		if _, err := SaveEntry(userCtx(ctx, testUserID), request); !errors.Is(err, ErrInvalidEntryRequest) {
+			t.Fatalf("invalid error = %v", err)
+		}
+	})
+	t.Run("revision on absent entry", func(t *testing.T) {
+		ctx, _ := newTestDBWithSpace(t, testUserID)
+		request := validEntryRequest()
+		request.ExpectedRevision = 1
+		if _, err := SaveEntry(userCtx(ctx, testUserID), request); !errors.Is(err, ErrEntryConflict) {
+			t.Fatalf("conflict error = %v", err)
+		}
+	})
+	t.Run("missing actor record", func(t *testing.T) {
+		ctx, db := newTestDBWithSpace(t, testUserID)
+		actor := dbo4userus.NewUserEntry(testUserID)
+		if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error { return tx.Delete(ctx, actor.Key) }); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := SaveEntry(userCtx(ctx, testUserID), validEntryRequest()); !errors.Is(err, facade.ErrUnauthorized) {
+			t.Fatalf("missing actor error = %v", err)
+		}
+	})
+	for name, failedPath := range map[string]string{"actor outage": "users/user1", "entry outage": "entries/salary", "operation outage": "operations/create-salary"} {
+		t.Run(name, func(t *testing.T) {
+			ctx, db := newTestDBWithSpace(t, testUserID)
+			boom := errors.New("read unavailable")
+			ctx = facade.WithSneatDB(ctx, failingWriteDB{DB: db, failGet: func(r record.Record) error {
+				if strings.Contains(r.Key().String(), failedPath) {
+					return boom
+				}
+				return nil
+			}})
+			if _, err := SaveEntry(userCtx(ctx, testUserID), validEntryRequest()); !errors.Is(err, boom) {
+				t.Fatalf("read error = %v", err)
+			}
+		})
+	}
+	t.Run("allocation outage", func(t *testing.T) {
+		ctx, db := newTestDBWithSpace(t, testUserID)
+		boom := errors.New("allocation read unavailable")
+		ctx = facade.WithSneatDB(ctx, failingWriteDB{DB: db, failGetMulti: boom})
+		request := validEntryRequest()
+		request.Allocations.Contacts = []dto4budgetus.SaveEntryAllocation{{ID: "u1", AmountMinor: request.AmountMinor}}
+		if _, err := SaveEntry(userCtx(ctx, testUserID), request); !errors.Is(err, boom) || errors.Is(err, ErrEntryReferenceNotFound) {
+			t.Fatalf("allocation outage error = %v", err)
+		}
+	})
 }
 
 func TestSaveEntryCreateReplayAndAuditedCorrection(t *testing.T) {
@@ -63,6 +118,13 @@ func TestSaveEntryCreateReplayAndAuditedCorrection(t *testing.T) {
 	if entry.AmountMinor != 310000 || entry.Revision != 2 || entry.CreatedBy != testUserID || entry.UpdatedBy != testUserID {
 		t.Fatalf("stored entry = %+v", entry)
 	}
+	operation := new(dbo4budgetus.EntryOperationDbo)
+	if err = db.Get(ctx, dal4budgetus.NewEntryOperationRecord(testSpaceID, request.EntryID, request.OperationID, operation)); err != nil {
+		t.Fatal(err)
+	}
+	if operation.CommandVersion != entryCommandVersion {
+		t.Fatalf("operation command version = %d", operation.CommandVersion)
+	}
 	revision := new(dbo4budgetus.EntryRevisionDbo)
 	if err = db.Get(ctx, dal4budgetus.NewEntryRevisionRecord(testSpaceID, request.EntryID, 2, revision)); err != nil {
 		t.Fatal(err)
@@ -80,6 +142,59 @@ func TestSaveEntryChecksMembershipOnReplay(t *testing.T) {
 	}
 	if _, err := SaveEntry(userCtx(ctx, otherUserID), request); !errors.Is(err, facade.ErrUnauthorized) {
 		t.Fatalf("non-member replay error = %v", err)
+	}
+}
+
+func TestSaveEntryDeniesReplayAfterRoleDemotion(t *testing.T) {
+	ctx, db := newTestDBWithSpace(t, testUserID)
+	request := validEntryRequest()
+	if _, err := SaveEntry(userCtx(ctx, testUserID), request); err != nil {
+		t.Fatal(err)
+	}
+	actor := dbo4userus.NewUserEntry(testUserID)
+	if err := db.Get(ctx, actor.Record); err != nil {
+		t.Fatal(err)
+	}
+	actor.Data.Spaces[string(testSpaceID)].Roles = []string{const4contactus.SpaceMemberRoleMember}
+	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error { return tx.Set(ctx, actor.Record) }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SaveEntry(userCtx(ctx, testUserID), request); !errors.Is(err, facade.ErrUnauthorized) {
+		t.Fatalf("demoted replay error = %v", err)
+	}
+	entry := new(dbo4budgetus.EntryDbo)
+	if err := db.Get(ctx, dal4budgetus.NewEntryRecord(testSpaceID, request.EntryID, entry)); err != nil || entry.Revision != 1 {
+		t.Fatalf("entry changed: %+v %v", entry, err)
+	}
+	operation := new(dbo4budgetus.EntryOperationDbo)
+	if err := db.Get(ctx, dal4budgetus.NewEntryOperationRecord(testSpaceID, request.EntryID, request.OperationID, operation)); err != nil || operation.Revision != 1 {
+		t.Fatalf("receipt changed: %+v %v", operation, err)
+	}
+}
+
+func TestEntryFingerprintCanonicalizesEmptyOptionalSlices(t *testing.T) {
+	a := validEntryRequest()
+	b := a
+	b.Allocations.Contacts = []dto4budgetus.SaveEntryAllocation{}
+	b.Allocations.Assets = []dto4budgetus.SaveEntryAllocation{}
+	if entryRequestFingerprint(a) != entryRequestFingerprint(b) {
+		t.Fatal("empty optional slices changed fingerprint")
+	}
+}
+
+func TestSaveEntrySurfacesDefensiveDboValidation(t *testing.T) {
+	ctx, _ := newTestDBWithSpace(t, testUserID)
+	oldEntry, oldRevision := validateEntryDbo, validateEntryRevisionDbo
+	t.Cleanup(func() { validateEntryDbo, validateEntryRevisionDbo = oldEntry, oldRevision })
+	boom := errors.New("invalid persisted model")
+	validateEntryDbo = func(*dbo4budgetus.EntryDbo) error { return boom }
+	if _, err := SaveEntry(userCtx(ctx, testUserID), validEntryRequest()); !errors.Is(err, boom) {
+		t.Fatalf("entry validation error = %v", err)
+	}
+	validateEntryDbo = oldEntry
+	validateEntryRevisionDbo = func(*dbo4budgetus.EntryRevisionDbo) error { return boom }
+	if _, err := SaveEntry(userCtx(ctx, testUserID), validEntryRequest()); !errors.Is(err, boom) {
+		t.Fatalf("revision validation error = %v", err)
 	}
 }
 

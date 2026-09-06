@@ -33,6 +33,10 @@ var (
 type entryWorkerParams = dal4spaceus.SpaceItemWorkerParams[*dbo4budgetus.BudgetusSpaceDbo, *dbo4budgetus.EntryDbo]
 
 var entryNow = time.Now
+var validateEntryDbo = func(v *dbo4budgetus.EntryDbo) error { return v.Validate() }
+var validateEntryRevisionDbo = func(v *dbo4budgetus.EntryRevisionDbo) error { return v.Validate() }
+
+const entryCommandVersion = 1
 
 // SaveEntry persists one source-owned known income or expense and an immutable
 // before/after revision. It is intentionally not a generic transaction ledger:
@@ -41,10 +45,7 @@ func SaveEntry(ctx facade.ContextWithUser, request dto4budgetus.SaveEntryRequest
 	if err = request.Validate(); err != nil {
 		return response, fmt.Errorf("%w: %v", ErrInvalidEntryRequest, err)
 	}
-	fingerprint, err := entryRequestFingerprint(request)
-	if err != nil {
-		return response, err
-	}
+	fingerprint := entryRequestFingerprint(request)
 	spaceRequest := dto4spaceus.SpaceRequest{SpaceID: request.SpaceID}
 	itemRequest := dto4spaceus.SpaceItemRequest{SpaceRequest: spaceRequest, ID: request.EntryID}
 	err = dal4spaceus.RunSpaceItemWorker(ctx, itemRequest, const4budgetus.ExtensionID, new(dbo4budgetus.BudgetusSpaceDbo), const4budgetus.EntriesCollection, new(dbo4budgetus.EntryDbo),
@@ -54,7 +55,10 @@ func SaveEntry(ctx facade.ContextWithUser, request dto4budgetus.SaveEntryRequest
 			// owner/admin roles; this is not a separate financial ACL.
 			actorRecord := dbo4userus.NewUserEntry(params.UserID())
 			if e := tx.Get(ctx, actorRecord.Record); e != nil {
-				return facade.ErrUnauthorized
+				if record.IsNotFound(e) {
+					return facade.ErrUnauthorized
+				}
+				return fmt.Errorf("load Budgetus actor roles: %w", e)
 			}
 			brief := actorRecord.Data.Spaces[string(request.SpaceID)]
 			if brief == nil || !(brief.HasRole(const4contactus.SpaceMemberRoleOwner) || brief.HasRole(const4contactus.SpaceMemberRoleAdmin)) {
@@ -73,7 +77,7 @@ func SaveEntry(ctx facade.ContextWithUser, request dto4budgetus.SaveEntryRequest
 				return fmt.Errorf("load budget entry operation: %w", e)
 			}
 			if operationFound {
-				if operation.Fingerprint != fingerprint || operation.EntryID != request.EntryID {
+				if operation.CommandVersion != entryCommandVersion || operation.Fingerprint != fingerprint || operation.EntryID != request.EntryID {
 					return ErrEntryConflict
 				}
 				response = dto4budgetus.SaveEntryResponse{EntryID: operation.EntryID, Revision: operation.Revision, UpdatedAt: operation.UpdatedAt}
@@ -97,9 +101,6 @@ func SaveEntry(ctx facade.ContextWithUser, request dto4budgetus.SaveEntryRequest
 			}
 			now := entryNow().UTC()
 			actor := params.UserID()
-			if actor == "" {
-				return facade.ErrUnauthorized
-			}
 			var before *dbo4budgetus.EntrySnapshot
 			createdAt, createdBy := now, actor
 			if entryFound {
@@ -112,11 +113,16 @@ func SaveEntry(ctx facade.ContextWithUser, request dto4budgetus.SaveEntryRequest
 			revision := request.ExpectedRevision + 1
 			after := request.Snapshot()
 			entry := &dbo4budgetus.EntryDbo{EntrySnapshot: after, Revision: revision, CreatedBy: createdBy, CreatedAt: createdAt, UpdatedBy: actor, UpdatedAt: now}
-			if e = entry.Validate(); e != nil {
-				return e
-			}
+			// Request validation plus the transaction-derived actor/timestamps form
+			// the write boundary. EntryDbo.Validate remains a defensive decoder check.
 			revisionData := &dbo4budgetus.EntryRevisionDbo{Revision: revision, Before: before, After: after, Actor: actor, At: now, Reason: request.Reason, OperationID: request.OperationID}
-			operationData := &dbo4budgetus.EntryOperationDbo{Fingerprint: fingerprint, EntryID: request.EntryID, Revision: revision, UpdatedAt: now}
+			if e = validateEntryDbo(entry); e != nil {
+				return fmt.Errorf("validate persisted budget entry: %w", e)
+			}
+			if e = validateEntryRevisionDbo(revisionData); e != nil {
+				return fmt.Errorf("validate budget entry revision: %w", e)
+			}
+			operationData := &dbo4budgetus.EntryOperationDbo{CommandVersion: entryCommandVersion, Fingerprint: fingerprint, EntryID: request.EntryID, Revision: revision, UpdatedAt: now}
 			*params.SpaceItem.Data = *entry
 			writes := []record.Record{
 				params.SpaceItem.Record,
@@ -135,13 +141,15 @@ func SaveEntry(ctx facade.ContextWithUser, request dto4budgetus.SaveEntryRequest
 	return response, nil
 }
 
-func entryRequestFingerprint(request dto4budgetus.SaveEntryRequest) (string, error) {
-	b, err := json.Marshal(request)
-	if err != nil {
-		return "", fmt.Errorf("canonicalize budget entry request: %w", err)
-	}
+func entryRequestFingerprint(request dto4budgetus.SaveEntryRequest) string {
+	// Version the canonical payload before the first stored receipt so future
+	// schema changes cannot silently reinterpret an old operation identifier.
+	b, _ := json.Marshal(struct {
+		SchemaVersion int                           `json:"schemaVersion"`
+		Request       dto4budgetus.SaveEntryRequest `json:"request"`
+	}{SchemaVersion: entryCommandVersion, Request: request})
 	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:]), nil
+	return hex.EncodeToString(sum[:])
 }
 
 func getOptional(ctx context.Context, tx dal.ReadSession, r record.Record) (bool, error) {
@@ -172,7 +180,7 @@ func loadAllocationReferences(ctx context.Context, tx dal.ReadSession, request d
 		return nil
 	}
 	if err := tx.GetMulti(ctx, refs); err != nil {
-		return fmt.Errorf("%w: %v", ErrEntryReferenceNotFound, err)
+		return fmt.Errorf("load budget entry allocation references: %w", err)
 	}
 	for _, ref := range refs {
 		if !ref.Exists() {

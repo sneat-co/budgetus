@@ -3,6 +3,7 @@
 package dto4budgetus
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -26,6 +27,7 @@ type SetOverrideRequest struct {
 	OverrideID        string `json:"overrideID"`
 	TargetAmountMinor int64  `json:"targetAmountMinor"`
 	Currency          string `json:"currency"`
+	Reason            string `json:"reason,omitempty"`
 }
 
 // Validate validates the request.
@@ -34,6 +36,9 @@ func (v SetOverrideRequest) Validate() error {
 		return err
 	}
 	if err := dbo4budgetus.ValidateOverrideID(v.OverrideID); err != nil {
+		return err
+	}
+	if err := validateOverrideReason(v.Reason); err != nil {
 		return err
 	}
 	// The amount and currency are validated by the DBO the facade builds, so
@@ -69,6 +74,7 @@ type SetOverrideResponse struct {
 type DeleteOverrideRequest struct {
 	dto4spaceus.SpaceRequest
 	OverrideID string `json:"overrideID"`
+	Reason     string `json:"reason,omitempty"`
 }
 
 // Validate validates the request.
@@ -76,5 +82,20 @@ func (v DeleteOverrideRequest) Validate() error {
 	if err := v.SpaceRequest.Validate(); err != nil {
 		return err
 	}
-	return dbo4budgetus.ValidateOverrideID(v.OverrideID)
+	if err := dbo4budgetus.ValidateOverrideID(v.OverrideID); err != nil {
+		return err
+	}
+	return validateOverrideReason(v.Reason)
+}
+
+func validateOverrideReason(reason string) error {
+	if len(reason) > 500 || strings.TrimSpace(reason) != reason {
+		return fmt.Errorf("reason must be at most 500 bytes and not padded")
+	}
+	for _, r := range reason {
+		if r < 0x20 || r == 0x7f {
+			return fmt.Errorf("reason contains a control character")
+		}
+	}
+	return nil
 }

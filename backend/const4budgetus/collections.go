@@ -13,7 +13,9 @@ package const4budgetus
 const OverridesCollection = "overrides"
 
 const (
-	EntriesCollection    = "entries"
-	RevisionsCollection  = "revisions"
-	OperationsCollection = "operations"
+	EntriesCollection           = "entries"
+	RevisionsCollection         = "revisions"
+	OperationsCollection        = "operations"
+	OverrideAuditCollection     = "overrideAudit"
+	OverrideRevisionsCollection = "revisions"
 )

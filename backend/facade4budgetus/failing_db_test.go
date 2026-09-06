@@ -26,11 +26,13 @@ type failingWriteDB struct {
 	failSet      error
 	failSetMulti error
 	failDelete   error
+	failGet      func(record.Record) error
+	failGetMulti error
 }
 
 func (db failingWriteDB) RunReadwriteTransaction(ctx context.Context, f dal.RWTxWorker, options ...dal.TransactionOption) error {
 	return db.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		return f(ctx, failingWriteTx{ReadwriteTransaction: tx, failSet: db.failSet, failSetMulti: db.failSetMulti, failDelete: db.failDelete})
+		return f(ctx, failingWriteTx{ReadwriteTransaction: tx, failSet: db.failSet, failSetMulti: db.failSetMulti, failDelete: db.failDelete, failGet: db.failGet, failGetMulti: db.failGetMulti})
 	}, options...)
 }
 
@@ -39,6 +41,24 @@ type failingWriteTx struct {
 	failSet      error
 	failSetMulti error
 	failDelete   error
+	failGet      func(record.Record) error
+	failGetMulti error
+}
+
+func (tx failingWriteTx) Get(ctx context.Context, r record.Record) error {
+	if tx.failGet != nil {
+		if err := tx.failGet(r); err != nil {
+			return err
+		}
+	}
+	return tx.ReadwriteTransaction.Get(ctx, r)
+}
+
+func (tx failingWriteTx) GetMulti(ctx context.Context, records []record.Record) error {
+	if tx.failGetMulti != nil {
+		return tx.failGetMulti
+	}
+	return tx.ReadwriteTransaction.GetMulti(ctx, records)
 }
 
 func (tx failingWriteTx) SetMulti(ctx context.Context, records []record.Record) error {

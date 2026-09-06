@@ -33,6 +33,15 @@ func TestHttpPostSaveEntryReturnsContractResponse(t *testing.T) {
 	}
 }
 
+func TestHttpPostSaveEntryRejectsMalformedBody(t *testing.T) {
+	authAsUser(t)
+	w := httptest.NewRecorder()
+	httpPostSaveEntry(w, newPostRequest("/v0/budgetus/entries_save", `{`))
+	if w.Code == http.StatusOK {
+		t.Fatalf("malformed body status = %d", w.Code)
+	}
+}
+
 func TestHttpPostSaveEntryMapsTypedErrors(t *testing.T) {
 	authAsUser(t)
 	for _, tc := range []struct {

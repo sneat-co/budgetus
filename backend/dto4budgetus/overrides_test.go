@@ -18,6 +18,23 @@ func validSetRequest() SetOverrideRequest {
 	}
 }
 
+func TestOverrideReasonValidation(t *testing.T) {
+	set := validSetRequest()
+	set.Reason = " corrected "
+	if err := set.Validate(); err == nil {
+		t.Fatal("padded set reason accepted")
+	}
+	set = validSetRequest()
+	set.Reason = "bad\nreason"
+	if err := set.Validate(); err == nil {
+		t.Fatal("control character accepted")
+	}
+	deleteRequest := DeleteOverrideRequest{SpaceRequest: set.SpaceRequest, OverrideID: set.OverrideID, Reason: strings.Repeat("x", 501)}
+	if err := deleteRequest.Validate(); err == nil {
+		t.Fatal("long delete reason accepted")
+	}
+}
+
 func TestSetOverrideRequest_Validate_acceptsAValidRequest(t *testing.T) {
 	if err := validSetRequest().Validate(); err != nil {
 		t.Fatalf("Validate() = %v, want nil", err)
