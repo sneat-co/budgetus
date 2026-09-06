@@ -432,7 +432,7 @@ relevant owner API. Budgetus consumes committed owner results with observation,
 extractor/schema revision and source links. No dependency on a particular
 automation provider and no invoice-to-payment inference.
 
-Future AI adapters are specified in the [financial-life agents Idea](../../ideas/financial-life-agents.md).
+Future AI adapters are specified in the [financial-life agents Idea](https://github.com/sneat-co/backstage/blob/main/spec/ideas/financial-life-agents.md).
 They can enrich observations, explain bounded projections and propose typed
 owner commands through UI, chat or external skills. Source IDs/revisions,
 completeness, deterministic totals and immutable owner receipts are the plug-in

@@ -64,7 +64,7 @@ No direct Firestore writes: backend data access is DALgo; frontend mutations are
 HTTPS and authorized reads use the existing Space services.
 
 AI remains design-only by explicit founder instruction. The
-[financial-life agents Idea](../ideas/financial-life-agents.md) records background
+[financial-life agents Idea](https://github.com/sneat-co/backstage/blob/main/spec/ideas/financial-life-agents.md) records background
 enrichment, conversational/external tools and a private per-Space Bills inbox for
 automatic mail forwarding. Add interface comments explaining reuse of source
 provenance and owner authorization/audit/replay; implement no AI calls, inbox,

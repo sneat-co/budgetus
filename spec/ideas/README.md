@@ -10,7 +10,7 @@ Pre-spec one-pagers. Each Idea is a lint-clean problem-direction-MVP one-pager t
 
 | Idea | Status | Date | Owner | Promotes To |
 |------|--------|------|-------|-------------|
-| [financial-life-agents](financial-life-agents.md) | Draft | 2026-09-06 | alex | — |
+| [financial-life-agents](https://github.com/sneat-co/backstage/blob/main/spec/ideas/financial-life-agents.md) | Draft | 2026-09-06 | alex | — |
 
 ## Open Questions
 

@@ -35,7 +35,7 @@ The existing term-normalized monthly cost below is an estimate of regular cost,
 not a prediction of cash payment dates. In particular, annual prices spread over
 months must not hide their eventual full payment.
 
-The design-only [AI agents idea](../../ideas/financial-life-agents.md) inventories
+The design-only [AI agents idea](https://github.com/sneat-co/backstage/blob/main/spec/ideas/financial-life-agents.md) inventories
 future background enrichment, proactive explanations, in-app conversation and
 external-agent access, including a private Space Bills inbox for auto-forwarding.
 No AI behavior is implemented by this Feature expansion. Future agents consume
