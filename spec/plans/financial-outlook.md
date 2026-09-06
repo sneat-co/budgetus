@@ -292,6 +292,32 @@ Review diffs including deletions; publish/pin authored backend/frontend artifact
 without an unapproved major release. Verify exact remote target, target CI and
 runtime receipt; retire all effort worktrees/branches through WB.
 
+The client-authority retirement crosses a pre-1.0 compatibility boundary and
+must ship as one provider-first dependency wave:
+
+1. Publish `@sneat/extension-budgetus-contract@0.3.0`. Its public service no
+   longer requires the client rollup subscriptions and exposes optional local
+   courtesy masking separately from financial state. Verify the exact registry
+   artifact before advancing consumers.
+2. Build the paired runtime and UI against that registry artifact, with their
+   contract peer range set to `>=0.3.0 <0.4.0`. Publish
+   `@sneat/extension-budgetus@0.6.0` and
+   `@sneat/extension-budgetus-ui@0.6.0`; verify both registry artifacts before
+   updating an application. The two packages are a compatibility pair even
+   though the UI does not import the runtime directly.
+3. Update standalone Budgetus and every Sneat.app consumer to all three exact
+   compatible package lines together, remove the retired host adapters, and run
+   their builds and persisted journeys before landing the consumer wave.
+
+The existing `^0.2.x` contract and `^0.5.x` runtime/UI ranges remain a coherent
+old line: npm caret semantics do not admit the new `0.3.0` or `0.6.0` lines.
+Do not publish either `0.6.0` package until the provider is available and the
+paired candidate compiles. Because the repository publish workflow releases the
+runtime and UI sequentially rather than atomically, do not advance consumers
+until both registry receipts exist. If either publish or paired validation
+fails, leave consumers on the old coherent line; do not widen peers or mix old
+UI with the retired runtime interface.
+
 Do not label the whole journey complete if only local tests pass. Record exact
 nonterminal state and any external runtime blocker.
 
