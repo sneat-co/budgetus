@@ -223,10 +223,14 @@ Three persisted browser journeys have additional local evidence:
   next cursor return identical full-window totals. The real local journey passed
   1/1 in 7.9 seconds without intercepted responses or fake financial records.
 
-The Calendarius selected-option UI remains pending, and these changes are
-locally validated but unpublished. Bilateral agreement perspectives and
-economic rollups across each party's private family Space are future work. This
-feature therefore remains **Implementing**.
+The Calendarius selected-option browser journey at
+`tests/financial-agreements/selected-payment-option.live.spec.ts` also passed
+1/1 in 2.7 seconds. It selects one monthly price for an existing agreement,
+cold reloads the saved terms, corrects them, and proves the earlier revision is
+retained in history. These changes are locally validated but unpublished.
+Bilateral agreement perspectives and economic rollups across each party's
+private family Space are future work. This feature therefore remains
+**Implementing**.
 
 ## Open Questions
 
