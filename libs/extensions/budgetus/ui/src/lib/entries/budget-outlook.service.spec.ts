@@ -14,6 +14,7 @@ describe('BudgetOutlookService', () => {
       fromMonthISO: '2026-09',
       months: 3,
       manualOutlook: [],
+      combinedExpected: [],
       sourceOutlook: {
         byCurrency: [],
         sourceStatuses: [

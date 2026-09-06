@@ -64,11 +64,12 @@ func (s OutlookService) Get(ctx facade.ContextWithUser, request dto4budgetus.Out
 		return dto4budgetus.OutlookResponse{}, err
 	}
 	response := dto4budgetus.OutlookResponse{
-		FromMonthISO:  request.FromMonthISO,
-		Months:        request.Months,
-		ManualOutlook: make([]projection4budgetus.ManualCurrencyOutlook, 0),
-		SourceOutlook: dto4budgetus.OutlookSource{ByCurrency: make([]projection4budgetus.CurrencySourceTotals, 0), SourceStatuses: make([]dto4budgetus.OutlookSourceStatus, 0), ActualBills: make([]projection4budgetus.SourceEffect, 0), TopExpenses: make([]projection4budgetus.SourceEffect, 0)},
-		Details:       dto4budgetus.OutlookDetails{Items: make([]projection4budgetus.SourceEffect, 0)},
+		FromMonthISO:     request.FromMonthISO,
+		Months:           request.Months,
+		ManualOutlook:    make([]projection4budgetus.ManualCurrencyOutlook, 0),
+		CombinedExpected: make([]projection4budgetus.CombinedExpectedCurrencyOutlook, 0),
+		SourceOutlook:    dto4budgetus.OutlookSource{ByCurrency: make([]projection4budgetus.CurrencySourceTotals, 0), SourceStatuses: make([]dto4budgetus.OutlookSourceStatus, 0), ActualBills: make([]projection4budgetus.SourceEffect, 0), TopExpenses: make([]projection4budgetus.SourceEffect, 0)},
+		Details:          dto4budgetus.OutlookDetails{Items: make([]projection4budgetus.SourceEffect, 0)},
 	}
 	if manualComplete {
 		response.ManualOutlook, err = projection4budgetus.ProjectManualEntries(entries, projection4budgetus.ManualEntryWindow{FromMonth: request.FromMonthISO, Months: request.Months})
@@ -115,7 +116,8 @@ func (s OutlookService) Get(ctx facade.ContextWithUser, request dto4budgetus.Out
 		if request.Cursor != "" {
 			return dto4budgetus.OutlookResponse{}, fmt.Errorf("%w: outlook sources changed or are incomplete; refresh from the first page", ErrInvalidOutlookRequest)
 		}
-		return response, nil
+		response.CombinedExpected, err = projection4budgetus.CombineExpectedOutlook(response.ManualOutlook, response.SourceOutlook.ByCurrency, manualComplete, false)
+		return response, err
 	}
 	if !chargesComplete && request.Cursor != "" {
 		return dto4budgetus.OutlookResponse{}, fmt.Errorf("%w: agreement charge source changed or is incomplete; refresh from the first page", ErrInvalidOutlookRequest)
@@ -169,6 +171,10 @@ func (s OutlookService) Get(ctx facade.ContextWithUser, request dto4budgetus.Out
 	response.SourceOutlook.SourceStatuses = append(response.SourceOutlook.SourceStatuses, reconciliationStatus)
 	populateSourceStatusContracts(response.SourceOutlook.SourceStatuses, request)
 	response.SourceOutlook.ByCurrency = projection.Totals
+	response.CombinedExpected, err = projection4budgetus.CombineExpectedOutlook(response.ManualOutlook, projection.Totals, manualComplete, len(projection.IncompleteReasons) == 0)
+	if err != nil {
+		return dto4budgetus.OutlookResponse{}, fmt.Errorf("combine expected outlook: %w", err)
+	}
 	response.SourceOutlook.ActualBills = projection4budgetus.ActualBillEffects(projection)
 	if calendarReason == "" {
 		response.SourceOutlook.TopExpenses = projection4budgetus.TopExpenseEffects(projection, 10)

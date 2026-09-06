@@ -444,6 +444,9 @@ func TestOutlookServiceComputesCompleteSummaryBeforePaging(t *testing.T) {
 	if len(one.ManualOutlook) != 1 || one.ManualOutlook[0].Expected.IncomeMinor != 600000 || len(one.ManualOutlook[0].Months) != 2 {
 		t.Fatalf("manual summary = %+v", one.ManualOutlook)
 	}
+	if len(one.CombinedExpected) != 1 || !reflect.DeepEqual(one.CombinedExpected, fifty.CombinedExpected) || one.CombinedExpected[0].IncomeMinor == nil || *one.CombinedExpected[0].IncomeMinor != 630000 || one.CombinedExpected[0].CommitmentsMinor == nil || *one.CombinedExpected[0].CommitmentsMinor != 24000 || one.CombinedExpected[0].PositionMinor == nil || *one.CombinedExpected[0].PositionMinor != 606000 {
+		t.Fatalf("combined expected summary changed with detail paging: one=%+v fifty=%+v", one.CombinedExpected, fifty.CombinedExpected)
+	}
 	total := one.SourceOutlook.ByCurrency[0]
 	if total.RecordedActualMinor == nil || *total.RecordedActualMinor != 10000 || total.EffectiveExpenseMinor == nil || *total.EffectiveExpenseMinor != 22000 || total.KnownExpectedMinor == nil || *total.KnownExpectedMinor != 24000 {
 		t.Fatalf("source totals = %+v", total)

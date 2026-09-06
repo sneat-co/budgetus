@@ -1,3 +1,20 @@
+@for (combined of outlook().combinedExpected ?? []; track combined.currency) {
+  <ion-card>
+    <ion-card-header>
+      <ion-card-title>{{ combined.currency }} known expected</ion-card-title>
+      <ion-card-subtitle>Manually recorded and connected expected items</ion-card-subtitle>
+    </ion-card-header>
+    <ion-list>
+      <ion-item><ion-label>Expected income</ion-label><ion-note slot="end">@if (combined.incomeMinor !== undefined) { {{ combined.incomeMinor | decimal64p2 | currency: combined.currency }} } @else { Unavailable }</ion-note></ion-item>
+      <ion-item><ion-label>Expected commitments</ion-label><ion-note slot="end">@if (combined.commitmentsMinor !== undefined) { {{ combined.commitmentsMinor | decimal64p2 | currency: combined.currency }} } @else { Unavailable }</ion-note></ion-item>
+      <ion-item><ion-label>Expected position</ion-label><ion-note slot="end">@if (combined.positionMinor !== undefined) { {{ combined.positionMinor | decimal64p2 | currency: combined.currency }} } @else { Unavailable }</ion-note></ion-item>
+    </ion-list>
+    @if (combined.matchingStatus === 'not_available') {
+      <ion-card-content>Some manually recorded items may describe the same income or commitments shown from connected records.</ion-card-content>
+    }
+  </ion-card>
+}
+
 @for (status of outlook().sourceOutlook.sourceStatuses; track status.sourceID) {
   @if (status.sourceID !== 'budgetus_entries' && status.state !== 'complete') {
     <ion-card color="warning">

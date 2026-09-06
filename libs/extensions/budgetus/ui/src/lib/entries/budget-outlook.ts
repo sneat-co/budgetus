@@ -36,6 +36,15 @@ export interface IBudgetManualCurrencyOutlook extends IBudgetOutlookStateBreakdo
   readonly assets?: readonly IBudgetOutlookAttribution[];
 }
 
+export interface IBudgetCombinedExpectedOutlook {
+  readonly currency: BudgetEntryCurrency;
+  readonly incomeMinor?: number;
+  readonly commitmentsMinor?: number;
+  readonly positionMinor?: number;
+  readonly status: BudgetSourceCompleteness;
+  readonly matchingStatus: 'not_available' | 'not_needed';
+}
+
 export interface IBudgetOutlookSourceStatus {
   readonly source: string;
   readonly status: string;
@@ -219,6 +228,7 @@ export interface IBudgetOutlookResponse {
   readonly fromMonthISO: string;
   readonly months: number;
   readonly manualOutlook: readonly IBudgetManualCurrencyOutlook[];
+  readonly combinedExpected?: readonly IBudgetCombinedExpectedOutlook[];
   readonly sourceOutlook: {
     readonly byCurrency: readonly IBudgetSourceCurrencyOutlook[];
     readonly sourceStatuses: readonly IBudgetOutlookSourceStatus[];

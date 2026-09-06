@@ -4,6 +4,35 @@ import { IBudgetOutlookResponse, IBudgetSourceEffect } from '../../entries';
 import { SourceOutlookCardComponent } from './source-outlook-card.component';
 
 describe('SourceOutlookCardComponent', () => {
+  it('renders the server combined expected position without calculating from detail rows', async () => {
+    await TestBed.configureTestingModule({
+      imports: [SourceOutlookCardComponent],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(SourceOutlookCardComponent);
+    fixture.componentRef.setInput('outlook', {
+      ...responseWithEffectFallback(),
+      combinedExpected: [
+        {
+          currency: 'EUR',
+          incomeMinor: 200_000,
+          commitmentsMinor: 4_000,
+          positionMinor: 196_000,
+          status: 'complete',
+          matchingStatus: 'not_available',
+        },
+      ],
+    } satisfies IBudgetOutlookResponse);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const text = fixture.nativeElement.textContent.replace(/\s+/g, ' ');
+
+    expect(text).toMatch(/Expected income\s*€2,000\.00/);
+    expect(text).toMatch(/Expected commitments\s*€40\.00/);
+    expect(text).toMatch(/Expected position\s*€1,960\.00/);
+    expect(text).toContain('may describe the same income or commitments');
+    expect(text).not.toContain('€999.99 over');
+  });
+
   it('renders unavailable totals and server source failures without summing detail rows', async () => {
     await TestBed.configureTestingModule({
       imports: [SourceOutlookCardComponent],

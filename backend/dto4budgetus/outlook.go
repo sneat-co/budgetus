@@ -71,9 +71,10 @@ type OutlookDetails struct {
 }
 
 type OutlookResponse struct {
-	FromMonthISO  string                                      `json:"fromMonthISO"`
-	Months        int                                         `json:"months"`
-	ManualOutlook []projection4budgetus.ManualCurrencyOutlook `json:"manualOutlook"`
-	SourceOutlook OutlookSource                               `json:"sourceOutlook"`
-	Details       OutlookDetails                              `json:"details"`
+	FromMonthISO     string                                                `json:"fromMonthISO"`
+	Months           int                                                   `json:"months"`
+	ManualOutlook    []projection4budgetus.ManualCurrencyOutlook           `json:"manualOutlook"`
+	CombinedExpected []projection4budgetus.CombinedExpectedCurrencyOutlook `json:"combinedExpected"`
+	SourceOutlook    OutlookSource                                         `json:"sourceOutlook"`
+	Details          OutlookDetails                                        `json:"details"`
 }
