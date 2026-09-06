@@ -10,6 +10,7 @@ import (
 	"github.com/sneat-co/budgetus/backend/dbo4budgetus"
 	"github.com/sneat-co/budgetus/backend/dto4budgetus"
 	"github.com/sneat-co/budgetus/backend/projection4budgetus"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-go-core/facade"
@@ -28,6 +29,23 @@ func PreviewEntryAllocations(ctx facade.ContextWithUser, request dto4budgetus.Pr
 	}
 	actorUserID := ctx.User().GetUserID()
 	err = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		space := dbo4spaceus.NewSpaceEntry(request.SpaceID)
+		if e := tx.Get(ctx, space.Record); e != nil {
+			if record.IsNotFound(e) {
+				return facade.ErrUnauthorized
+			}
+			return fmt.Errorf("load Budgetus Space membership: %w", e)
+		}
+		isMember := false
+		for _, userID := range space.Data.UserIDs {
+			if userID == actorUserID {
+				isMember = true
+				break
+			}
+		}
+		if !isMember {
+			return facade.ErrUnauthorized
+		}
 		actor := dbo4userus.NewUserEntry(actorUserID)
 		if e := tx.Get(ctx, actor.Record); e != nil {
 			if record.IsNotFound(e) {

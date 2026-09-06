@@ -40,6 +40,10 @@ type PreviewEntryAllocationsResponse struct {
 	Strategies      EntryAllocationStrategies `json:"strategies"`
 }
 
+// Empty allocation dimensions are omitted on the wire, matching SaveEntry's
+// optional allocation object. Consumers must interpret absence as no selected
+// allocations, not as an unavailable preview.
+
 func (v PreviewEntryAllocationsRequest) Validate() error {
 	if err := v.SpaceRequest.Validate(); err != nil {
 		return err
@@ -95,6 +99,9 @@ func validatePreviewIntent(name string, selected []string, values []SaveEntryAll
 	if len(values) == 0 {
 		return nil
 	}
+	if len(values) > dbo4budgetus.MaxEntryAllocations || len(values) != len(selected) {
+		return fmt.Errorf("intent.%s must describe exactly the selected IDs", name)
+	}
 	selectedCopy := append([]string(nil), selected...)
 	sort.Strings(selectedCopy)
 	ids := make([]string, len(values))
@@ -107,9 +114,6 @@ func validatePreviewIntent(name string, selected []string, values []SaveEntryAll
 		sum += allocation.AmountMinor
 	}
 	sort.Strings(ids)
-	if len(ids) != len(selectedCopy) {
-		return fmt.Errorf("intent.%s must describe exactly the selected IDs", name)
-	}
 	for i := range ids {
 		if ids[i] != selectedCopy[i] || i > 0 && ids[i] == ids[i-1] {
 			return fmt.Errorf("intent.%s must describe exactly the selected IDs", name)
