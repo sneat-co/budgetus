@@ -26,9 +26,12 @@ type SourceOwner struct {
 }
 
 type SourceOverride struct {
-	OverrideID         string `json:"overrideID"`
-	CurrentTargetMinor *int64 `json:"currentTargetMinor,omitempty"`
-	Editable           bool   `json:"editable"`
+	OverrideID           string `json:"overrideID"`
+	CurrentTargetMinor   *int64 `json:"currentTargetMinor,omitempty"`
+	SuggestedTargetMinor *int64 `json:"suggestedTargetMinor,omitempty"`
+	Currency             string `json:"currency,omitempty"`
+	UnavailableReason    string `json:"unavailableReason,omitempty"`
+	Editable             bool   `json:"editable"`
 }
 
 type sourceOccurrenceIdentity struct {
@@ -64,9 +67,11 @@ type SourceEffect struct {
 	Regular                          bool                             `json:"regular,omitempty"`
 	ContactShares                    []MoneyAllocation                `json:"contactShares,omitempty"`
 	ExpectedContactShares            []MoneyAllocation                `json:"expectedContactShares,omitempty"`
+	TargetExpectedContactShares      []MoneyAllocation                `json:"targetExpectedContactShares,omitempty"`
 	ContactPayments                  []MoneyAllocation                `json:"contactPayments,omitempty"`
 	AssetShares                      []MoneyAllocation                `json:"assetShares,omitempty"`
 	ExpectedAssetShares              []MoneyAllocation                `json:"expectedAssetShares,omitempty"`
+	TargetExpectedAssetShares        []MoneyAllocation                `json:"targetExpectedAssetShares,omitempty"`
 	AttributionStatus                string                           `json:"attributionStatus"`
 	ContactAttributionStatus         string                           `json:"contactAttributionStatus,omitempty"`
 	AssetAttributionStatus           string                           `json:"assetAttributionStatus,omitempty"`

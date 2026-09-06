@@ -51,6 +51,9 @@ func populateSourceSummaries(projection *SourceProjection) error {
 			assetAttributionIncomplete[effect.Currency] = true
 		}
 		expectedContacts := effect.ExpectedContactShares
+		if len(effect.TargetExpectedContactShares) > 0 {
+			expectedContacts = effect.TargetExpectedContactShares
+		}
 		if effect.Kind == "expected" {
 			expectedContacts = effect.ContactShares
 		}
@@ -63,6 +66,9 @@ func populateSourceSummaries(projection *SourceProjection) error {
 			}
 		}
 		expectedAssets := effect.ExpectedAssetShares
+		if len(effect.TargetExpectedAssetShares) > 0 {
+			expectedAssets = effect.TargetExpectedAssetShares
+		}
 		if effect.Kind == "expected" {
 			expectedAssets = effect.AssetShares
 		}

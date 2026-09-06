@@ -5,7 +5,6 @@ import (
 	"math/big"
 	"sort"
 
-	"github.com/sneat-co/assetus/backend/dto4assetus"
 	"github.com/sneat-co/budgetus/backend/dbo4budgetus"
 )
 
@@ -24,28 +23,40 @@ func ApplyHappeningOverrides(projection *SourceProjection, overrides map[string]
 			continue
 		}
 		overrideID := dbo4budgetus.NewHappeningSeriesOverrideID(effect.Source.HappeningID, effect.Source.PriceID)
-		effect.Override = &SourceOverride{OverrideID: overrideID, Editable: true}
-		current, ok := overrides[overrideID]
-		if !ok {
-			continue
-		}
-		target := current.TargetAmountMinor
-		effect.Override.CurrentTargetMinor = &target
-		if current.Currency != effect.Currency {
-			projection.IncompleteReasons = append(projection.IncompleteReasons, "happening_override_currency_mismatch")
-			continue
-		}
+		effect.Override = &SourceOverride{OverrideID: overrideID, Editable: true, Currency: effect.Currency}
 		if effect.Kind == "expected" && effect.AmountMinor != nil || effect.Kind == "actual" && effect.Resolution == "reconciled" && effect.ExpectedMinor != nil {
 			groups[groupKey{overrideID: overrideID, monthISO: effectMonthISO(*effect)}] = append(groups[groupKey{overrideID: overrideID, monthISO: effectMonthISO(*effect)}], i)
 		}
-		if effect.Kind != "expected" || effect.AmountMinor == nil {
-			continue
+		if current, ok := overrides[overrideID]; ok {
+			target := current.TargetAmountMinor
+			effect.Override.CurrentTargetMinor = &target
+			if current.Currency != effect.Currency {
+				projection.IncompleteReasons = append(projection.IncompleteReasons, "happening_override_currency_mismatch")
+			}
 		}
 	}
 	for key, indexes := range groups {
-		current := overrides[key.overrideID]
+		var ownerTotal int64
+		for _, index := range indexes {
+			effect := &projection.Effects[index]
+			ownerAmount := effect.AmountMinor
+			if effect.Kind == "actual" {
+				ownerAmount = effect.ExpectedMinor
+			}
+			if ownerAmount == nil || checkedAdd(&ownerTotal, *ownerAmount) != nil {
+				return fmt.Errorf("owner monthly baseline is outside the supported range")
+			}
+		}
+		for _, index := range indexes {
+			suggested := ownerTotal
+			projection.Effects[index].Override.SuggestedTargetMinor = &suggested
+		}
+		current, hasOverride := overrides[key.overrideID]
+		if !hasOverride || current.Currency != projection.Effects[indexes[0]].Currency {
+			continue
+		}
 		base, remainder := current.TargetAmountMinor/int64(len(indexes)), current.TargetAmountMinor%int64(len(indexes))
-		var ownerTotal, remainingOwner, remainingTarget int64
+		var remainingOwner, remainingTarget int64
 		for position, index := range indexes {
 			effect := &projection.Effects[index]
 			var ownerAmount int64
@@ -54,9 +65,6 @@ func ApplyHappeningOverrides(projection *SourceProjection, overrides map[string]
 			} else {
 				ownerAmount = *effect.ExpectedMinor
 			}
-			if err := checkedAdd(&ownerTotal, ownerAmount); err != nil {
-				return err
-			}
 			amount := base
 			if int64(position) < remainder {
 				amount++
@@ -64,6 +72,8 @@ func ApplyHappeningOverrides(projection *SourceProjection, overrides map[string]
 			effect.TargetExpectedMinor = &amount
 			if effect.Kind == "expected" {
 				effect.ExpectedMinor = &ownerAmount
+				effect.ExpectedContactShares = append([]MoneyAllocation(nil), effect.ContactShares...)
+				effect.ExpectedAssetShares = append([]MoneyAllocation(nil), effect.AssetShares...)
 				effect.AmountMinor = &amount
 				effect.ContactShares = reallocateSourceShares(effect.ContactShares, amount)
 				effect.AssetShares = reallocateSourceShares(effect.AssetShares, amount)
@@ -73,6 +83,9 @@ func ApplyHappeningOverrides(projection *SourceProjection, overrides map[string]
 				if err := checkedAdd(&remainingTarget, amount); err != nil {
 					return err
 				}
+			} else {
+				effect.TargetExpectedContactShares = reallocateSourceShares(effect.ExpectedContactShares, amount)
+				effect.TargetExpectedAssetShares = reallocateSourceShares(effect.ExpectedAssetShares, amount)
 			}
 		}
 		knownDelta := current.TargetAmountMinor - ownerTotal
@@ -160,7 +173,7 @@ func checkedAdjust(total *int64, delta int64) error {
 
 // AddAssetRenewals adds Assetus-owned dated renewal facts. A Budgetus override
 // is an explicit planning assumption; the source renewal itself is never copied.
-func AddAssetRenewals(projection *SourceProjection, spaceID string, renewals []dto4assetus.RenewalItem, overrides map[string]dbo4budgetus.BudgetOverrideDbo) error {
+func AddAssetRenewals(projection *SourceProjection, spaceID string, renewals []FinancialRenewalItem, overrides map[string]dbo4budgetus.BudgetOverrideDbo) error {
 	totals := make(map[string]int, len(projection.Totals))
 	for i := range projection.Totals {
 		totals[projection.Totals[i].Currency] = i
@@ -177,9 +190,17 @@ func AddAssetRenewals(projection *SourceProjection, spaceID string, renewals []d
 		if effect.Title == "" {
 			effect.Title = renewal.Kind
 		}
+		if renewal.TemporalBasis == "recorded_overdue" {
+			effect.Override.UnavailableReason = "recorded_overdue_is_not_payment_evidence"
+			projection.Effects = append(projection.Effects, effect)
+			continue
+		}
 		var amount int64
 		if renewal.Amount != nil {
 			amount, effect.Currency = int64(renewal.Amount.Value), string(renewal.Amount.Currency)
+			effect.Override.Currency = effect.Currency
+			suggested := amount
+			effect.Override.SuggestedTargetMinor = &suggested
 			ownerAmount := amount
 			effect.ExpectedMinor = &ownerAmount
 		}

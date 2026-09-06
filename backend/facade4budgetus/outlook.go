@@ -13,7 +13,6 @@ import (
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
-	"github.com/sneat-co/assetus/backend/dto4assetus"
 	"github.com/sneat-co/budgetus/backend/const4budgetus"
 	"github.com/sneat-co/budgetus/backend/dal4budgetus"
 	"github.com/sneat-co/budgetus/backend/dbo4budgetus"
@@ -21,7 +20,6 @@ import (
 	"github.com/sneat-co/budgetus/backend/projection4budgetus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
-	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
 	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
 	"github.com/sneat-co/sneat-ext-contracts/splitus/contract4splitus"
@@ -47,7 +45,7 @@ type BillDetailsProvider interface {
 }
 
 type FinancialRenewalProvider interface {
-	ListFinancialRenewals(facade.ContextWithUser, dto4assetus.FinancialRenewalsRequest) (dto4assetus.FinancialRenewalsResponse, error)
+	ListFinancialRenewals(facade.ContextWithUser, projection4budgetus.FinancialRenewalQuery) (projection4budgetus.FinancialRenewalPage, error)
 }
 
 type OutlookService struct {
@@ -183,25 +181,25 @@ func populateSourceStatusContracts(statuses []dto4budgetus.OutlookSourceStatus, 
 	}
 }
 
-func (s OutlookService) loadFinancialRenewals(ctx facade.ContextWithUser, request dto4budgetus.OutlookRequest) ([]dto4assetus.RenewalItem, bool, string) {
+func (s OutlookService) loadFinancialRenewals(ctx facade.ContextWithUser, request dto4budgetus.OutlookRequest) ([]projection4budgetus.FinancialRenewalItem, bool, string) {
 	if s.FinancialRenewals == nil {
-		return []dto4assetus.RenewalItem{}, false, "provider_unavailable"
+		return []projection4budgetus.FinancialRenewalItem{}, false, "provider_unavailable"
 	}
 	start, _ := time.Parse("2006-01", request.FromMonthISO)
 	end := start.AddDate(0, request.Months, -1)
-	response, err := s.FinancialRenewals.ListFinancialRenewals(ctx, dto4assetus.FinancialRenewalsRequest{
-		SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: request.SpaceID}, FromDate: start.Format(time.DateOnly), ToDate: end.Format(time.DateOnly), PageSize: dto4assetus.MaxFinancialRenewalsPageSize,
+	response, err := s.FinancialRenewals.ListFinancialRenewals(ctx, projection4budgetus.FinancialRenewalQuery{
+		SpaceID: string(request.SpaceID), FromDate: start.Format(time.DateOnly), ToDate: end.Format(time.DateOnly), PageSize: projection4budgetus.MaxFinancialRenewalsPageSize,
 	})
 	if err != nil {
-		return []dto4assetus.RenewalItem{}, false, "owner_query_failed"
+		return []projection4budgetus.FinancialRenewalItem{}, false, "owner_query_failed"
 	}
 	if response.Renewals == nil || response.OverdueRenewals == nil {
-		return []dto4assetus.RenewalItem{}, false, "invalid_owner_record"
+		return []projection4budgetus.FinancialRenewalItem{}, false, "invalid_owner_record"
 	}
 	if response.HasMore != (response.NextCursor != "") || response.SnapshotConsistent && (response.HasMore || response.IncompleteReason != "") || !response.SnapshotConsistent && response.IncompleteReason == "" {
-		return []dto4assetus.RenewalItem{}, false, "invalid_owner_record"
+		return []projection4budgetus.FinancialRenewalItem{}, false, "invalid_owner_record"
 	}
-	items := append(append(make([]dto4assetus.RenewalItem, 0, len(response.Renewals)+len(response.OverdueRenewals)), response.Renewals...), response.OverdueRenewals...)
+	items := append(append(make([]projection4budgetus.FinancialRenewalItem, 0, len(response.Renewals)+len(response.OverdueRenewals)), response.Renewals...), response.OverdueRenewals...)
 	if !response.SnapshotConsistent {
 		return items, false, response.IncompleteReason
 	}
