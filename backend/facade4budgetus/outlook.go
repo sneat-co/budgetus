@@ -2,6 +2,7 @@ package facade4budgetus
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -82,7 +83,8 @@ func (s OutlookService) Get(ctx facade.ContextWithUser, request dto4budgetus.Out
 		return dto4budgetus.OutlookResponse{}, fmt.Errorf("project owner financial effects: %w", err)
 	}
 	response.SourceOutlook.ByCurrency = projection.Totals
-	offset, err := decodeOutlookCursor(request)
+	digest := outlookContentDigest(response.ManualOutlook, projection)
+	offset, err := decodeOutlookCursor(request, digest)
 	if err != nil {
 		return dto4budgetus.OutlookResponse{}, fmt.Errorf("%w: %v", ErrInvalidOutlookRequest, err)
 	}
@@ -92,7 +94,7 @@ func (s OutlookService) Get(ctx facade.ContextWithUser, request dto4budgetus.Out
 	}
 	response.Details.Items = page.Effects
 	if page.NextOffset != nil {
-		response.Details.NextCursor = encodeOutlookCursor(request, *page.NextOffset)
+		response.Details.NextCursor = encodeOutlookCursor(request, *page.NextOffset, digest)
 	}
 	return response, nil
 }
@@ -162,23 +164,49 @@ func (s OutlookService) loadOccurrences(ctx context.Context, userID string, requ
 func (s OutlookService) loadBills(ctx context.Context, userID string, request dto4budgetus.OutlookRequest) ([]contract4splitus.BillV1, bool, string) {
 	start, _ := time.Parse("2006-01", request.FromMonthISO)
 	end := start.AddDate(0, request.Months, -1)
-	period := &contract4splitus.BillingPeriodV1{StartDate: start.Format("2006-01-02"), EndDate: end.Format("2006-01-02")}
 	items := make([]contract4splitus.BillV1, 0)
 	var cursor *string
 	for {
-		page, next, err := s.Bills.ListBillDetails(ctx, userID, contract4splitus.ListBillsV1Request{ContractVersion: contract4splitus.BillContractVersion, SpaceID: string(request.SpaceID), PageSize: contract4splitus.MaxBillListPageSize, Cursor: cursor, Period: period})
+		page, next, err := s.Bills.ListBillDetails(ctx, userID, contract4splitus.ListBillsV1Request{ContractVersion: contract4splitus.BillContractVersion, SpaceID: string(request.SpaceID), PageSize: contract4splitus.MaxBillListPageSize, Cursor: cursor})
 		if err != nil {
 			return nil, false, "owner_query_failed"
 		}
 		if len(items) > outlookOwnerRecordLimit-len(page) {
 			return nil, false, "record_limit"
 		}
-		items = append(items, page...)
+		for _, bill := range page {
+			included, filterErr := billInOutlookWindow(bill, start, end)
+			if filterErr != nil {
+				return nil, false, "invalid_owner_record"
+			}
+			if included {
+				items = append(items, bill)
+			}
+		}
 		if next == nil {
 			return items, true, ""
 		}
 		cursor = next
 	}
+}
+
+func billInOutlookWindow(bill contract4splitus.BillV1, start, end time.Time) (bool, error) {
+	if bill.Utility != nil {
+		periodStart, err := time.Parse("2006-01-02", bill.Utility.Period.StartDate)
+		if err != nil {
+			return false, err
+		}
+		periodEnd, err := time.Parse("2006-01-02", bill.Utility.Period.EndDate)
+		if err != nil {
+			return false, err
+		}
+		return !periodEnd.Before(start) && !periodStart.After(end), nil
+	}
+	recordedAt, err := time.Parse(time.RFC3339, bill.CreatedAt)
+	if err != nil {
+		return false, err
+	}
+	return !recordedAt.Before(start) && !recordedAt.After(end.AddDate(0, 0, 1)), nil
 }
 
 func ownerStatus(source string, complete bool, reason string) dto4budgetus.OutlookSourceStatus {
@@ -189,18 +217,19 @@ func ownerStatus(source string, complete bool, reason string) dto4budgetus.Outlo
 }
 
 type outlookCursor struct {
-	SpaceID      string `json:"spaceID"`
-	FromMonthISO string `json:"fromMonthISO"`
-	Months       int    `json:"months"`
-	Offset       int    `json:"offset"`
+	SpaceID       string `json:"spaceID"`
+	FromMonthISO  string `json:"fromMonthISO"`
+	Months        int    `json:"months"`
+	Offset        int    `json:"offset"`
+	ContentDigest string `json:"contentDigest"`
 }
 
-func encodeOutlookCursor(request dto4budgetus.OutlookRequest, offset int) string {
-	b, _ := json.Marshal(outlookCursor{SpaceID: string(request.SpaceID), FromMonthISO: request.FromMonthISO, Months: request.Months, Offset: offset})
+func encodeOutlookCursor(request dto4budgetus.OutlookRequest, offset int, digest string) string {
+	b, _ := json.Marshal(outlookCursor{SpaceID: string(request.SpaceID), FromMonthISO: request.FromMonthISO, Months: request.Months, Offset: offset, ContentDigest: digest})
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-func decodeOutlookCursor(request dto4budgetus.OutlookRequest) (int, error) {
+func decodeOutlookCursor(request dto4budgetus.OutlookRequest, digest string) (int, error) {
 	if request.Cursor == "" {
 		return 0, nil
 	}
@@ -209,8 +238,16 @@ func decodeOutlookCursor(request dto4budgetus.OutlookRequest) (int, error) {
 		return 0, errors.New("invalid outlook cursor")
 	}
 	var cursor outlookCursor
-	if err := json.Unmarshal(b, &cursor); err != nil || cursor.SpaceID != string(request.SpaceID) || cursor.FromMonthISO != request.FromMonthISO || cursor.Months != request.Months || cursor.Offset < 0 {
+	if err := json.Unmarshal(b, &cursor); err != nil || cursor.SpaceID != string(request.SpaceID) || cursor.FromMonthISO != request.FromMonthISO || cursor.Months != request.Months || cursor.Offset < 0 || cursor.ContentDigest != digest {
 		return 0, errors.New("outlook cursor does not match this request")
 	}
 	return cursor.Offset, nil
+}
+
+func outlookContentDigest(manual []projection4budgetus.ManualCurrencyOutlook, source projection4budgetus.SourceProjection) string {
+	b, _ := json.Marshal(struct {
+		Manual []projection4budgetus.ManualCurrencyOutlook `json:"manual"`
+		Source projection4budgetus.SourceProjection        `json:"source"`
+	}{Manual: manual, Source: source})
+	return fmt.Sprintf("%x", sha256.Sum256(b))
 }

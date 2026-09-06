@@ -94,7 +94,13 @@ func TestOutlookServiceComputesCompleteSummaryBeforePaging(t *testing.T) {
 	if err != nil || len(next.Details.Items) != 1 || next.Details.Items[0].Source == one.Details.Items[0].Source || !sameOutlookTotal(next.SourceOutlook.ByCurrency[0], total) {
 		t.Fatalf("next page = %+v, %v", next, err)
 	}
-	if len(occurrences.calls) != 3 || len(bills.calls) != 6 {
+	changed := int64(13000)
+	occurrences.items[1].ExpectedMinor = &changed
+	request.Cursor = one.Details.NextCursor
+	if _, err := service.Get(userCtx(ctx, testUserID), request); !errors.Is(err, ErrInvalidOutlookRequest) {
+		t.Fatalf("changed-source cursor error = %v", err)
+	}
+	if len(occurrences.calls) != 4 || len(bills.calls) != 8 {
 		t.Fatalf("owner calls calendar=%d bills=%d", len(occurrences.calls), len(bills.calls))
 	}
 }
@@ -236,7 +242,8 @@ func TestOutlookServiceRejectsInvalidProjectionAndCursor(t *testing.T) {
 	if _, err := service.Get(userCtx(ctx, testUserID), request); !errors.Is(err, ErrInvalidOutlookRequest) {
 		t.Fatalf("invalid cursor error = %v", err)
 	}
-	request.Cursor = encodeOutlookCursor(request, 1)
+	emptyProjection := projection4budgetus.SourceProjection{Effects: []projection4budgetus.SourceEffect{}, Totals: []projection4budgetus.CurrencySourceTotals{}}
+	request.Cursor = encodeOutlookCursor(request, 1, outlookContentDigest([]projection4budgetus.ManualCurrencyOutlook{}, emptyProjection))
 	if _, err := service.Get(userCtx(ctx, testUserID), request); !errors.Is(err, ErrInvalidOutlookRequest) {
 		t.Fatalf("past-end cursor error = %v", err)
 	}
@@ -276,17 +283,60 @@ func TestLoadOutlookEntriesPropagatesQueryAndInvalidRecordErrors(t *testing.T) {
 
 func TestOutlookCursorIsScopeBound(t *testing.T) {
 	request := dto4budgetus.OutlookRequest{SpaceID: coretypes.SpaceID("space1"), FromMonthISO: "2026-09", Months: 2, PageSize: 1}
-	cursor := encodeOutlookCursor(request, 1)
+	cursor := encodeOutlookCursor(request, 1, "digest")
 	request.Cursor = cursor
-	if offset, err := decodeOutlookCursor(request); err != nil || offset != 1 {
+	if offset, err := decodeOutlookCursor(request, "digest"); err != nil || offset != 1 {
 		t.Fatalf("cursor offset=%d err=%v", offset, err)
 	}
 	request.Months = 3
-	if _, err := decodeOutlookCursor(request); err == nil {
+	if _, err := decodeOutlookCursor(request, "digest"); err == nil {
 		t.Fatal("cross-window cursor accepted")
 	}
 	request.Cursor = "not-base64!"
-	if _, err := decodeOutlookCursor(request); err == nil {
+	if _, err := decodeOutlookCursor(request, "digest"); err == nil {
 		t.Fatal("malformed cursor accepted")
+	}
+}
+
+func TestBillInOutlookWindowUsesServicePeriodOrRecordedAt(t *testing.T) {
+	start := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)
+	utility := outlookTestBill("utility", "o", "100.00")
+	if included, err := billInOutlookWindow(utility, start, end); err != nil || !included {
+		t.Fatalf("utility included=%v err=%v", included, err)
+	}
+	utility.Utility.Period.StartDate = "bad"
+	if _, err := billInOutlookWindow(utility, start, end); err == nil {
+		t.Fatal("invalid utility start date accepted")
+	}
+	utility.Utility.Period.StartDate = "2026-09-01"
+	utility.Utility.Period.EndDate = "bad"
+	if _, err := billInOutlookWindow(utility, start, end); err == nil {
+		t.Fatal("invalid utility end date accepted")
+	}
+	general := outlookTestBill("general", "unused", "100.00")
+	general.BillKind, general.Utility, general.RecurringOccurrence = contract4splitus.BillKindGeneral, nil, nil
+	if included, err := billInOutlookWindow(general, start, end); err != nil || !included {
+		t.Fatalf("general included=%v err=%v", included, err)
+	}
+	general.CreatedAt = "2026-10-02T00:00:00Z"
+	if included, err := billInOutlookWindow(general, start, end); err != nil || included {
+		t.Fatalf("outside general included=%v err=%v", included, err)
+	}
+	general.CreatedAt = "bad"
+	if _, err := billInOutlookWindow(general, start, end); err == nil {
+		t.Fatal("invalid general recordedAt accepted")
+	}
+}
+
+func TestOutlookServiceWithholdsBillsWithInvalidWindowBasis(t *testing.T) {
+	ctx, _ := newTestDBWithSpace(t, testUserID)
+	bill := outlookTestBill("general", "unused", "100.00")
+	bill.BillKind, bill.Utility, bill.RecurringOccurrence, bill.CreatedAt = contract4splitus.BillKindGeneral, nil, nil, "bad"
+	service := OutlookService{FinancialOccurrences: &outlookOccurrenceSource{}, Bills: &outlookBillSource{pages: [][]contract4splitus.BillV1{{bill}}}}
+	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10}
+	got, err := service.Get(userCtx(ctx, testUserID), request)
+	if err != nil || got.SourceOutlook.SourceStatuses[2].Reason != "invalid_owner_record" || len(got.SourceOutlook.ByCurrency) != 0 {
+		t.Fatalf("invalid owner bill = %+v, %v", got, err)
 	}
 }
