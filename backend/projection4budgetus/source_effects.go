@@ -29,29 +29,30 @@ type MoneyAllocation struct {
 }
 
 type SourceEffect struct {
-	Kind                  string                           `json:"kind"`
-	Resolution            string                           `json:"resolution"`
-	Source                SourceIdentity                   `json:"source"`
-	BillID                string                           `json:"billID,omitempty"`
-	Title                 string                           `json:"title"`
-	Currency              string                           `json:"currency,omitempty"`
-	AmountMinor           *int64                           `json:"amountMinor,omitempty"`
-	ExpectedMinor         *int64                           `json:"expectedMinor,omitempty"`
-	CapturedExpectedMinor *int64                           `json:"capturedExpectedMinor,omitempty"`
-	VarianceMinor         *int64                           `json:"varianceMinor,omitempty"`
-	CurrentVarianceMinor  *int64                           `json:"currentVarianceMinor,omitempty"`
-	PeriodStartDate       string                           `json:"periodStartDate"`
-	PeriodEndDate         string                           `json:"periodEndDate"`
-	BasisDate             string                           `json:"basisDate,omitempty"`
-	Regular               bool                             `json:"regular,omitempty"`
-	ContactShares         []MoneyAllocation                `json:"contactShares,omitempty"`
-	ExpectedContactShares []MoneyAllocation                `json:"expectedContactShares,omitempty"`
-	ContactPayments       []MoneyAllocation                `json:"contactPayments,omitempty"`
-	AssetShares           []MoneyAllocation                `json:"assetShares,omitempty"`
-	ExpectedAssetShares   []MoneyAllocation                `json:"expectedAssetShares,omitempty"`
-	AttributionStatus     string                           `json:"attributionStatus"`
-	UnknownRoleLinks      []string                         `json:"unknownRoleLinks,omitempty"`
-	Debtus                *contract4splitus.DebtusStatusV1 `json:"debtus,omitempty"`
+	Kind                   string                           `json:"kind"`
+	Resolution             string                           `json:"resolution"`
+	Source                 SourceIdentity                   `json:"source"`
+	BillID                 string                           `json:"billID,omitempty"`
+	Title                  string                           `json:"title"`
+	Currency               string                           `json:"currency,omitempty"`
+	AmountMinor            *int64                           `json:"amountMinor,omitempty"`
+	ExpectedMinor          *int64                           `json:"expectedMinor,omitempty"`
+	CapturedExpectedMinor  *int64                           `json:"capturedExpectedMinor,omitempty"`
+	VarianceMinor          *int64                           `json:"varianceMinor,omitempty"`
+	CurrentVarianceMinor   *int64                           `json:"currentVarianceMinor,omitempty"`
+	PeriodStartDate        string                           `json:"periodStartDate"`
+	PeriodEndDate          string                           `json:"periodEndDate"`
+	BasisDate              string                           `json:"basisDate,omitempty"`
+	Regular                bool                             `json:"regular,omitempty"`
+	ContactShares          []MoneyAllocation                `json:"contactShares,omitempty"`
+	ExpectedContactShares  []MoneyAllocation                `json:"expectedContactShares,omitempty"`
+	ContactPayments        []MoneyAllocation                `json:"contactPayments,omitempty"`
+	AssetShares            []MoneyAllocation                `json:"assetShares,omitempty"`
+	ExpectedAssetShares    []MoneyAllocation                `json:"expectedAssetShares,omitempty"`
+	AttributionStatus      string                           `json:"attributionStatus"`
+	SourceAttributionBasis string                           `json:"sourceAttributionBasis,omitempty"`
+	UnknownRoleLinks       []string                         `json:"unknownRoleLinks,omitempty"`
+	Debtus                 *contract4splitus.DebtusStatusV1 `json:"debtus,omitempty"`
 }
 
 type CurrencySourceTotals struct {
@@ -243,10 +244,24 @@ func ProjectSourceEffects(candidates []calendariusmodels.FinancialOccurrenceCand
 			if matchedCandidate.ExpectedMinor != nil {
 				variance := amount - *matchedCandidate.ExpectedMinor
 				effect.CurrentVarianceMinor = &variance
-				effect.AssetShares = equalAllocations(matchedCandidate.AssetIDs, amount)
-				expectedAttribution := expectedSourceEffect(*matchedCandidate, key, "expected")
+				attributionCandidate := *matchedCandidate
+				if resolved := resolvedSourceEffect(bill, matchedCandidate.PriceID); resolved != nil {
+					attributionCandidate.AssetIDs = append([]string(nil), resolved.AssetIDs...)
+					attributionCandidate.ContactLinks = make([]calendariusmodels.FinancialOccurrenceContactLink, len(resolved.ContactLinks))
+					for i, link := range resolved.ContactLinks {
+						attributionCandidate.ContactLinks[i] = calendariusmodels.FinancialOccurrenceContactLink{ContactID: link.ContactID, Roles: append([]string(nil), link.Roles...)}
+					}
+					effect.SourceAttributionBasis = "captured_at_acceptance"
+				} else {
+					effect.SourceAttributionBasis = "current_owner_fallback"
+				}
+				effect.AssetShares = equalAllocations(attributionCandidate.AssetIDs, amount)
+				expectedAttribution := expectedSourceEffect(attributionCandidate, key, "expected")
 				effect.ExpectedContactShares = expectedAttribution.ContactShares
 				effect.ExpectedAssetShares = expectedAttribution.AssetShares
+				if effect.SourceAttributionBasis == "current_owner_fallback" && (len(attributionCandidate.AssetIDs) > 0 || len(attributionCandidate.ContactLinks) > 0) {
+					effect.AttributionStatus = "incomplete"
+				}
 			}
 		}
 		result.Effects = append(result.Effects, effect)
@@ -271,6 +286,15 @@ func ProjectSourceEffects(candidates []calendariusmodels.FinancialOccurrenceCand
 		return SourceProjection{}, err
 	}
 	return result, nil
+}
+
+func resolvedSourceEffect(bill contract4splitus.BillV1, priceID string) *contract4splitus.ResolvedSourceEffectV1 {
+	for i := range bill.ResolvedSourceEffects {
+		if bill.ResolvedSourceEffects[i].PriceID == priceID {
+			return &bill.ResolvedSourceEffects[i]
+		}
+	}
+	return nil
 }
 
 func hasLegacySourceBill(bills []contract4splitus.BillV1, indexes []int) bool {

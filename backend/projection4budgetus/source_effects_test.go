@@ -11,12 +11,17 @@ import (
 func TestProjectSourceEffectsReconcilesExactIdentityAndPreservesSpaceEconomics(t *testing.T) {
 	expected := int64(12000)
 	candidate := calendariusmodels.FinancialOccurrenceCandidate{
-		HappeningID: "electricity", OccurrenceID: "owner-month", Title: "Electricity",
+		HappeningID: "electricity", OccurrenceID: "owner-month", PriceID: "usage", Title: "Electricity",
 		PeriodStartDate: "2026-09-01", PeriodEndDate: "2026-09-30", Currency: "EUR", ExpectedMinor: &expected,
 		PricingAvailability: calendariusmodels.FinancialPricingAvailable,
 		ContactLinks:        []calendariusmodels.FinancialOccurrenceContactLink{{ContactID: "child", Roles: []string{"participant"}}, {ContactID: "teacher", Roles: []string{"teacher"}}}, AssetIDs: []string{"home"},
 	}
 	bill := validSourceBill("bill-1", "owner-month", "117.00")
+	bill.ResolvedSourceEffects = []contract4splitus.ResolvedSourceEffectV1{{
+		PriceID: "usage", PriceRevision: 1, ExpectedAmount: "120.00",
+		AssetIDs:     []string{"historic-home"},
+		ContactLinks: []contract4splitus.SourceContactLinkV1{{ContactID: "historic-child", Roles: []string{"participant"}}},
+	}}
 
 	got, err := ProjectSourceEffects([]calendariusmodels.FinancialOccurrenceCandidate{candidate}, []contract4splitus.BillV1{bill})
 	if err != nil {
@@ -28,7 +33,7 @@ func TestProjectSourceEffectsReconcilesExactIdentityAndPreservesSpaceEconomics(t
 	if got.Totals[0].KnownExpectedMinor == nil || *got.Totals[0].KnownExpectedMinor != 12000 || got.Totals[0].RecordedActualMinor != 11700 || got.Totals[0].EffectiveExpenseMinor == nil || *got.Totals[0].EffectiveExpenseMinor != 11700 || got.Totals[0].Status != "complete" {
 		t.Fatalf("totals = %+v", got.Totals)
 	}
-	if got.Effects[0].ExpectedMinor == nil || *got.Effects[0].ExpectedMinor != 12000 || got.Effects[0].CapturedExpectedMinor == nil || *got.Effects[0].CapturedExpectedMinor != 12000 || got.Effects[0].VarianceMinor == nil || *got.Effects[0].VarianceMinor != -300 || got.Effects[0].CurrentVarianceMinor == nil || *got.Effects[0].CurrentVarianceMinor != -300 || len(got.Effects[0].AssetShares) != 1 || got.Effects[0].AssetShares[0].AmountMinor != 11700 {
+	if got.Effects[0].ExpectedMinor == nil || *got.Effects[0].ExpectedMinor != 12000 || got.Effects[0].CapturedExpectedMinor == nil || *got.Effects[0].CapturedExpectedMinor != 12000 || got.Effects[0].VarianceMinor == nil || *got.Effects[0].VarianceMinor != -300 || got.Effects[0].CurrentVarianceMinor == nil || *got.Effects[0].CurrentVarianceMinor != -300 || len(got.Effects[0].AssetShares) != 1 || got.Effects[0].AssetShares[0].ID != "historic-home" || got.Effects[0].AssetShares[0].AmountMinor != 11700 || got.Effects[0].SourceAttributionBasis != "captured_at_acceptance" {
 		t.Fatalf("reconciled baseline/variance/asset attribution = %+v", got.Effects[0])
 	}
 	if got.Effects[0].ContactPayments[0].AmountMinor != 11700 || got.Effects[0].ContactShares[0].AmountMinor != 4680 || got.Effects[0].ContactShares[1].AmountMinor != 7020 {
@@ -37,7 +42,7 @@ func TestProjectSourceEffectsReconcilesExactIdentityAndPreservesSpaceEconomics(t
 	if len(got.Totals[0].Months) != 1 || got.Totals[0].Months[0].RecordedActualMinor != 11700 || got.Totals[0].Months[0].EffectiveExpenseMinor == nil || *got.Totals[0].Months[0].EffectiveExpenseMinor != 11700 || got.Totals[0].MostExpensiveMonthISO != "2026-09" {
 		t.Fatalf("monthly summary = %+v", got.Totals[0])
 	}
-	if len(got.Totals[0].Contacts) != 3 || len(got.Totals[0].Assets) != 1 || got.Totals[0].Assets[0].KnownExpectedMinor == nil || *got.Totals[0].Assets[0].KnownExpectedMinor != 12000 || got.Totals[0].Assets[0].RecordedActualMinor != 11700 {
+	if len(got.Totals[0].Contacts) != 3 || len(got.Totals[0].Assets) != 1 || got.Totals[0].Assets[0].ID != "historic-home" || got.Totals[0].Assets[0].KnownExpectedMinor == nil || *got.Totals[0].Assets[0].KnownExpectedMinor != 12000 || got.Totals[0].Assets[0].RecordedActualMinor != 11700 {
 		t.Fatalf("attribution summary = %+v", got.Totals[0])
 	}
 	if err := ApplyRegularMonthlySummary(&got, "2026-09", 1); err != nil || got.Totals[0].RegularMonthlyMinor == nil || *got.Totals[0].RegularMonthlyMinor != 11700 {
@@ -62,6 +67,34 @@ func TestProjectSourceEffectsChangedCurrentPriceKeepsCapturedBaseline(t *testing
 	effect := got.Effects[0]
 	if effect.Resolution != "reconciled" || effect.CapturedExpectedMinor == nil || *effect.CapturedExpectedMinor != 12000 || effect.ExpectedMinor == nil || *effect.ExpectedMinor != 13700 || effect.VarianceMinor == nil || *effect.VarianceMinor != -300 || effect.CurrentVarianceMinor == nil || *effect.CurrentVarianceMinor != -2000 {
 		t.Fatalf("changed source baseline = %+v", effect)
+	}
+}
+
+func TestSourceSummaryCountsUnreconciledExpectedAndUsesUTCForRecordedBills(t *testing.T) {
+	expectedAmount := int64(12000)
+	candidate := calendariusmodels.FinancialOccurrenceCandidate{Title: "Expected", Currency: "EUR", ExpectedMinor: &expectedAmount, PeriodStartDate: "2026-09-01", PeriodEndDate: "2026-09-30"}
+	expected := expectedSourceEffect(candidate, SourceIdentity{HappeningID: "source", OccurrenceID: "occurrence", PriceID: "price"}, "expected")
+	actualAmount := int64(10000)
+	actual := SourceEffect{Kind: "actual", Resolution: "not_applicable", Currency: "EUR", AmountMinor: &actualAmount, BasisDate: "2026-10-01T00:30:00+02:00"}
+	projection := SourceProjection{Totals: []CurrencySourceTotals{{Currency: "EUR", Status: "complete"}}, Effects: []SourceEffect{expected, actual}}
+	if err := populateSourceSummaries(&projection); err != nil {
+		t.Fatal(err)
+	}
+	if len(projection.Totals[0].Months) != 1 || projection.Totals[0].Months[0].MonthISO != "2026-09" || projection.Totals[0].Months[0].KnownExpectedMinor == nil || *projection.Totals[0].Months[0].KnownExpectedMinor != 12000 {
+		t.Fatalf("monthly source summary = %+v", projection.Totals[0].Months)
+	}
+}
+
+func TestTopExpenseEffectsRanksOnlyWithinCurrency(t *testing.T) {
+	minor := func(value int64) *int64 { return &value }
+	projection := SourceProjection{Effects: []SourceEffect{
+		{Kind: "expected", Resolution: "expected", Currency: "EUR", Title: "EUR smaller", AmountMinor: minor(100)},
+		{Kind: "expected", Resolution: "expected", Currency: "EUR", Title: "EUR larger", AmountMinor: minor(200)},
+		{Kind: "expected", Resolution: "expected", Currency: "GBP", Title: "GBP", AmountMinor: minor(10000)},
+	}}
+	got := TopExpenseEffects(projection, 1)
+	if len(got) != 2 || got[0].Currency != "EUR" || got[0].Title != "EUR larger" || got[1].Currency != "GBP" {
+		t.Fatalf("top expenses = %+v", got)
 	}
 }
 

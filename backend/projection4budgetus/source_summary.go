@@ -85,11 +85,17 @@ func populateSourceSummaries(projection *SourceProjection) error {
 }
 
 func effectMonthISO(effect SourceEffect) string {
-	for _, value := range []string{effect.PeriodStartDate, effect.BasisDate} {
-		if len(value) >= 7 {
-			if _, err := time.Parse("2006-01", value[:7]); err == nil {
-				return value[:7]
-			}
+	if len(effect.PeriodStartDate) >= 7 {
+		if _, err := time.Parse("2006-01", effect.PeriodStartDate[:7]); err == nil {
+			return effect.PeriodStartDate[:7]
+		}
+	}
+	if timestamp, err := time.Parse(time.RFC3339, effect.BasisDate); err == nil {
+		return timestamp.UTC().Format("2006-01")
+	}
+	if len(effect.BasisDate) >= 7 {
+		if _, err := time.Parse("2006-01", effect.BasisDate[:7]); err == nil {
+			return effect.BasisDate[:7]
 		}
 	}
 	return ""
@@ -106,8 +112,12 @@ func sourceMonth(target map[string]*SourcePeriodTotals, monthISO string) *Source
 }
 
 func addEffectAmounts(target *SourcePeriodTotals, effect SourceEffect) error {
-	if effect.ExpectedMinor != nil {
-		if err := checkedAdd(target.KnownExpectedMinor, *effect.ExpectedMinor); err != nil {
+	expected := effect.ExpectedMinor
+	if effect.Kind == "expected" {
+		expected = effect.AmountMinor
+	}
+	if expected != nil {
+		if err := checkedAdd(target.KnownExpectedMinor, *expected); err != nil {
 			return err
 		}
 	}
@@ -267,20 +277,30 @@ func ActualBillEffects(projection SourceProjection) []SourceEffect {
 }
 
 func TopExpenseEffects(projection SourceProjection, limit int) []SourceEffect {
-	result := make([]SourceEffect, 0, len(projection.Effects))
+	byCurrency := make(map[string][]SourceEffect)
 	for _, effect := range projection.Effects {
 		if effect.AmountMinor != nil && (effect.Kind == "expected" && effect.Resolution == "expected" || effect.Kind == "actual" && (effect.Resolution == "reconciled" || effect.Resolution == "not_applicable")) {
-			result = append(result, effect)
+			byCurrency[effect.Currency] = append(byCurrency[effect.Currency], effect)
 		}
 	}
-	sort.Slice(result, func(i, j int) bool {
-		if *result[i].AmountMinor != *result[j].AmountMinor {
-			return *result[i].AmountMinor > *result[j].AmountMinor
+	currencies := make([]string, 0, len(byCurrency))
+	for currency := range byCurrency {
+		currencies = append(currencies, currency)
+	}
+	sort.Strings(currencies)
+	result := make([]SourceEffect, 0, len(projection.Effects))
+	for _, currency := range currencies {
+		items := byCurrency[currency]
+		sort.Slice(items, func(i, j int) bool {
+			if *items[i].AmountMinor != *items[j].AmountMinor {
+				return *items[i].AmountMinor > *items[j].AmountMinor
+			}
+			return items[i].Title < items[j].Title
+		})
+		if limit >= 0 && len(items) > limit {
+			items = items[:limit]
 		}
-		return result[i].Title < result[j].Title
-	})
-	if limit >= 0 && len(result) > limit {
-		result = result[:limit]
+		result = append(result, items...)
 	}
 	return result
 }
@@ -288,7 +308,7 @@ func TopExpenseEffects(projection SourceProjection, limit int) []SourceEffect {
 func WithholdSourceTotals(projection *SourceProjection) {
 	for i := range projection.Totals {
 		total := &projection.Totals[i]
-		total.Status, total.KnownExpectedMinor, total.EffectiveExpenseMinor, total.RegularMonthlyMinor = "incomplete", nil, nil, nil
+		total.Status, total.KnownExpectedMinor, total.EffectiveExpenseMinor, total.RegularMonthlyMinor, total.MostExpensiveMonthISO = "incomplete", nil, nil, nil, ""
 		for monthIndex := range total.Months {
 			total.Months[monthIndex].Status, total.Months[monthIndex].KnownExpectedMinor, total.Months[monthIndex].EffectiveExpenseMinor = "incomplete", nil, nil
 		}

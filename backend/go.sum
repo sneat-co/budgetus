@@ -32,6 +32,8 @@ github.com/sneat-co/sneat-ext-contracts/splitus v0.2.3-0.20260906125222-195047d0
 github.com/sneat-co/sneat-ext-contracts/splitus v0.2.3-0.20260906125222-195047d04ae7/go.mod h1:O1Kr7htjZzPyXu9ZdLL8bUJh7i+fTlpRlwfBQiYv69Q=
 github.com/sneat-co/sneat-ext-contracts/splitus v0.2.3-0.20260906130619-2ae58faaa541 h1:pQBbD9V3ZxYp8+tO2BFH5lQ04AKudAlq/V5QUI0FHS8=
 github.com/sneat-co/sneat-ext-contracts/splitus v0.2.3-0.20260906130619-2ae58faaa541/go.mod h1:O1Kr7htjZzPyXu9ZdLL8bUJh7i+fTlpRlwfBQiYv69Q=
+github.com/sneat-co/sneat-ext-contracts/splitus v0.2.3-0.20260906135508-d1aa76686854 h1:6/Pszdz6ZZNEFsQMP2przwviwM7Isb8FbANSetAsJYY=
+github.com/sneat-co/sneat-ext-contracts/splitus v0.2.3-0.20260906135508-d1aa76686854/go.mod h1:O1Kr7htjZzPyXu9ZdLL8bUJh7i+fTlpRlwfBQiYv69Q=
 github.com/sneat-co/sneat-go-core v0.67.4 h1:8sQX7NP1VrLMo8o+xuxWE2yt9z/NQKWZNULFwa9ED1w=
 github.com/sneat-co/sneat-go-core v0.67.4/go.mod h1:bIt8bPBj6aVn1kCgP4VvaV9hFHmx8NzExjywlSrYOMA=
 github.com/stretchr/objx v0.1.0/go.mod h1:HFkY916IF+rwdDfMAkV7OtwuqBVzrE8GR6GFx+wExME=

@@ -22,7 +22,7 @@ require (
 	github.com/bots-go-framework/bots-fw-store v0.14.1 // indirect
 	github.com/mschoch/smat v0.2.0 // indirect
 	github.com/sneat-co/sneat-ext-contracts/calendarius v0.27.8-0.20260906130619-2ae58faaa541 // indirect
-	github.com/sneat-co/sneat-ext-contracts/splitus v0.2.3-0.20260906130619-2ae58faaa541 // indirect
+	github.com/sneat-co/sneat-ext-contracts/splitus v0.2.3-0.20260906135508-d1aa76686854 // indirect
 	github.com/strongo/analytics v0.2.8 // indirect
 	github.com/strongo/decimal v0.1.2 // indirect
 	github.com/strongo/delaying v0.2.5 // indirect
