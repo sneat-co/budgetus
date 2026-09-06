@@ -35,7 +35,7 @@ func TestHttpPostPreviewEntryAllocationsMapsErrors(t *testing.T) {
 		err    error
 		status int
 	}{
-		{"invalid", facade4budgetus.ErrInvalidEntryRequest, 400}, {"conflict", facade4budgetus.ErrEntryConflict, 409}, {"forbidden", facade.ErrUnauthorized, 403}, {"internal", errors.New("boom"), 500},
+		{"invalid", facade4budgetus.ErrInvalidEntryRequest, 400}, {"missing reference", facade4budgetus.ErrEntryReferenceNotFound, 400}, {"conflict", facade4budgetus.ErrEntryConflict, 409}, {"forbidden", facade.ErrUnauthorized, 403}, {"unauthenticated", facade.ErrUnauthenticated, 403}, {"internal", errors.New("boom"), 500},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			old := previewEntryAllocations
@@ -50,4 +50,30 @@ func TestHttpPostPreviewEntryAllocationsMapsErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestHttpPostPreviewEntryAllocationsRejectsInvalidTransport(t *testing.T) {
+	t.Run("unauthenticated", func(t *testing.T) {
+		authRejected(t)
+		called := false
+		old := previewEntryAllocations
+		t.Cleanup(func() { previewEntryAllocations = old })
+		previewEntryAllocations = func(facade.ContextWithUser, dto4budgetus.PreviewEntryAllocationsRequest) (dto4budgetus.PreviewEntryAllocationsResponse, error) {
+			called = true
+			return dto4budgetus.PreviewEntryAllocationsResponse{}, nil
+		}
+		w := httptest.NewRecorder()
+		httpPostPreviewEntryAllocations(w, newPostRequest("/v0/budgetus/entries_allocations_preview", validAllocationPreviewJSON))
+		if w.Code != http.StatusUnauthorized || called {
+			t.Fatalf("status = %d, facade called = %v", w.Code, called)
+		}
+	})
+	t.Run("malformed JSON", func(t *testing.T) {
+		authAsUser(t)
+		w := httptest.NewRecorder()
+		httpPostPreviewEntryAllocations(w, newPostRequest("/v0/budgetus/entries_allocations_preview", `{`))
+		if w.Code == http.StatusOK {
+			t.Fatalf("status/body = %d %s", w.Code, w.Body.String())
+		}
+	})
 }
