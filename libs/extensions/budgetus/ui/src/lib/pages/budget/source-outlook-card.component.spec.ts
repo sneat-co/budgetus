@@ -73,14 +73,16 @@ describe('SourceOutlookCardComponent', () => {
     await fixture.whenStable();
     const text = fixture.nativeElement.textContent.replace(/\s+/g, ' ');
 
-    expect(text).toContain('calendarius source is incomplete');
+    expect(text).toContain('Some information could not be loaded');
     expect(text).toContain('Some known commitments may be missing');
     expect(text).not.toContain('Read cap');
     expect(text).not.toContain('Server summary');
     expect(text).toContain('Known expected Unavailable');
     expect(text).toContain('Effective known cost Unavailable');
     expect(text).toMatch(/Recorded actual\s*€100\.00/);
-    expect(text).toContain('Summary totals above already use');
+    expect(text).toContain(
+      'Totals above include all known items in this period',
+    );
     expect(text).not.toContain('€999.99 over');
   });
 
@@ -315,7 +317,7 @@ describe('SourceOutlookCardComponent', () => {
 
     const sourceItem = Array.from<HTMLElement>(
       fixture.nativeElement.querySelectorAll('ion-item'),
-    ).find((item) => item.textContent.includes('source splitus/bill'));
+    ).find((item) => item.textContent.includes('from splitus'));
     expect(sourceItem).toBeDefined();
     if (!sourceItem) throw new Error('source item was not rendered');
     sourceItem.click();
@@ -357,7 +359,7 @@ describe('SourceOutlookCardComponent', () => {
 
     const sourceItem = Array.from<HTMLElement>(
       fixture.nativeElement.querySelectorAll('ion-item'),
-    ).find((item) => item.textContent.includes('source splitus/bill'));
+    ).find((item) => item.textContent.includes('from splitus'));
     expect(sourceItem).toBeDefined();
     sourceItem?.click();
     expect(opened).toEqual([]);
@@ -463,7 +465,7 @@ describe('SourceOutlookCardComponent', () => {
     );
   });
 
-  it('explains owner-issued occurrence evidence as applying to the outlook window', async () => {
+  it('explains scheduled occurrence evidence as applying to the outlook window', async () => {
     await TestBed.configureTestingModule({
       imports: [SourceOutlookCardComponent],
     }).compileComponents();
@@ -498,7 +500,7 @@ describe('SourceOutlookCardComponent', () => {
     const text = fixture.nativeElement.textContent.replace(/\s+/g, ' ');
 
     expect(text).toContain(
-      'Across this 3 month outlook window: 12 owner-issued occurrences × price quantity 1',
+      'Across this 3 month outlook window: 12 scheduled occurrences × price quantity 1',
     );
     expect(text).toContain('2 date adjustments');
     expect(text).toContain(

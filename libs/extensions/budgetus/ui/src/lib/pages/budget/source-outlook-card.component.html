@@ -2,9 +2,7 @@
   @if (status.sourceID !== 'budgetus_entries' && status.state !== 'complete') {
     <ion-card color="warning">
       <ion-card-header>
-        <ion-card-title
-          >{{ status.sourceID }} source is incomplete</ion-card-title
-        >
+        <ion-card-title>Some information could not be loaded</ion-card-title>
       </ion-card-header>
       <ion-card-content>
         Some known commitments may be missing for
@@ -352,8 +350,8 @@
 @if (outlook().details.items.length) {
   <ion-card>
     <ion-card-header>
-      <ion-card-title>Source breakdown</ion-card-title>
-      <ion-card-subtitle>Where each known effect came from</ion-card-subtitle>
+      <ion-card-title>What's included</ion-card-title>
+      <ion-card-subtitle>Where each known amount comes from</ion-card-subtitle>
     </ion-card-header>
     <ion-list>
       @for (effect of outlook().details.items; track effect.effectID) {
@@ -366,8 +364,8 @@
             {{ isMasked(effect) ? 'Hidden surprise' : effect.title }}
             <p>
               {{ effect.kind }} · {{ effect.periodStartDate }} to
-              {{ effect.periodEndDate }} · source
-              {{ effect.owner.extensionID }}/{{ effect.owner.entityType }}
+              {{ effect.periodEndDate }} · from
+              {{ effect.owner.extensionID }}
             </p>
             @if (effect.override?.currentTargetMinor !== undefined) {
               <p>Uses your current Budgetus target.</p>
@@ -381,7 +379,7 @@
             @if (effect.occurrenceProvenance; as provenance) {
               <p>
                 Across this {{ outlook().months }} month outlook window:
-                {{ provenance.scheduledCount }} owner-issued occurrences ×
+                {{ provenance.scheduledCount }} scheduled occurrences ×
                 price quantity {{ provenance.priceQuantity }}.
               </p>
               @if (provenance.adjustedCount) {
@@ -431,8 +429,8 @@
       @if (outlook().details.nextCursor) {
         <ion-item color="warning">
           <ion-label>
-            More source details are available. Summary totals above already use
-            the complete bounded source result.
+            More items are available. Totals above include all known items in
+            this period.
           </ion-label>
         </ion-item>
       }
@@ -447,8 +445,8 @@
   <ion-card>
     <ion-card-content>
       <ion-text color="medium">
-        No source-owned financial effects were returned for this window. Check
-        the source statuses before treating this as complete.
+        No known commitments were found for this period. If some information
+        could not be loaded, the totals above remain unavailable.
       </ion-text>
     </ion-card-content>
   </ion-card>
