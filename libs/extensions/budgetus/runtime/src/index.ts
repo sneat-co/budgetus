@@ -13,6 +13,8 @@ export {
 export type {
   AssetRenewalKind,
   IAssetRenewalSourceItem,
+  IBudgetActualBillParticipantSource,
+  IBudgetActualBillSourceItem,
   IBudgetSourceObservation,
   IHappeningPriceSourceItem,
   IHappeningSourceItem,
@@ -21,6 +23,7 @@ export type {
   PriceTermUnit,
   RepeatPeriod,
 } from './lib/budget/budgetus-source-types';
+export { SplitusActualBillsSource } from './lib/budget/splitus-actual-bills-source';
 export { CalendariusBudgetusDataSource } from './lib/budget/calendarius-budgetus-data-source';
 export {
   applyOccurrenceAdjustments,

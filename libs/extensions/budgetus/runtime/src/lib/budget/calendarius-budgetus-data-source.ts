@@ -84,18 +84,36 @@ export class CalendariusBudgetusDataSource extends BudgetusDataSource {
   private readonly injector = inject(Injector);
   private readonly firestore = inject(Firestore);
   private readonly api = inject(SneatApiService);
-  private readonly calendariusSpace = new CalendariusSpaceRecordService(
-    this.injector,
-    this.firestore,
-  );
-  private readonly calendarDays = new ModuleSpaceItemService<
-    ICalendarDayDbo,
-    ICalendarDayDbo
-  >(this.injector, 'calendarius', 'days', this.firestore, this.api);
-  private readonly happenings = new ModuleSpaceItemService<
-    IHappeningDbo,
-    IHappeningDbo
-  >(this.injector, 'calendarius', 'happenings', this.firestore, this.api);
+  private calendariusSpaceService?: CalendariusSpaceRecordService;
+  private calendarDaysService?: ModuleSpaceItemService<ICalendarDayDbo, ICalendarDayDbo>;
+  private happeningsService?: ModuleSpaceItemService<IHappeningDbo, IHappeningDbo>;
+
+  private get calendariusSpace(): CalendariusSpaceRecordService {
+    return (this.calendariusSpaceService ??= new CalendariusSpaceRecordService(
+      this.injector,
+      this.firestore,
+    ));
+  }
+
+  private get calendarDays(): ModuleSpaceItemService<ICalendarDayDbo, ICalendarDayDbo> {
+    return (this.calendarDaysService ??= new ModuleSpaceItemService(
+      this.injector,
+      'calendarius',
+      'days',
+      this.firestore,
+      this.api,
+    ));
+  }
+
+  private get happenings(): ModuleSpaceItemService<IHappeningDbo, IHappeningDbo> {
+    return (this.happeningsService ??= new ModuleSpaceItemService(
+      this.injector,
+      'calendarius',
+      'happenings',
+      this.firestore,
+      this.api,
+    ));
+  }
 
   getAssetRenewals(): Observable<IAssetRenewalSourceItem[]> {
     return of([]);
@@ -140,19 +158,19 @@ export class CalendariusBudgetusDataSource extends BudgetusDataSource {
       });
     }
     return combineLatest([
-      this.calendariusSpace.watchSpaceModuleRecord(space.id),
+      this.watchRecurringBriefs(space.id),
       this.watchDays(space.id, range),
       this.watchSingles(space.id, range),
     ]).pipe(
-      switchMap(([record, daysRead, singles]) => {
+      switchMap(([briefs, daysRead, singles]) => {
         const recurrings = observePricedRecurrings(
-          record.dbo?.recurringHappenings,
+          briefs,
           daysRead,
           range,
           space.id,
         );
         const allMissingRelatedIDs = legacyRelatedFallbackIDs(
-          record.dbo?.recurringHappenings,
+          briefs,
           recurrings.items,
         );
         const missingRelatedIDs = allMissingRelatedIDs.slice(
@@ -164,8 +182,7 @@ export class CalendariusBudgetusDataSource extends BudgetusDataSource {
         const resolved$ = missingRelatedIDs.length
           ? combineLatest(
               missingRelatedIDs.map((happeningID) =>
-                this.happenings
-                  .watchModuleSpaceItem<IHappeningDbo>(space, happeningID)
+                this.watchLegacyHappening(space, happeningID)
                   .pipe(
                     map(({ dbo }) => ({
                       happeningID,
@@ -263,7 +280,25 @@ export class CalendariusBudgetusDataSource extends BudgetusDataSource {
     );
   }
 
-  private watchDays(
+  protected watchRecurringBriefs(
+    spaceID: string,
+  ): Observable<CalendarHappeningBriefsByID | undefined> {
+    return this.calendariusSpace
+      .watchSpaceModuleRecord(spaceID)
+      .pipe(map((record) => record.dbo?.recurringHappenings));
+  }
+
+  protected watchLegacyHappening(
+    space: ISpaceContext,
+    happeningID: string,
+  ) {
+    return this.happenings.watchModuleSpaceItem<IHappeningDbo>(
+      space,
+      happeningID,
+    );
+  }
+
+  protected watchDays(
     spaceID: string,
     range: DateRange,
   ): Observable<ICalendarDaysRead> {
@@ -287,7 +322,7 @@ export class CalendariusBudgetusDataSource extends BudgetusDataSource {
       );
   }
 
-  private watchSingles(
+  protected watchSingles(
     spaceID: string,
     range: DateRange,
   ): Observable<ISinglesRead> {
