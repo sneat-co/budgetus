@@ -239,6 +239,73 @@ When a source is capped, fails, or changes during cursor replay:
 - **ac:source-explained** — detail retains the owner link, source identity,
   occurrence evidence, allocations, and history needed to explain a figure.
 
+## Dated task MVP implementation journey
+
+The dated Listus and Debtus task integration is required for this MVP. Its
+implementation and browser acceptance are pending; the financial journeys
+below do not establish completion of this additional scope.
+
+1. A Space member adds an ordinary Listus to-do with a due date. After saving,
+   the item remains in its list and one date-only task appears on that day in
+   Calendarius without another user action. Cold reads retain the relationship;
+   no time, duration, or financial charge is invented.
+2. The member changes the date. The same happening appears on the new day and
+   disappears from the old day. Removing the date removes the calendar
+   placement without deleting the Listus item. Completing and reopening an
+   ordinary item updates its linked task consistently.
+3. A member gives an existing Debtus obligation a due date and optionally
+   selects a Listus to-do list. Debtus, Listus, and Calendarius link to the same
+   obligation/task identity. Retrying the operation creates no additional item
+   or happening. The list placement is optional, not a prerequisite for a debt
+   to appear in the calendar.
+   Standard Sneat Linkage stores reciprocal Debtus-to-happening and
+   Listus-item-to-happening relationships: the happening links back to both
+   owners. A dedicated source identity used for idempotency does not replace
+   these relationships. Acceptance must resolve both backlinks to their real
+   source records, including the particular embedded Listus item.
+   The approved Linkage extension adds an optional `ItemRef.subPath` to the
+   real containing document reference. Listus uses `/items/@id=<itemID>`;
+   Debtus resolves `/latestReceipt/obligations/@lineID=<lineID>` against its
+   current source state. These are stable-key selectors, never array positions
+   or arbitrary executable JSONPath. The owner verifies exactly one match and
+   current access; failure cannot silently fall back to the containing document.
+   Existing document-only references retain their representation. Relationships
+   to different sub-items coexist under standard Linkage `subPaths`, while
+   `relatedIDs` distinguish the full reference. Mutable Debtus line linkage
+   must not rewrite immutable financial receipts.
+4. Opening the payment task from either surface reaches the authorized Debtus
+   payment flow. A partial repayment leaves the task open. Final repayment
+   completes it on both surfaces after cold reload, while Budgetus income and
+   economic expense remain unchanged. A plain completion API request cannot
+   bypass the financial owner. A nonmember cannot read or mutate the task.
+5. Removing a list placement preserves the debt and its calendar obligation.
+   Cancelling or correcting the source follows its audited owner lifecycle;
+   hiding a task cannot cancel money owed. A reopened source obligation must
+   not retain a misleading completed task.
+
+Implementation order and verification:
+
+- Shared contracts and Calendarius: generic linked task identity, date-only
+  validation, transaction-aware mutation, revision/replay rules, existing
+  calendar read/index integration, and generic source navigation. Verify real
+  dates, rescheduling, source authorization, idempotency, and rollback.
+- Listus: ordinary due-date commands and UI, optional source-managed placement,
+  and completion guards. Verify ordinary done/reopen, removal, duplicate
+  placement, and refusal of source-managed completion through ordinary APIs.
+- Debtus: due-date commands and UI, optional list placement, and partial/full
+  settlement integration. Verify source authority, immutable change history,
+  retries, and atomic failure across the owner ports.
+- Host and browser acceptance: bind implementations through public contracts;
+  run both journeys above with real authenticated HTTPS writes and cold reads.
+  Extend the shared-bill journey to retain its contacts, asset, membership, and
+  Budgetus neutrality assertions. No seeded financial fixtures or intercepted
+  successful responses count as acceptance.
+
+Existing records remain readable without new links. The integration adds links
+when a due date or placement is explicitly saved; it does not infer dates from
+service periods, silently backfill every debt, or reinterpret a paid Splitus
+bill as an unpaid vendor invoice.
+
 ## Validation state
 
 Local automated validation covers manual month boundaries and allocations,
