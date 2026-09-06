@@ -96,7 +96,7 @@ export class SplitusActualBillsSource {
                   sourceID: 'splitus-bills' as const,
                   state: reasons.length ? ('partial' as const) : ('complete' as const),
                   ...(reasons.length ? { reasons } : {}),
-                  queryWindow: { fromISO: iso(range.from), toISO: iso(range.to) },
+                  queryWindow: { fromDateISO: iso(range.from), toDateISO: iso(range.to) },
                   ...(capped ? { cap: { limit: BILL_CAP, observed: page.items.length } } : {}),
                 }),
               };
@@ -110,7 +110,7 @@ export class SplitusActualBillsSource {
               sourceID: 'splitus-bills' as const,
               state: 'unavailable' as const,
               reasons: [{ code: 'source-read-failed' as const, message: 'Splitus bill list read failed.' }],
-              queryWindow: { fromISO: iso(range.from), toISO: iso(range.to) },
+              queryWindow: { fromDateISO: iso(range.from), toDateISO: iso(range.to) },
             }),
           }),
         ),
@@ -169,7 +169,7 @@ function mapBill(bill: ISplitusBillV1): IBudgetActualBillSourceItem {
     recordedAt: bill.createdAt,
     dateBasis: bill.utility?.period ? 'service-period' : 'recorded-at',
     ...(bill.utility?.period
-      ? { servicePeriod: { fromISO: bill.utility.period.startDate, toISO: bill.utility.period.endDate } }
+      ? { servicePeriod: { startDate: bill.utility.period.startDate, endDate: bill.utility.period.endDate } }
       : {}),
     ...(bill.debtus ? { settlementStatus: bill.debtus.status } : {}),
     ...(bill.recurringOccurrence

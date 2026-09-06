@@ -31,7 +31,7 @@ export interface IBudgetActualBillSourceItem {
   readonly participants: readonly IBudgetActualBillParticipantSource[];
   readonly recordedAt: string;
   readonly dateBasis: 'service-period' | 'recorded-at';
-  readonly servicePeriod?: { readonly fromISO: string; readonly toISO: string };
+  readonly servicePeriod?: { readonly startDate: string; readonly endDate: string };
   readonly settlementStatus?: 'unsettled' | 'part_settled' | 'settled';
   readonly recurringSource?: {
     readonly happeningID: string;
