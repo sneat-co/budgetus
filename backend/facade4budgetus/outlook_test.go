@@ -22,18 +22,81 @@ import (
 type outlookOccurrenceSource struct {
 	items []calendariusmodels.FinancialOccurrenceCandidate
 	err   error
-	calls []calendariusmodels.FinancialOccurrenceQuery
+	calls []calendariusmodels.FinancialCommitmentQuery
 }
 
-func (s *outlookOccurrenceSource) ListFinancialOccurrences(_ context.Context, _ string, query calendariusmodels.FinancialOccurrenceQuery) ([]calendariusmodels.FinancialOccurrenceCandidate, error) {
+func (s *outlookOccurrenceSource) ListFinancialCommitments(_ context.Context, _ string, query calendariusmodels.FinancialCommitmentQuery) (calendariusmodels.FinancialCommitmentPage, error) {
 	s.calls = append(s.calls, query)
-	return append([]calendariusmodels.FinancialOccurrenceCandidate(nil), s.items...), s.err
+	page := calendariusmodels.FinancialCommitmentPage{Facts: make([]calendariusmodels.FinancialCommitmentFact, 0, len(s.items))}
+	for _, item := range s.items {
+		if item.Title == "" {
+			item.Title = item.HappeningID
+		}
+		if item.PeriodStartDate == "" {
+			item.PeriodStartDate = query.FromMonthISO + "-01"
+		}
+		if item.PeriodEndDate == "" {
+			month, _ := time.Parse("2006-01", query.FromMonthISO)
+			item.PeriodEndDate = month.AddDate(0, 1, -1).Format("2006-01-02")
+		}
+		amount := int64(1)
+		if item.ExpectedMinor != nil {
+			amount = *item.ExpectedMinor
+		}
+		priceID := item.PriceID
+		if priceID == "" {
+			priceID = "price-" + item.HappeningID
+		}
+		fact := calendariusmodels.FinancialCommitmentFact{SpaceID: query.SpaceID, HappeningID: item.HappeningID, Title: item.Title, PriceRevision: int(item.PriceRevision), AssetIDs: item.AssetIDs, Prices: []calendariusmodels.FinancialCommitmentPriceFact{{PriceID: priceID, AmountMinor: amount, Currency: item.Currency, ExpenseQuantity: 1, Term: calendariusmodels.FinancialCommitmentTerm{Unit: "month", Length: 1}, Periods: []calendariusmodels.FinancialCommitmentPeriodFact{{OccurrenceID: item.OccurrenceID, PeriodStartDate: item.PeriodStartDate, PeriodEndDate: item.PeriodEndDate}}}}, Occurrences: []calendariusmodels.FinancialCommitmentOccurrenceFact{}}
+		if item.CancellationFinancialEffect != "" {
+			fact.Prices[0].Term.Unit, fact.Prices[0].Periods = "single", []calendariusmodels.FinancialCommitmentPeriodFact{}
+			fact.Occurrences = []calendariusmodels.FinancialCommitmentOccurrenceFact{{OccurrenceID: item.OccurrenceID, ScheduledDate: item.PeriodStartDate, EffectiveDate: item.PeriodStartDate, CancellationFinancialEffect: string(item.CancellationFinancialEffect)}}
+		}
+		for _, link := range item.ContactLinks {
+			fact.ContactLinks = append(fact.ContactLinks, calendariusmodels.FinancialCommitmentContactLink{ContactID: link.ContactID, Roles: link.Roles})
+			if len(fact.Occurrences) > 0 {
+				fact.Occurrences[0].ContactLinks = append(fact.Occurrences[0].ContactLinks, calendariusmodels.FinancialCommitmentContactLink{ContactID: link.ContactID, Roles: link.Roles})
+			}
+		}
+		if item.PricingAvailability != calendariusmodels.FinancialPricingAvailable {
+			fact.Diagnostics = []string{"unsupported_test_source"}
+		}
+		page.Facts = append(page.Facts, fact)
+	}
+	return page, s.err
 }
 
 type outlookBillSource struct {
 	pages [][]contract4splitus.BillV1
 	err   error
 	calls []contract4splitus.ListBillsV1Request
+}
+
+type repeatingOutlookBillSource struct {
+	page []contract4splitus.BillV1
+	next string
+}
+
+func (s repeatingOutlookBillSource) ListBillDetails(_ context.Context, _ string, _ contract4splitus.ListBillsV1Request) ([]contract4splitus.BillV1, *string, error) {
+	next := s.next
+	if next == "" && s.page != nil {
+		next = "same"
+	}
+	return s.page, &next, nil
+}
+
+type pagedCommitmentSource struct {
+	pages []calendariusmodels.FinancialCommitmentPage
+	calls int
+}
+
+func (s *pagedCommitmentSource) ListFinancialCommitments(context.Context, string, calendariusmodels.FinancialCommitmentQuery) (calendariusmodels.FinancialCommitmentPage, error) {
+	index := s.calls
+	s.calls++
+	if index >= len(s.pages) {
+		return calendariusmodels.FinancialCommitmentPage{Facts: []calendariusmodels.FinancialCommitmentFact{}}, nil
+	}
+	return s.pages[index], nil
 }
 
 func (s *outlookBillSource) ListBillDetails(_ context.Context, _ string, request contract4splitus.ListBillsV1Request) ([]contract4splitus.BillV1, *string, error) {
@@ -65,7 +128,7 @@ func TestOutlookServiceComputesCompleteSummaryBeforePaging(t *testing.T) {
 		{HappeningID: "h2", OccurrenceID: "o2", Title: "Two", PeriodStartDate: "2026-10-01", PeriodEndDate: "2026-10-31", Currency: "EUR", ExpectedMinor: &expected, PricingAvailability: calendariusmodels.FinancialPricingAvailable},
 	}}
 	bills := &outlookBillSource{pages: [][]contract4splitus.BillV1{{outlookTestBill("bill-1", "o1", "100.00")}, {}}}
-	service := OutlookService{FinancialOccurrences: occurrences, Bills: bills}
+	service := OutlookService{FinancialCommitments: occurrences, Bills: bills}
 	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 2, PageSize: 1}
 	one, err := service.Get(userCtx(ctx, testUserID), request)
 	if err != nil {
@@ -151,7 +214,7 @@ func TestOutlookServiceRejectsInvalidScopeAndProviderConfiguration(t *testing.T)
 	}
 	occurrences := &outlookOccurrenceSource{}
 	bills := &outlookBillSource{}
-	service := OutlookService{FinancialOccurrences: occurrences, Bills: bills}
+	service := OutlookService{FinancialCommitments: occurrences, Bills: bills}
 	if _, err := service.Get(facade.NewContextWithUserID(ctx, otherUserID), valid); !errors.Is(err, facade.ErrUnauthorized) {
 		t.Fatalf("nonmember error = %v", err)
 	}
@@ -164,7 +227,7 @@ func TestOutlookServiceFirstUseIsUsefulWithoutOwnerRecords(t *testing.T) {
 	ctx, db := newTestDBWithSpace(t, testUserID)
 	seedOutlookEntry(t, ctx, db, "salary", dbo4budgetus.EntrySnapshot{Title: "Salary", Direction: "income", State: "expected", AmountMinor: 300000, Currency: "EUR", Frequency: "monthly", StartDate: "2026-01-01"})
 	seedOutlookEntry(t, ctx, db, "mortgage", dbo4budgetus.EntrySnapshot{Title: "Mortgage", Direction: "expense", State: "expected", AmountMinor: 120000, Currency: "EUR", Frequency: "monthly", StartDate: "2026-01-01"})
-	service := OutlookService{FinancialOccurrences: &outlookOccurrenceSource{}, Bills: &outlookBillSource{}}
+	service := OutlookService{FinancialCommitments: &outlookOccurrenceSource{}, Bills: &outlookBillSource{}}
 	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10}
 	got, err := service.Get(userCtx(ctx, testUserID), request)
 	if err != nil {
@@ -182,7 +245,7 @@ func TestOutlookCursorReplayRechecksMembership(t *testing.T) {
 	ctx, db := newTestDBWithSpace(t, testUserID)
 	expected := int64(100)
 	occurrences := &outlookOccurrenceSource{items: []calendariusmodels.FinancialOccurrenceCandidate{{HappeningID: "h1", OccurrenceID: "o1", Currency: "EUR", ExpectedMinor: &expected, PricingAvailability: calendariusmodels.FinancialPricingAvailable}, {HappeningID: "h2", OccurrenceID: "o2", Currency: "EUR", ExpectedMinor: &expected, PricingAvailability: calendariusmodels.FinancialPricingAvailable}}}
-	service := OutlookService{FinancialOccurrences: occurrences, Bills: &outlookBillSource{}}
+	service := OutlookService{FinancialCommitments: occurrences, Bills: &outlookBillSource{}}
 	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 1}
 	first, err := service.Get(userCtx(ctx, testUserID), request)
 	if err != nil || first.Details.NextCursor == "" {
@@ -209,8 +272,8 @@ func TestOutlookServiceWithholdsOwnerTotalsOnOwnerFailure(t *testing.T) {
 	ctx, _ := newTestDBWithSpace(t, testUserID)
 	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10}
 	for _, service := range []OutlookService{
-		{FinancialOccurrences: &outlookOccurrenceSource{err: errors.New("calendar outage")}, Bills: &outlookBillSource{}},
-		{FinancialOccurrences: &outlookOccurrenceSource{}, Bills: &outlookBillSource{err: errors.New("split outage")}},
+		{FinancialCommitments: &outlookOccurrenceSource{err: errors.New("calendar outage")}, Bills: &outlookBillSource{}},
+		{FinancialCommitments: &outlookOccurrenceSource{}, Bills: &outlookBillSource{err: errors.New("split outage")}},
 	} {
 		got, err := service.Get(userCtx(ctx, testUserID), request)
 		if err != nil {
@@ -226,7 +289,7 @@ func TestOutlookServiceReportsIncompleteReconciliation(t *testing.T) {
 	ctx, _ := newTestDBWithSpace(t, testUserID)
 	expected := int64(1000)
 	service := OutlookService{
-		FinancialOccurrences: &outlookOccurrenceSource{items: []calendariusmodels.FinancialOccurrenceCandidate{{HappeningID: "lesson", OccurrenceID: "o", Currency: "EUR", ExpectedMinor: &expected, PricingAvailability: calendariusmodels.FinancialPricingAvailable, CancellationFinancialEffect: "unknown"}}},
+		FinancialCommitments: &outlookOccurrenceSource{items: []calendariusmodels.FinancialOccurrenceCandidate{{HappeningID: "lesson", OccurrenceID: "o", Currency: "EUR", ExpectedMinor: &expected, PricingAvailability: calendariusmodels.FinancialPricingAvailable, CancellationFinancialEffect: "unknown"}}},
 		Bills:                &outlookBillSource{},
 	}
 	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10}
@@ -249,7 +312,7 @@ func TestOutlookServiceWithholdsCappedSourcesAndManualEntries(t *testing.T) {
 	t.Cleanup(func() { outlookOwnerRecordLimit = oldLimit })
 	expected := int64(1)
 	service := OutlookService{
-		FinancialOccurrences: &outlookOccurrenceSource{items: []calendariusmodels.FinancialOccurrenceCandidate{{HappeningID: "h1", OccurrenceID: "o1", Currency: "EUR", ExpectedMinor: &expected}, {HappeningID: "h2", OccurrenceID: "o2", Currency: "EUR", ExpectedMinor: &expected}}},
+		FinancialCommitments: &outlookOccurrenceSource{items: []calendariusmodels.FinancialOccurrenceCandidate{{HappeningID: "h1", OccurrenceID: "o1", Currency: "EUR", ExpectedMinor: &expected}, {HappeningID: "h2", OccurrenceID: "o2", Currency: "EUR", ExpectedMinor: &expected}}},
 		Bills:                &outlookBillSource{},
 	}
 	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10}
@@ -261,7 +324,7 @@ func TestOutlookServiceWithholdsCappedSourcesAndManualEntries(t *testing.T) {
 		t.Fatalf("capped sources = %+v", got)
 	}
 
-	service.FinancialOccurrences = &outlookOccurrenceSource{}
+	service.FinancialCommitments = &outlookOccurrenceSource{}
 	service.Bills = &outlookBillSource{pages: [][]contract4splitus.BillV1{{outlookTestBill("bill-1", "o1", "100.00")}, {outlookTestBill("bill-2", "o2", "100.00")}}}
 	got, err = service.Get(userCtx(ctx, testUserID), request)
 	if err != nil || got.SourceOutlook.SourceStatuses[2].Reason != "record_limit" || len(got.SourceOutlook.ByCurrency) != 0 {
@@ -272,7 +335,7 @@ func TestOutlookServiceWithholdsCappedSourcesAndManualEntries(t *testing.T) {
 func TestOutlookServiceClassifiesStorageAndPersistedDataFailures(t *testing.T) {
 	ctx, db := newTestDBWithSpace(t, testUserID)
 	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10}
-	service := OutlookService{FinancialOccurrences: &outlookOccurrenceSource{}, Bills: &outlookBillSource{}}
+	service := OutlookService{FinancialCommitments: &outlookOccurrenceSource{}, Bills: &outlookBillSource{}}
 	outage := errors.New("storage outage")
 	failingCtx := facade.WithSneatDB(ctx, failingWriteDB{DB: db, failGet: func(r record.Record) error {
 		if r.Key().Collection() == "users" {
@@ -301,11 +364,11 @@ func TestOutlookServiceClassifiesStorageAndPersistedDataFailures(t *testing.T) {
 func TestOutlookServiceRejectsInvalidProjectionAndCursor(t *testing.T) {
 	ctx, _ := newTestDBWithSpace(t, testUserID)
 	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10}
-	service := OutlookService{FinancialOccurrences: &outlookOccurrenceSource{items: []calendariusmodels.FinancialOccurrenceCandidate{{HappeningID: "h", OccurrenceID: "o", ContactLinks: []calendariusmodels.FinancialOccurrenceContactLink{{ContactID: "same"}, {ContactID: "same"}}}}}, Bills: &outlookBillSource{}}
-	if _, err := service.Get(userCtx(ctx, testUserID), request); err == nil {
-		t.Fatal("invalid owner projection accepted")
+	service := OutlookService{FinancialCommitments: &outlookOccurrenceSource{items: []calendariusmodels.FinancialOccurrenceCandidate{{HappeningID: "h", OccurrenceID: "o", ContactLinks: []calendariusmodels.FinancialOccurrenceContactLink{{ContactID: "same"}, {ContactID: "same"}}}}}, Bills: &outlookBillSource{}}
+	if got, err := service.Get(userCtx(ctx, testUserID), request); err != nil || got.SourceOutlook.SourceStatuses[1].Status != "incomplete" {
+		t.Fatalf("invalid owner projection = %+v, %v", got, err)
 	}
-	service.FinancialOccurrences = &outlookOccurrenceSource{}
+	service.FinancialCommitments = &outlookOccurrenceSource{}
 	request.Cursor = "not-base64!"
 	if _, err := service.Get(userCtx(ctx, testUserID), request); !errors.Is(err, ErrInvalidOutlookRequest) {
 		t.Fatalf("invalid cursor error = %v", err)
@@ -322,7 +385,7 @@ func TestOutlookServiceRejectsUnsafeManualAggregate(t *testing.T) {
 	for _, id := range []string{"one", "two"} {
 		seedOutlookEntry(t, ctx, db, id, dbo4budgetus.EntrySnapshot{Title: id, Direction: "expense", State: "expected", AmountMinor: dbo4budgetus.MaxSafeMoneyMinor, Currency: "EUR", Frequency: "once", StartDate: "2026-09-01"})
 	}
-	service := OutlookService{FinancialOccurrences: &outlookOccurrenceSource{}, Bills: &outlookBillSource{}}
+	service := OutlookService{FinancialCommitments: &outlookOccurrenceSource{}, Bills: &outlookBillSource{}}
 	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10}
 	if _, err := service.Get(userCtx(ctx, testUserID), request); err == nil {
 		t.Fatal("unsafe manual aggregate accepted")
@@ -368,31 +431,40 @@ func TestOutlookCursorIsScopeBound(t *testing.T) {
 
 func TestBillInOutlookWindowUsesServicePeriodOrRecordedAt(t *testing.T) {
 	start := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
-	end := time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)
+	exclusiveEnd := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 	utility := outlookTestBill("utility", "o", "100.00")
-	if included, err := billInOutlookWindow(utility, start, end); err != nil || !included {
+	if included, err := billInOutlookWindow(utility, start, exclusiveEnd); err != nil || !included {
 		t.Fatalf("utility included=%v err=%v", included, err)
 	}
+	utility.Utility.Period.StartDate = "2026-09-15"
+	utility.Utility.Period.EndDate = "2026-10-14"
+	if _, err := billInOutlookWindow(utility, start, exclusiveEnd); !errors.Is(err, errAmbiguousBillPeriod) {
+		t.Fatalf("multi-month utility error = %v", err)
+	}
 	utility.Utility.Period.StartDate = "bad"
-	if _, err := billInOutlookWindow(utility, start, end); err == nil {
+	if _, err := billInOutlookWindow(utility, start, exclusiveEnd); err == nil {
 		t.Fatal("invalid utility start date accepted")
 	}
 	utility.Utility.Period.StartDate = "2026-09-01"
 	utility.Utility.Period.EndDate = "bad"
-	if _, err := billInOutlookWindow(utility, start, end); err == nil {
+	if _, err := billInOutlookWindow(utility, start, exclusiveEnd); err == nil {
 		t.Fatal("invalid utility end date accepted")
 	}
 	general := outlookTestBill("general", "unused", "100.00")
 	general.BillKind, general.Utility, general.RecurringOccurrence = contract4splitus.BillKindGeneral, nil, nil
-	if included, err := billInOutlookWindow(general, start, end); err != nil || !included {
+	if included, err := billInOutlookWindow(general, start, exclusiveEnd); err != nil || !included {
 		t.Fatalf("general included=%v err=%v", included, err)
 	}
+	general.CreatedAt = "2026-10-01T00:00:00Z"
+	if included, err := billInOutlookWindow(general, start, exclusiveEnd); err != nil || included {
+		t.Fatalf("exclusive boundary included=%v err=%v", included, err)
+	}
 	general.CreatedAt = "2026-10-02T00:00:00Z"
-	if included, err := billInOutlookWindow(general, start, end); err != nil || included {
+	if included, err := billInOutlookWindow(general, start, exclusiveEnd); err != nil || included {
 		t.Fatalf("outside general included=%v err=%v", included, err)
 	}
 	general.CreatedAt = "bad"
-	if _, err := billInOutlookWindow(general, start, end); err == nil {
+	if _, err := billInOutlookWindow(general, start, exclusiveEnd); err == nil {
 		t.Fatal("invalid general recordedAt accepted")
 	}
 }
@@ -401,10 +473,116 @@ func TestOutlookServiceWithholdsBillsWithInvalidWindowBasis(t *testing.T) {
 	ctx, _ := newTestDBWithSpace(t, testUserID)
 	bill := outlookTestBill("general", "unused", "100.00")
 	bill.BillKind, bill.Utility, bill.RecurringOccurrence, bill.CreatedAt = contract4splitus.BillKindGeneral, nil, nil, "bad"
-	service := OutlookService{FinancialOccurrences: &outlookOccurrenceSource{}, Bills: &outlookBillSource{pages: [][]contract4splitus.BillV1{{bill}}}}
+	service := OutlookService{FinancialCommitments: &outlookOccurrenceSource{}, Bills: &outlookBillSource{pages: [][]contract4splitus.BillV1{{bill}}}}
 	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10}
 	got, err := service.Get(userCtx(ctx, testUserID), request)
 	if err != nil || got.SourceOutlook.SourceStatuses[2].Reason != "invalid_owner_record" || len(got.SourceOutlook.ByCurrency) != 0 {
 		t.Fatalf("invalid owner bill = %+v, %v", got, err)
+	}
+}
+
+func TestOutlookServiceWithholdsAmbiguousMultiMonthBill(t *testing.T) {
+	ctx, _ := newTestDBWithSpace(t, testUserID)
+	bill := outlookTestBill("utility", "occurrence", "100.00")
+	bill.Utility.Period.StartDate, bill.Utility.Period.EndDate = "2026-09-15", "2026-10-14"
+	service := OutlookService{FinancialCommitments: &outlookOccurrenceSource{}, Bills: &outlookBillSource{pages: [][]contract4splitus.BillV1{{bill}}}}
+	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 2, PageSize: 10}
+	got, err := service.Get(userCtx(ctx, testUserID), request)
+	if err != nil || got.SourceOutlook.SourceStatuses[2].Reason != "ambiguous_period_allocation" || len(got.SourceOutlook.ByCurrency) != 0 {
+		t.Fatalf("ambiguous utility bill = %+v, %v", got, err)
+	}
+	request.Cursor = "continuation"
+	if _, err := service.Get(userCtx(ctx, testUserID), request); !errors.Is(err, ErrInvalidOutlookRequest) {
+		t.Fatalf("incomplete continuation error = %v", err)
+	}
+}
+
+func TestLoadBillsBoundsScannedRowsAndRejectsCursorLoops(t *testing.T) {
+	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10}
+	oldLimit := outlookOwnerRecordLimit
+	outlookOwnerRecordLimit = 1
+	t.Cleanup(func() { outlookOwnerRecordLimit = oldLimit })
+	outside := outlookTestBill("outside", "unused", "100.00")
+	outside.BillKind, outside.Utility, outside.RecurringOccurrence = contract4splitus.BillKindGeneral, nil, nil
+	outside.CreatedAt = "2025-01-01T00:00:00Z"
+	service := OutlookService{Bills: &outlookBillSource{pages: [][]contract4splitus.BillV1{{outside}, {outside}}}}
+	if got, complete, reason := service.loadBills(context.Background(), testUserID, request); complete || reason != "record_limit" || got != nil {
+		t.Fatalf("scanned-row budget got=%v complete=%v reason=%q", got, complete, reason)
+	}
+	outlookOwnerRecordLimit = 10
+	service.Bills = repeatingOutlookBillSource{page: []contract4splitus.BillV1{outside}}
+	if got, complete, reason := service.loadBills(context.Background(), testUserID, request); complete || reason != "invalid_owner_cursor" || got != nil {
+		t.Fatalf("cursor loop got=%v complete=%v reason=%q", got, complete, reason)
+	}
+	service.Bills = repeatingOutlookBillSource{}
+	if got, complete, reason := service.loadBills(context.Background(), testUserID, request); complete || reason != "invalid_owner_cursor" || got != nil {
+		t.Fatalf("empty cursor got=%v complete=%v reason=%q", got, complete, reason)
+	}
+}
+
+func TestLoadCommitmentsRejectsIncompleteInvalidAndLoopingPages(t *testing.T) {
+	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10}
+	service := OutlookService{}
+	validFact := calendariusmodels.FinancialCommitmentFact{SpaceID: string(testSpaceID), HappeningID: "h1", Title: "Cost", Prices: []calendariusmodels.FinancialCommitmentPriceFact{}, Occurrences: []calendariusmodels.FinancialCommitmentOccurrenceFact{}}
+	otherFact := validFact
+	otherFact.SpaceID = "other"
+	for _, tc := range []struct {
+		page   calendariusmodels.FinancialCommitmentPage
+		reason string
+	}{
+		{page: calendariusmodels.FinancialCommitmentPage{Facts: nil}, reason: "owner_query_failed"},
+		{page: calendariusmodels.FinancialCommitmentPage{Facts: []calendariusmodels.FinancialCommitmentFact{}, IncompleteReason: "query_limit"}, reason: "query_limit"},
+		{page: calendariusmodels.FinancialCommitmentPage{Facts: []calendariusmodels.FinancialCommitmentFact{otherFact}}, reason: "invalid_owner_record"},
+	} {
+		service.FinancialCommitments = &pagedCommitmentSource{pages: []calendariusmodels.FinancialCommitmentPage{tc.page}}
+		if got, complete, reason := service.loadCommitments(context.Background(), testUserID, request); complete || reason != tc.reason || got != nil {
+			t.Fatalf("page=%+v got=%v complete=%v reason=%q", tc.page, got, complete, reason)
+		}
+	}
+	loop := calendariusmodels.FinancialCommitmentPage{Facts: []calendariusmodels.FinancialCommitmentFact{validFact}, HasMore: true, NextCursor: "same"}
+	service.FinancialCommitments = &pagedCommitmentSource{pages: []calendariusmodels.FinancialCommitmentPage{loop, loop}}
+	if _, complete, reason := service.loadCommitments(context.Background(), testUserID, request); complete || reason != "invalid_owner_cursor" {
+		t.Fatalf("cursor loop complete=%v reason=%q", complete, reason)
+	}
+	diagnostic := validFact
+	diagnostic.Diagnostics = []string{"unknown"}
+	service.FinancialCommitments = &pagedCommitmentSource{pages: []calendariusmodels.FinancialCommitmentPage{{Facts: []calendariusmodels.FinancialCommitmentFact{diagnostic}}}}
+	if _, complete, reason := service.loadCommitments(context.Background(), testUserID, request); complete || reason != "owner_facts_incomplete" {
+		t.Fatalf("diagnostic complete=%v reason=%q", complete, reason)
+	}
+	overflowFact := validFact
+	overflowFact.Prices = []calendariusmodels.FinancialCommitmentPriceFact{{PriceID: "weekly", AmountMinor: calendariusmodels.MaxJavaScriptSafeInteger, Currency: "EUR", ExpenseQuantity: 1, Term: calendariusmodels.FinancialCommitmentTerm{Unit: "week", Length: 1}, Periods: []calendariusmodels.FinancialCommitmentPeriodFact{{OccurrenceID: "weekly@month", PeriodStartDate: "2026-09-01", PeriodEndDate: "2026-09-30"}}}}
+	service.FinancialCommitments = &pagedCommitmentSource{pages: []calendariusmodels.FinancialCommitmentPage{{Facts: []calendariusmodels.FinancialCommitmentFact{overflowFact}}}}
+	if _, complete, reason := service.loadCommitments(context.Background(), testUserID, request); complete || reason != "invalid_owner_record" {
+		t.Fatalf("unsafe projection complete=%v reason=%q", complete, reason)
+	}
+}
+
+func TestLoadCommitmentsBoundsOwnerFacts(t *testing.T) {
+	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10}
+	oldLimit := outlookOwnerRecordLimit
+	outlookOwnerRecordLimit = 0
+	t.Cleanup(func() { outlookOwnerRecordLimit = oldLimit })
+	fact := calendariusmodels.FinancialCommitmentFact{SpaceID: string(testSpaceID), HappeningID: "h1", Title: "Cost", Prices: []calendariusmodels.FinancialCommitmentPriceFact{}, Occurrences: []calendariusmodels.FinancialCommitmentOccurrenceFact{}}
+	service := OutlookService{FinancialCommitments: &pagedCommitmentSource{pages: []calendariusmodels.FinancialCommitmentPage{{Facts: []calendariusmodels.FinancialCommitmentFact{fact}}}}}
+	if _, complete, reason := service.loadCommitments(context.Background(), testUserID, request); complete || reason != "record_limit" {
+		t.Fatalf("complete=%v reason=%q", complete, reason)
+	}
+}
+
+func TestOutlookServiceRejectsUnsafeOwnerAggregate(t *testing.T) {
+	ctx, _ := newTestDBWithSpace(t, testUserID)
+	const maximum = contract4splitus.ExactDecimalString("90071992547409.91")
+	makeGeneral := func(id string) contract4splitus.BillV1 {
+		bill := outlookTestBill(id, "unused", maximum)
+		bill.BillKind, bill.Utility, bill.RecurringOccurrence = contract4splitus.BillKindGeneral, nil, nil
+		bill.PaidAllocations = []contract4splitus.BillAllocationV1{{AllocationID: "paid", ContactID: "owner", Amount: maximum}}
+		bill.OwedAllocations = []contract4splitus.BillAllocationV1{{AllocationID: "owed", ContactID: "owner", Amount: maximum}}
+		return bill
+	}
+	service := OutlookService{FinancialCommitments: &outlookOccurrenceSource{}, Bills: &outlookBillSource{pages: [][]contract4splitus.BillV1{{makeGeneral("one"), makeGeneral("two")}}}}
+	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10}
+	if _, err := service.Get(userCtx(ctx, testUserID), request); err == nil {
+		t.Fatal("unsafe aggregate accepted")
 	}
 }

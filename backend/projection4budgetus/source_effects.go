@@ -15,6 +15,12 @@ import (
 type SourceIdentity struct {
 	HappeningID  string `json:"happeningID"`
 	OccurrenceID string `json:"occurrenceID"`
+	PriceID      string `json:"priceID,omitempty"`
+}
+
+type sourceOccurrenceIdentity struct {
+	HappeningID  string
+	OccurrenceID string
 }
 
 type MoneyAllocation struct {
@@ -82,18 +88,21 @@ func PageSourceProjection(projection SourceProjection, pageSize, offset int) (So
 }
 
 func ProjectSourceEffects(candidates []calendariusmodels.FinancialOccurrenceCandidate, bills []contract4splitus.BillV1) (SourceProjection, error) {
-	billsBySource := make(map[SourceIdentity][]int)
+	billsBySource := make(map[sourceOccurrenceIdentity][]int)
 	candidatesBySource := make(map[SourceIdentity][]int)
+	candidatesByOccurrence := make(map[sourceOccurrenceIdentity][]int)
 	for i, candidate := range candidates {
-		key := SourceIdentity{HappeningID: candidate.HappeningID, OccurrenceID: candidate.OccurrenceID}
+		key := SourceIdentity{HappeningID: candidate.HappeningID, OccurrenceID: candidate.OccurrenceID, PriceID: candidate.PriceID}
 		candidatesBySource[key] = append(candidatesBySource[key], i)
+		base := sourceOccurrenceIdentity{HappeningID: candidate.HappeningID, OccurrenceID: candidate.OccurrenceID}
+		candidatesByOccurrence[base] = append(candidatesByOccurrence[base], i)
 	}
 	for i, bill := range bills {
 		if err := bill.Validate(); err != nil {
 			return SourceProjection{}, fmt.Errorf("invalid Splitus bill: %w", err)
 		}
 		if bill.RecurringOccurrence != nil {
-			key := SourceIdentity{HappeningID: bill.RecurringOccurrence.HappeningID, OccurrenceID: bill.RecurringOccurrence.OccurrenceID}
+			key := sourceOccurrenceIdentity{HappeningID: bill.RecurringOccurrence.HappeningID, OccurrenceID: bill.RecurringOccurrence.OccurrenceID}
 			billsBySource[key] = append(billsBySource[key], i)
 		}
 	}
@@ -103,7 +112,8 @@ func ProjectSourceEffects(candidates []calendariusmodels.FinancialOccurrenceCand
 		if err := validateSourceCandidate(candidate); err != nil {
 			return SourceProjection{}, err
 		}
-		key := SourceIdentity{HappeningID: candidate.HappeningID, OccurrenceID: candidate.OccurrenceID}
+		key := SourceIdentity{HappeningID: candidate.HappeningID, OccurrenceID: candidate.OccurrenceID, PriceID: candidate.PriceID}
+		base := sourceOccurrenceIdentity{HappeningID: candidate.HappeningID, OccurrenceID: candidate.OccurrenceID}
 		candidateUnique := len(candidatesBySource[key]) == 1
 		if candidate.ExpectedMinor != nil && candidateUnique {
 			t := currencyTotals(totals, candidate.Currency)
@@ -124,13 +134,13 @@ func ProjectSourceEffects(candidates []calendariusmodels.FinancialOccurrenceCand
 		if unresolvedSource {
 			result.IncompleteReasons = append(result.IncompleteReasons, "source_effect_unresolved:"+candidate.HappeningID+":"+candidate.OccurrenceID)
 		}
-		matches := compatibleBills(candidate, bills, billsBySource[key])
+		matches := compatibleBills(candidate, bills, billsBySource[base], len(candidatesByOccurrence[base]) == 1)
 		resolution := "expected"
-		if !candidateUnique || len(billsBySource[key]) > 1 {
+		if !candidateUnique || len(billsBySource[base]) > 1 {
 			resolution = "duplicate"
 		} else if len(matches) == 1 {
 			resolution = "reconciled"
-		} else if len(billsBySource[key]) == 1 {
+		} else if hasLegacySourceBill(bills, billsBySource[base]) {
 			resolution = "unreconciled"
 		}
 		if resolution != "reconciled" {
@@ -148,22 +158,27 @@ func ProjectSourceEffects(candidates []calendariusmodels.FinancialOccurrenceCand
 			}
 		}
 	}
-	for _, bill := range bills {
+	for billIndex, bill := range bills {
 		key := SourceIdentity{}
 		resolution := "not_applicable"
 		var candidateIndexes []int
 		var matchedCandidate *calendariusmodels.FinancialOccurrenceCandidate
 		if bill.RecurringOccurrence != nil {
-			key = SourceIdentity{HappeningID: bill.RecurringOccurrence.HappeningID, OccurrenceID: bill.RecurringOccurrence.OccurrenceID}
+			base := sourceOccurrenceIdentity{HappeningID: bill.RecurringOccurrence.HappeningID, OccurrenceID: bill.RecurringOccurrence.OccurrenceID}
+			key = SourceIdentity{HappeningID: base.HappeningID, OccurrenceID: base.OccurrenceID}
 			resolution = "unreconciled"
-			candidateIndexes = candidatesBySource[key]
-			if len(candidateIndexes) == 1 && len(billsBySource[key]) == 1 {
-				candidate := &candidates[candidateIndexes[0]]
-				if len(compatibleBills(*candidate, bills, billsBySource[key])) == 1 {
-					matchedCandidate, resolution = candidate, "reconciled"
+			candidateIndexes = candidatesByOccurrence[base]
+			compatible := make([]int, 0, len(candidateIndexes))
+			for _, candidateIndex := range candidateIndexes {
+				if len(compatibleBills(candidates[candidateIndex], bills, []int{billIndex}, len(candidateIndexes) == 1)) == 1 {
+					compatible = append(compatible, candidateIndex)
 				}
 			}
-			if len(billsBySource[key]) > 1 || len(candidateIndexes) > 1 {
+			if len(compatible) == 1 && len(billsBySource[base]) == 1 {
+				matchedCandidate, resolution = &candidates[compatible[0]], "reconciled"
+				key.PriceID = matchedCandidate.PriceID
+			}
+			if len(billsBySource[base]) > 1 {
 				resolution = "duplicate"
 			}
 		}
@@ -225,14 +240,33 @@ func ProjectSourceEffects(candidates []calendariusmodels.FinancialOccurrenceCand
 	return result, nil
 }
 
-func compatibleBills(candidate calendariusmodels.FinancialOccurrenceCandidate, bills []contract4splitus.BillV1, indexes []int) []int {
+func hasLegacySourceBill(bills []contract4splitus.BillV1, indexes []int) bool {
+	for _, index := range indexes {
+		if index >= 0 && index < len(bills) && len(bills[index].ResolvedSourceEffects) == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func compatibleBills(candidate calendariusmodels.FinancialOccurrenceCandidate, bills []contract4splitus.BillV1, indexes []int, uniqueLegacySource bool) []int {
 	if candidate.PricingAvailability != calendariusmodels.FinancialPricingAvailable || candidate.ExpectedMinor == nil || candidate.CancellationFinancialEffect != "" {
 		return nil
 	}
 	result := make([]int, 0, len(indexes))
 	for _, i := range indexes {
+		if i < 0 || i >= len(bills) {
+			continue
+		}
 		bill := bills[i]
-		if bill.Utility != nil && string(bill.Currency) == candidate.Currency && bill.Utility.Period.StartDate == candidate.PeriodStartDate && bill.Utility.Period.EndDate == candidate.PeriodEndDate {
+		priceCompatible := uniqueLegacySource && len(bill.ResolvedSourceEffects) == 0
+		for _, resolved := range bill.ResolvedSourceEffects {
+			if resolved.PriceID == candidate.PriceID {
+				priceCompatible = true
+				break
+			}
+		}
+		if priceCompatible && bill.Utility != nil && string(bill.Currency) == candidate.Currency && bill.Utility.Period.StartDate == candidate.PeriodStartDate && bill.Utility.Period.EndDate == candidate.PeriodEndDate {
 			result = append(result, i)
 		}
 	}

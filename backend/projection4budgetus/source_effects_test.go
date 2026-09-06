@@ -49,6 +49,26 @@ func TestProjectSourceEffectsChangedCurrentPriceKeepsCapturedBaseline(t *testing
 	}
 }
 
+func TestProjectSourceEffectsResolvedPriceDoesNotSuppressLaterAddedPrice(t *testing.T) {
+	first, second := int64(12000), int64(5000)
+	candidates := []calendariusmodels.FinancialOccurrenceCandidate{
+		{HappeningID: "electricity", OccurrenceID: "owner-month", PriceID: "usage", Title: "Usage", PeriodStartDate: "2026-09-01", PeriodEndDate: "2026-09-30", Currency: "EUR", ExpectedMinor: &first, PricingAvailability: calendariusmodels.FinancialPricingAvailable},
+		{HappeningID: "electricity", OccurrenceID: "owner-month", PriceID: "standing", Title: "Standing charge", PeriodStartDate: "2026-09-01", PeriodEndDate: "2026-09-30", Currency: "EUR", ExpectedMinor: &second, PricingAvailability: calendariusmodels.FinancialPricingAvailable},
+	}
+	bill := validSourceBill("bill-1", "owner-month", "100.00")
+	bill.ResolvedSourceEffects = []contract4splitus.ResolvedSourceEffectV1{{PriceID: "usage", PriceRevision: 1, ExpectedAmount: "120.00"}}
+	got, err := ProjectSourceEffects(candidates, []contract4splitus.BillV1{bill})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Effects) != 2 || got.Effects[0].Kind != "expected" || got.Effects[0].Source.PriceID != "standing" || got.Effects[0].Resolution != "expected" || got.Effects[1].Kind != "actual" || got.Effects[1].Source.PriceID != "usage" || got.Effects[1].Resolution != "reconciled" {
+		t.Fatalf("effects = %+v", got.Effects)
+	}
+	if got.Totals[0].KnownExpectedMinor == nil || *got.Totals[0].KnownExpectedMinor != 17000 || got.Totals[0].EffectiveExpenseMinor == nil || *got.Totals[0].EffectiveExpenseMinor != 15000 {
+		t.Fatalf("totals = %+v", got.Totals)
+	}
+}
+
 func TestProjectSourceEffectsDoesNotReconcileIncompatibleOrUnknownSource(t *testing.T) {
 	expected := int64(12000)
 	base := calendariusmodels.FinancialOccurrenceCandidate{HappeningID: "electricity", OccurrenceID: "owner-month", Title: "Electricity", PeriodStartDate: "2026-09-01", PeriodEndDate: "2026-09-30", Currency: "EUR", ExpectedMinor: &expected, PricingAvailability: calendariusmodels.FinancialPricingAvailable}

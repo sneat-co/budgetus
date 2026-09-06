@@ -31,13 +31,14 @@ var outlookOwnerRecordLimit = maxOutlookOwnerRecords
 var executeOutlookQuery = dal.ExecuteQueryAndReadAllToRecords
 
 var ErrInvalidOutlookRequest = errors.New("invalid Budgetus outlook request")
+var errAmbiguousBillPeriod = errors.New("utility bill spans multiple calendar months")
 
 type BillDetailsProvider interface {
 	ListBillDetails(context.Context, string, contract4splitus.ListBillsV1Request) ([]contract4splitus.BillV1, *string, error)
 }
 
 type OutlookService struct {
-	FinancialOccurrences calendariusmodels.FinancialOccurrenceSource
+	FinancialCommitments calendariusmodels.FinancialCommitmentSource
 	Bills                BillDetailsProvider
 }
 
@@ -45,7 +46,7 @@ func (s OutlookService) Get(ctx facade.ContextWithUser, request dto4budgetus.Out
 	if err := request.Validate(); err != nil {
 		return dto4budgetus.OutlookResponse{}, fmt.Errorf("%w: %v", ErrInvalidOutlookRequest, err)
 	}
-	if s.FinancialOccurrences == nil || s.Bills == nil {
+	if s.FinancialCommitments == nil || s.Bills == nil {
 		return dto4budgetus.OutlookResponse{}, errors.New("Budgetus outlook owner providers are not configured")
 	}
 	entries, manualComplete, err := loadOutlookEntries(ctx, request.SpaceID)
@@ -69,13 +70,16 @@ func (s OutlookService) Get(ctx facade.ContextWithUser, request dto4budgetus.Out
 		response.SourceOutlook.SourceStatuses = append(response.SourceOutlook.SourceStatuses, dto4budgetus.OutlookSourceStatus{Source: "budgetus_entries", Status: "incomplete", Reason: "record_limit"})
 	}
 	userID := ctx.User().GetUserID()
-	candidates, calendarComplete, calendarReason := s.loadOccurrences(ctx, userID, request)
+	candidates, calendarComplete, calendarReason := s.loadCommitments(ctx, userID, request)
 	bills, billsComplete, billsReason := s.loadBills(ctx, userID, request)
 	response.SourceOutlook.SourceStatuses = append(response.SourceOutlook.SourceStatuses,
 		ownerStatus("calendarius", calendarComplete, calendarReason),
 		ownerStatus("splitus", billsComplete, billsReason),
 	)
 	if !calendarComplete || !billsComplete {
+		if request.Cursor != "" {
+			return dto4budgetus.OutlookResponse{}, fmt.Errorf("%w: outlook sources changed or are incomplete; refresh from the first page", ErrInvalidOutlookRequest)
+		}
 		return response, nil
 	}
 	projection, err := projection4budgetus.ProjectSourceEffects(candidates, bills)
@@ -151,45 +155,68 @@ func loadOutlookEntries(ctx facade.ContextWithUser, spaceID coretypes.SpaceID) (
 	return entries, complete, err
 }
 
-func (s OutlookService) loadOccurrences(ctx context.Context, userID string, request dto4budgetus.OutlookRequest) ([]calendariusmodels.FinancialOccurrenceCandidate, bool, string) {
-	start, _ := time.Parse("2006-01", request.FromMonthISO)
-	end := start.AddDate(0, request.Months, -1)
-	items := make([]calendariusmodels.FinancialOccurrenceCandidate, 0)
-	for from := start; !from.After(end); {
-		to := from.AddDate(0, 0, 92)
-		if to.After(end) {
-			to = end
-		}
-		query := calendariusmodels.FinancialOccurrenceQuery{SpaceID: string(request.SpaceID), FromDate: from.Format("2006-01-02"), ToDate: to.Format("2006-01-02")}
-		page, err := s.FinancialOccurrences.ListFinancialOccurrences(ctx, userID, query)
-		if err != nil {
+func (s OutlookService) loadCommitments(ctx context.Context, userID string, request dto4budgetus.OutlookRequest) ([]calendariusmodels.FinancialOccurrenceCandidate, bool, string) {
+	facts := make([]calendariusmodels.FinancialCommitmentFact, 0)
+	query := calendariusmodels.FinancialCommitmentQuery{SpaceID: string(request.SpaceID), FromMonthISO: request.FromMonthISO, Months: request.Months, PageSize: calendariusmodels.MaxFinancialCommitmentPageSize}
+	seenCursors := make(map[string]struct{})
+	for {
+		page, err := s.FinancialCommitments.ListFinancialCommitments(ctx, userID, query)
+		if err != nil || page.Validate() != nil {
 			return nil, false, "owner_query_failed"
 		}
-		if len(items) > outlookOwnerRecordLimit-len(page) {
+		if page.IncompleteReason != "" {
+			return nil, false, page.IncompleteReason
+		}
+		if len(facts) > outlookOwnerRecordLimit-len(page.Facts) {
 			return nil, false, "record_limit"
 		}
-		items = append(items, page...)
-		from = to.AddDate(0, 0, 1)
+		for _, fact := range page.Facts {
+			if fact.SpaceID != string(request.SpaceID) {
+				return nil, false, "invalid_owner_record"
+			}
+		}
+		facts = append(facts, page.Facts...)
+		if !page.HasMore {
+			break
+		}
+		if _, exists := seenCursors[page.NextCursor]; exists || page.NextCursor == query.Cursor {
+			return nil, false, "invalid_owner_cursor"
+		}
+		seenCursors[page.NextCursor] = struct{}{}
+		query.Cursor = page.NextCursor
+	}
+	items, diagnostics, err := projection4budgetus.ProjectFinancialCommitments(facts)
+	if err != nil {
+		return nil, false, "invalid_owner_record"
+	}
+	if len(diagnostics) > 0 {
+		return nil, false, "owner_facts_incomplete"
 	}
 	return items, true, ""
 }
 
 func (s OutlookService) loadBills(ctx context.Context, userID string, request dto4budgetus.OutlookRequest) ([]contract4splitus.BillV1, bool, string) {
 	start, _ := time.Parse("2006-01", request.FromMonthISO)
-	end := start.AddDate(0, request.Months, -1)
+	exclusiveEnd := start.AddDate(0, request.Months, 0)
 	items := make([]contract4splitus.BillV1, 0)
 	var cursor *string
+	seenCursors := make(map[string]struct{})
+	scanned := 0
 	for {
 		page, next, err := s.Bills.ListBillDetails(ctx, userID, contract4splitus.ListBillsV1Request{ContractVersion: contract4splitus.BillContractVersion, SpaceID: string(request.SpaceID), PageSize: contract4splitus.MaxBillListPageSize, Cursor: cursor})
 		if err != nil {
 			return nil, false, "owner_query_failed"
 		}
-		if len(items) > outlookOwnerRecordLimit-len(page) {
+		if scanned > outlookOwnerRecordLimit-len(page) {
 			return nil, false, "record_limit"
 		}
+		scanned += len(page)
 		for _, bill := range page {
-			included, filterErr := billInOutlookWindow(bill, start, end)
+			included, filterErr := billInOutlookWindow(bill, start, exclusiveEnd)
 			if filterErr != nil {
+				if errors.Is(filterErr, errAmbiguousBillPeriod) {
+					return nil, false, "ambiguous_period_allocation"
+				}
 				return nil, false, "invalid_owner_record"
 			}
 			if included {
@@ -199,11 +226,18 @@ func (s OutlookService) loadBills(ctx context.Context, userID string, request dt
 		if next == nil {
 			return items, true, ""
 		}
+		if *next == "" {
+			return nil, false, "invalid_owner_cursor"
+		}
+		if _, exists := seenCursors[*next]; exists || cursor != nil && *next == *cursor {
+			return nil, false, "invalid_owner_cursor"
+		}
+		seenCursors[*next] = struct{}{}
 		cursor = next
 	}
 }
 
-func billInOutlookWindow(bill contract4splitus.BillV1, start, end time.Time) (bool, error) {
+func billInOutlookWindow(bill contract4splitus.BillV1, start, exclusiveEnd time.Time) (bool, error) {
 	if bill.Utility != nil {
 		periodStart, err := time.Parse("2006-01-02", bill.Utility.Period.StartDate)
 		if err != nil {
@@ -213,13 +247,18 @@ func billInOutlookWindow(bill contract4splitus.BillV1, start, end time.Time) (bo
 		if err != nil {
 			return false, err
 		}
-		return !periodEnd.Before(start) && !periodStart.After(end), nil
+		if periodStart.Year() != periodEnd.Year() || periodStart.Month() != periodEnd.Month() {
+			return false, errAmbiguousBillPeriod
+		}
+		return !periodEnd.Before(start) && periodStart.Before(exclusiveEnd), nil
 	}
 	recordedAt, err := time.Parse(time.RFC3339, bill.CreatedAt)
 	if err != nil {
 		return false, err
 	}
-	return !recordedAt.Before(start) && !recordedAt.After(end.AddDate(0, 0, 1)), nil
+	// Splitus timestamps are absolute instants. Calendar-month inclusion uses UTC
+	// until Spaces expose an authoritative financial timezone.
+	return !recordedAt.Before(start) && recordedAt.Before(exclusiveEnd), nil
 }
 
 func ownerStatus(source string, complete bool, reason string) dto4budgetus.OutlookSourceStatus {

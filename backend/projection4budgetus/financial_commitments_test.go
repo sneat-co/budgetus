@@ -1,0 +1,50 @@
+package projection4budgetus
+
+import (
+	"testing"
+
+	"github.com/sneat-co/sneat-ext-contracts/calendarius/calendariusmodels"
+)
+
+func TestProjectFinancialCommitmentsPreservesExactTermTotalAndAttendance(t *testing.T) {
+	periods := make([]calendariusmodels.FinancialCommitmentPeriodFact, 12)
+	for i := range periods {
+		month := i + 1
+		periods[i] = calendariusmodels.FinancialCommitmentPeriodFact{OccurrenceID: "annual@2026-" + twoDigits(month), PeriodStartDate: "2026-" + twoDigits(month) + "-01", PeriodEndDate: monthEnd2026(month)}
+	}
+	fact := calendariusmodels.FinancialCommitmentFact{
+		SpaceID: "space1", HappeningID: "lesson", Title: "Lesson", PriceRevision: 2,
+		Prices: []calendariusmodels.FinancialCommitmentPriceFact{
+			{PriceID: "annual", AmountMinor: 1, Currency: "EUR", ExpenseQuantity: 1, Term: calendariusmodels.FinancialCommitmentTerm{Unit: "year", Length: 1}, Periods: periods},
+			{PriceID: "attendance", AmountMinor: 1200, Currency: "EUR", ExpenseQuantity: 2, Term: calendariusmodels.FinancialCommitmentTerm{Unit: "single", Length: 1}, Periods: []calendariusmodels.FinancialCommitmentPeriodFact{}},
+		},
+		Occurrences: []calendariusmodels.FinancialCommitmentOccurrenceFact{{OccurrenceID: "slot@2026-01-06", SlotID: "slot", ScheduledDate: "2026-01-06", EffectiveDate: "2026-01-06"}},
+	}
+	got, diagnostics, err := ProjectFinancialCommitments([]calendariusmodels.FinancialCommitmentFact{fact})
+	if err != nil || len(diagnostics) != 0 || len(got) != 13 {
+		t.Fatalf("projection=%+v diagnostics=%v err=%v", got, diagnostics, err)
+	}
+	var annualTotal, attendance int64
+	for _, candidate := range got {
+		if candidate.PriceID == "annual" {
+			annualTotal += *candidate.ExpectedMinor
+		} else {
+			attendance += *candidate.ExpectedMinor
+		}
+	}
+	if annualTotal != 1 || attendance != 2400 {
+		t.Fatalf("annual=%d attendance=%d", annualTotal, attendance)
+	}
+}
+
+func twoDigits(value int) string {
+	if value < 10 {
+		return "0" + string(rune('0'+value))
+	}
+	return "" + string(rune('0'+value/10)) + string(rune('0'+value%10))
+}
+
+func monthEnd2026(month int) string {
+	days := []int{31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
+	return "2026-" + twoDigits(month) + "-" + twoDigits(days[month-1])
+}
