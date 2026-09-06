@@ -7,9 +7,10 @@
         >
       </ion-card-header>
       <ion-card-content>
-        The server did not include a complete result for this source over
-        {{ status.queryWindow.fromMonthISO }} and
-        {{ status.queryWindow.months }} month(s). Read cap: {{ status.cap }}.
+        Some known commitments may be missing for
+        {{ status.queryWindow.fromMonthISO }} across
+        {{ status.queryWindow.months }} month(s). Refresh this page. If the
+        message remains, review the connected source records.
         @for (reason of status.reasons; track reason.code) {
           <p>{{ reason.message }}</p>
         }
@@ -23,7 +24,8 @@
     <ion-card-header>
       <ion-card-title>{{ currency.currency }} known commitments</ion-card-title>
       <ion-card-subtitle>
-        Server summary for the full bounded source window
+        Known commitments for {{ outlook().fromMonthISO }} across
+        {{ outlook().months }} month(s)
       </ion-card-subtitle>
     </ion-card-header>
     <ion-list>
@@ -296,9 +298,9 @@
     <ion-list>
       @for (effect of outlook().details.items; track effect.effectID) {
         <ion-item
-          [button]="effect.override?.editable === true"
-          [detail]="effect.override?.editable === true"
-          (click)="effect.override?.editable && editEffect.emit(effect)"
+          [button]="hasSourcePage(effect)"
+          [detail]="hasSourcePage(effect)"
+          (click)="hasSourcePage(effect) && openSource.emit(effect)"
         >
           <ion-label>
             {{ isMasked(effect) ? 'Hidden surprise' : effect.title }}
@@ -325,6 +327,14 @@
             }}</ion-note>
           } @else {
             <ion-note slot="end">Not counted</ion-note>
+          }
+          @if (effect.override?.editable) {
+            <ion-button
+              fill="clear"
+              slot="end"
+              (click)="$event.stopPropagation(); editEffect.emit(effect)"
+              >Adjust target</ion-button
+            >
           }
         </ion-item>
       }

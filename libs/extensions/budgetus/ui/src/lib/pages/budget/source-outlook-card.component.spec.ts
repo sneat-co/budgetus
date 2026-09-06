@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { describe, expect, it } from 'vitest';
-import { IBudgetOutlookResponse } from '../../entries';
+import { IBudgetOutlookResponse, IBudgetSourceEffect } from '../../entries';
 import { SourceOutlookCardComponent } from './source-outlook-card.component';
 
 describe('SourceOutlookCardComponent', () => {
@@ -74,6 +74,9 @@ describe('SourceOutlookCardComponent', () => {
     const text = fixture.nativeElement.textContent.replace(/\s+/g, ' ');
 
     expect(text).toContain('calendarius source is incomplete');
+    expect(text).toContain('Some known commitments may be missing');
+    expect(text).not.toContain('Read cap');
+    expect(text).not.toContain('Server summary');
     expect(text).toContain('Known expected Unavailable');
     expect(text).toContain('Effective known cost Unavailable');
     expect(text).toMatch(/Recorded actual\s*€100\.00/);
@@ -170,6 +173,54 @@ describe('SourceOutlookCardComponent', () => {
 
     expect(fixture.nativeElement.textContent).toContain('€30.00');
     expect(fixture.nativeElement.textContent).not.toContain('€120.00');
+  });
+
+  it('opens the owning record while keeping target adjustment separate', async () => {
+    await TestBed.configureTestingModule({
+      imports: [SourceOutlookCardComponent],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(SourceOutlookCardComponent);
+    const response = responseWithEffectFallback();
+    fixture.componentRef.setInput('outlook', {
+      ...response,
+      details: {
+        items: response.details.items.map((effect) => ({
+          ...effect,
+          override: {
+            overrideID: 'bill:bill-1',
+            editable: true,
+          },
+        })),
+      },
+    });
+    const opened: IBudgetSourceEffect[] = [];
+    const edited: IBudgetSourceEffect[] = [];
+    fixture.componentInstance.openSource.subscribe((effect) =>
+      opened.push(effect),
+    );
+    fixture.componentInstance.editEffect.subscribe((effect) =>
+      edited.push(effect),
+    );
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const sourceItem = Array.from<HTMLElement>(
+      fixture.nativeElement.querySelectorAll('ion-item'),
+    ).find((item) => item.textContent.includes('source splitus/bill'));
+    expect(sourceItem).toBeDefined();
+    if (!sourceItem) throw new Error('source item was not rendered');
+    sourceItem.click();
+    expect(opened.map((effect) => effect.effectID)).toEqual([
+      'splitus:bill:bill-1',
+    ]);
+    expect(edited).toEqual([]);
+
+    const adjustButton = sourceItem.querySelector('ion-button') as HTMLElement;
+    adjustButton.click();
+    expect(edited.map((effect) => effect.effectID)).toEqual([
+      'splitus:bill:bill-1',
+    ]);
+    expect(opened).toHaveLength(1);
   });
 
   it('renders server paid, share and asset allocations independently', async () => {

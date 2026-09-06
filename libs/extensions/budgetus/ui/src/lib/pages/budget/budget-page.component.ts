@@ -6,7 +6,7 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import {
   IonButton,
   IonButtons,
@@ -165,6 +165,7 @@ export interface BudgetProjectionResolutionView {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class BudgetPageComponent extends SpaceBaseComponent {
+  private readonly router = inject(Router);
   private readonly budgetusService = inject<IBudgetusService>(BUDGETUS_SERVICE);
   protected readonly sourceStatus =
     (
@@ -556,6 +557,21 @@ export class BudgetPageComponent extends SpaceBaseComponent {
         : {}),
     };
     void this.openEditLineItemModal(item);
+  }
+
+  protected openSourceEffect(effect: IBudgetSourceEffect): void {
+    const owner = effect.owner;
+    let relativeURL: string | undefined;
+    if (owner.extensionID === 'calendarius' && owner.entityType === 'happening') {
+      relativeURL = `happening/${encodeURIComponent(owner.entityID)}`;
+    } else if (owner.extensionID === 'assetus' && owner.entityType === 'asset') {
+      relativeURL = `asset/${encodeURIComponent(owner.entityID)}`;
+    } else if (owner.extensionID === 'splitus' && owner.entityType === 'bill') {
+      relativeURL = `bill/${encodeURIComponent(owner.entityID)}`;
+    }
+    if (relativeURL) {
+      void this.router.navigateByUrl(this.spacePageUrl(relativeURL));
+    }
   }
 
   protected async openEditLineItemModal(item: IBudgetLineItem): Promise<void> {

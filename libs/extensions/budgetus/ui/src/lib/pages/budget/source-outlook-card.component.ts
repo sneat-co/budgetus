@@ -7,6 +7,7 @@ import {
 } from '@angular/core';
 import {
   IonBadge,
+  IonButton,
   IonCard,
   IonCardContent,
   IonCardHeader,
@@ -34,6 +35,7 @@ import {
     CurrencyPipe,
     Decimal64p2Pipe,
     IonBadge,
+    IonButton,
     IonCard,
     IonCardContent,
     IonCardHeader,
@@ -56,6 +58,17 @@ export class SourceOutlookCardComponent {
   readonly surpriseEffectIDs = input<ReadonlySet<string>>(new Set());
   readonly revealSurprises = input(false);
   readonly editEffect = output<IBudgetSourceEffect>();
+  readonly openSource = output<IBudgetSourceEffect>();
+
+  protected hasSourcePage(effect: IBudgetSourceEffect): boolean {
+    const owner = effect.owner;
+    return (
+      (owner.extensionID === 'calendarius' &&
+        owner.entityType === 'happening') ||
+      (owner.extensionID === 'assetus' && owner.entityType === 'asset') ||
+      (owner.extensionID === 'splitus' && owner.entityType === 'bill')
+    );
+  }
 
   protected name(
     allocation: IBudgetSourceAttributionTotals,
