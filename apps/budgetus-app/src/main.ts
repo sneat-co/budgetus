@@ -21,7 +21,12 @@ const localApiBaseUrl = (): string | undefined => {
   const queryValue = new URLSearchParams(location.search).get('apiBase');
   const value = queryValue ?? sessionStorage.getItem('budgetus.localApiBase');
   if (!value) return undefined;
-  const url = new URL(value);
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return undefined;
+  }
   if (
     !['localhost', '127.0.0.1', 'sneat-api.dev.localhost'].includes(
       url.hostname,
