@@ -349,16 +349,43 @@ Calendar write rolls back activation, and passive reads cannot restore a removed
 capability. The real legacy-debt browser journey passed: fresh contact and
 transfer, explicit capability adoption, dated Calendar/Listus links, cold reload,
 partial repayment, full repayment, and removal of the repayment action. The
-expanded shared-bill browser journey still needs its final Calendar display and
-repayment acceptance; unit/build results must not be reported as acceptance.
+expanded shared-bill browser journey passed on 2026-09-07 after three
+composed-stack fixes (see below); unit/build results were never reported as
+acceptance.
 
-The Calendar empty-state rendering fix is checkpointed locally with a focused
-regression; its UI suite passed 222 tests in the agent run. It still needs
-relinking into the preview and the expanded shared-bill browser rerun.
+### Expanded shared-bill acceptance (2026-09-07)
 
-Work is parked at the user's request to preserve usage. See
-[continuation checkpoint](CONTINUATION.md) for exact local worktrees, evidence,
-remaining implementation, and restart instructions.
+The integrated Sneat.app journey `tests/splitus/housemates-live.spec.ts` now
+also proves the due-task expansion on the real local stack: the owner adds a
+dated payment reminder to the EUR 40 receivable from the Debtus settlement
+page, all six directed persisted Linkage assertions hold across the Debtus
+source line, the Calendar task and the Listus item, the Calendar day view
+renders the task and clicking it opens the exact Debtus source obligation, a
+EUR 1.23 partial repayment leaves EUR 38.77 outstanding with the task still
+active, and the full repayment completes the task while the day view keeps
+showing the monthly "Shared home electricity" happening as its loaded-state
+proof. Playwright receipt: `test-results/splitus-live/.last-run.json` in the
+app worktree reads `passed` with no failed tests (1/1, 12.1 s).
+
+Three defects blocked that run and are fixed locally with regression tests:
+
+- Calendar's day view rendered a non-reactive slot list, so asynchronously
+  loaded due tasks showed "Nothing scheduled" (calendarius `bea0619`).
+- The Debtus calendar-task navigator matched only `id@spaceID` linkage keys
+  while Calendar persists the canonical bare same-Space id, so the click never
+  navigated (debtus `5de0eb7`; both forms resolve, foreign Spaces never do).
+- The shared repayment-receipt parser rejected the `dueDateTask` field that
+  the status read already accepted, so an applied partial repayment surfaced as
+  an invalid receipt (sneat-ext-contracts `0d375ee`).
+
+Monthly recurring happenings without weekdays were also omitted from the day
+view. They are now grouped separately and shown on their anchored day of month,
+clamped to the month end, as presentation only (calendarius `0247ae8`);
+occurrences and charges stay backend-authoritative. Calendar UI suite 229/229,
+Debtus UI 36/36, Debtus contract 49/49.
+
+See [continuation checkpoint](CONTINUATION.md) for exact local worktrees,
+evidence, remaining implementation, and restart instructions.
 
 ## Validation state
 
@@ -405,8 +432,9 @@ The Calendarius selected-option browser journey at
 cold reloads the saved terms, corrects them, and proves the earlier revision is
 retained in history. These changes are locally validated but unpublished.
 Bilateral agreement perspectives and economic rollups across each party's
-private family Space are future work. This feature therefore remains
-**Implementing**.
+private family Space are in progress on an isolated Calendar worktree (backend
+commands checkpointed, reporting-Space grant resolution and UI pending). This
+feature therefore remains **Implementing**.
 
 ## Open Questions
 
