@@ -336,13 +336,29 @@ original transaction.
 
 The integrated app passes 37 unit tests and its production build. The Calendar
 reader passes 20 focused tests, including Space-qualified reference handling and
-cross-Space rejection. These checks do not establish browser acceptance: the
-expanded shared-bill journey saves the task but currently fails on cold-read
-timestamp decoding, and the ordinary Listus journey still fails its cold-read
-due-date assertion. Legacy Debtus capability activation is being made atomic with
-explicit due-date adoption; passive reads must never restore a removed capability.
-The three expanded due-task journeys remain incomplete until their persisted
-cold-read, rescheduling, and settlement assertions pass.
+cross-Space rejection. The real Listus due-task journey passes: create and cold
+reload an item, save its date, display the exact Calendar task, reorder without
+changing its identity, reschedule, cold-read the canonical date, complete,
+reopen, and clear the date while retaining the item.
+
+Debtus UI passes 34 tests, including independent saved reminder drafts,
+unchanged-request retry identity, and rejection of late responses after route
+changes. Core and Debtus tests verify explicit legacy capability adoption is
+atomic with the due-date change: unauthorized parties cannot enable it, a failed
+Calendar write rolls back activation, and passive reads cannot restore a removed
+capability. The real legacy-debt browser journey passed: fresh contact and
+transfer, explicit capability adoption, dated Calendar/Listus links, cold reload,
+partial repayment, full repayment, and removal of the repayment action. The
+expanded shared-bill browser journey still needs its final Calendar display and
+repayment acceptance; unit/build results must not be reported as acceptance.
+
+The Calendar empty-state rendering fix is checkpointed locally with a focused
+regression; its UI suite passed 222 tests in the agent run. It still needs
+relinking into the preview and the expanded shared-bill browser rerun.
+
+Work is parked at the user's request to preserve usage. See
+[continuation checkpoint](CONTINUATION.md) for exact local worktrees, evidence,
+remaining implementation, and restart instructions.
 
 ## Validation state
 
