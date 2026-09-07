@@ -431,10 +431,39 @@ The Calendarius selected-option browser journey at
 1/1 in 2.7 seconds. It selects one monthly price for an existing agreement,
 cold reloads the saved terms, corrects them, and proves the earlier revision is
 retained in history. These changes are locally validated but unpublished.
-Bilateral agreement perspectives and economic rollups across each party's
-private family Space are in progress on an isolated Calendar worktree (backend
-commands checkpointed, reporting-Space grant resolution and UI pending). This
-feature therefore remains **Implementing**.
+### Bilateral agreement acceptance (2026-09-07)
+
+The two-Space Calendarius journey
+`tests/financial-agreements/bilateral-agreement.live.spec.ts` passed 1/1 on the
+live local stack (receipt `test-results/.last-run.json` in the Calendar
+frontend reads `passed`). The owner offers a monthly EUR 40 option to a named
+counterpart Space from the happening page, confirms its own side, and shares
+the offer link; the counterpart opens the link inside its own Space, sees
+"Your Space pays EUR 40.00" and Offered, confirms, and sees Confirmed; the
+owner reload shows Confirmed. The server-side charge query then returns the
+same charge identity in both Spaces, as an expense of EUR 40 for the
+counterpart and income for the owner. The counterpart's revoke returns the
+agreement to Offered, empties the counterpart's charges, and a non-member read
+of the owner's agreements is denied. Grants are persisted reference-only
+records under each Space, written on full confirmation and stamped revoked on
+revocation (verified in the emulator).
+
+Backend: confirmation, revocation, CAS/replay, party authorization and grant
+tests plus reporting-Space grant resolution in the charge provider
+(calendarius `b0243de`, `b681380`, merged into the stream as `c02236f`). The
+checkpointed command code had one real defect, grant reads issued after writes
+inside one transaction, fixed before any composed run. UI: owner "Another
+Space" offer with confirm/withdraw/copy link, counterpart `payment-offer`
+page (calendarius `dd1e71b`, `36a4ed9`, `f2e9200`, `2295d90`, `327eb2d`);
+contract types `3b70d1c`. Calendar UI suite 236/236, runtime 24/24; Calendar
+backend full suite green; host smoke tests green on the composed workspace.
+
+Bounded scope (primary agent's assumptions, not founder rulings): Space
+parties only; the counterpart's Space ID is exchanged out of band; the copied
+offer link assumes a family Space route. Economic rollups across each party's
+private family Space and Space discovery remain open. This feature therefore
+remains **Implementing** until the founder reviews and lifts the local-only
+instruction.
 
 ## Open Questions
 

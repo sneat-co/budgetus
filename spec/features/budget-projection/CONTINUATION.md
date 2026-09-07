@@ -17,16 +17,19 @@ State: locally implemented in part, unpublished, NOT MVP complete or landed.
 - Step 5 DONE (presentation): calendarius `0247ae8` shows monthly recurring
   slots on their anchored day of month (clamped to month end), UI suite
   229/229; charges stay backend-authoritative.
-- Step 2 in progress: bilateral branch `agent/bilateral-financial-mvp-20260907`
-  merged the stream head (`87c4754`, route-count test `44e8b5f`); the two
-  charge-test failures were a STALE BASE, not a defect (facade tests pass
-  against the same composition after the merge). A subagent is adding
-  DAL-backed confirmation/revoke/CAS/replay/grant tests and the
-  reporting-Space grant resolution in the charge provider on that worktree.
-- Step 4 in progress: a subagent is adding the owner "offer to another Space"
-  option, the counterpart `payment-offer` page (confirm/revoke), TS contract
-  types, and an unrun two-Space Playwright spec on the Calendar stream
-  worktree + contracts worktree.
+- Steps 2, 3, 4 DONE: bilateral backend verified with DAL tests and grant
+  resolution in the charge provider (calendarius `b0243de`, `b681380`,
+  merged into the stream at `c02236f`; the earlier charge-test failures were a
+  stale base). Owner offer / counterpart `payment-offer` page / contract types
+  landed (calendarius `dd1e71b`..`327eb2d`, `b20f1f1`; contracts `3b70d1c`).
+  The two-Space journey `frontend/tests/financial-agreements/bilateral-agreement.live.spec.ts`
+  PASSED 1/1 on the live stack (runner `/private/tmp/budgetus-run-bilateral.py`,
+  log `/private/tmp/budgetus-bilateral-e2e.log`). Host binary now
+  `/private/tmp/budgetus-dated-host-bilateral` (built from the stream go.work
+  after the merge). See the feature README "Bilateral agreement acceptance".
+- Residual non-MVP work: Space discovery / sharing of the counterpart Space ID
+  (plain-text input today), the copied offer link assumes a family Space
+  route, economic rollups across each party's private Space, publication.
 - Lessons recorded (Backstage worktree `budgetus-dated-lessons-20260907`,
   commits `4d2c0f4`, `d2e40d5`, unpushed): receipt-parser allowlist drift;
   two persisted same-Space linkage key forms.
