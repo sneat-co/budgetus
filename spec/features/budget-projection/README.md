@@ -306,6 +306,44 @@ when a due date or placement is explicitly saved; it does not infer dates from
 service periods, silently backfill every debt, or reinterpret a paid Splitus
 bill as an unpaid vendor invoice.
 
+## Linked-task implementation checkpoint
+
+The local shared Linkage implementation adds optional stable `ItemRef.subPath`
+selectors and preserves existing document-reference serialization. Nested
+relationship entries live under the containing document's `subPaths` map.
+Physical-document search indexes remain compatible; additional exact subpath
+indexes distinguish embedded items. Owner resolvers are bound to request
+contexts, perform authorization and exact selection, and return staged DALgo
+updates. Unknown resolvers, malformed selectors, and unauthorized spaces fail
+closed without falling back to the containing document.
+
+The complete Linkage package suite passes locally, including parent/sibling
+preservation, independent embedded-role correction, JSON round trips, malformed
+paths, orphan indexes, owner dispatch, and cross-space refusal. Calendar native
+date-only task planning and ordinary-mutation guards also pass local backend
+checks. These are implementation checkpoints, not completed browser acceptance:
+Listus ordinary due editing, Debtus placement/settlement orchestration, and host
+navigation must still be verified together through the persisted journeys above.
+
+## Due-task integration checkpoint (2026-09-07)
+
+The local composed implementation now writes Debtus, optional Listus todo, and
+native date-only Calendarius task links in one DALgo transaction. Source-line
+identities remain opaque and retain the financial contract's 512-byte boundary.
+DALgo transaction wrappers now preserve stable identity, with regression tests
+for non-comparable adapter internals; prepared writes remain bound to their
+original transaction.
+
+The integrated app passes 37 unit tests and its production build. The Calendar
+reader passes 20 focused tests, including Space-qualified reference handling and
+cross-Space rejection. These checks do not establish browser acceptance: the
+expanded shared-bill journey saves the task but currently fails on cold-read
+timestamp decoding, and the ordinary Listus journey still fails its cold-read
+due-date assertion. Legacy Debtus capability activation is being made atomic with
+explicit due-date adoption; passive reads must never restore a removed capability.
+The three expanded due-task journeys remain incomplete until their persisted
+cold-read, rescheduling, and settlement assertions pass.
+
 ## Validation state
 
 Local automated validation covers manual month boundaries and allocations,
