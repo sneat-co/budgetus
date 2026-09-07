@@ -211,11 +211,12 @@ func addManualAmount(outlook *ManualStateOutlook, state, direction string, amoun
 		return fmt.Errorf("unsupported state %q", state)
 	}
 	var err error
-	if direction == "income" {
+	switch direction {
+	case "income":
 		totals.IncomeMinor, err = checkedManualSum(totals.IncomeMinor, amount)
-	} else if direction == "expense" {
+	case "expense":
 		totals.ExpenseMinor, err = checkedManualSum(totals.ExpenseMinor, amount)
-	} else {
+	default:
 		return fmt.Errorf("unsupported direction %q", direction)
 	}
 	if err != nil {
@@ -225,16 +226,9 @@ func addManualAmount(outlook *ManualStateOutlook, state, direction string, amoun
 	return nil
 }
 
-func checkedManualProduct(amount, count int64) (int64, error) {
-	if amount <= 0 || count <= 0 || amount > dbo4budgetus.MaxSafeMoneyMinor/count {
-		return 0, fmt.Errorf("forecast total exceeds the safe minor-unit range")
-	}
-	return amount * count, nil
-}
-
 func checkedManualSum(left, right int64) (int64, error) {
 	if left < 0 || right < 0 || left > dbo4budgetus.MaxSafeMoneyMinor-right {
-		return 0, fmt.Errorf("forecast total exceeds the safe minor-unit range")
+		return 0, fmt.Errorf("manual state total exceeds the safe minor-unit range")
 	}
 	return left + right, nil
 }

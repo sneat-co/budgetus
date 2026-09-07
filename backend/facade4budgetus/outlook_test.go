@@ -56,9 +56,9 @@ func (s *outlookOccurrenceSource) ListFinancialCommitments(_ context.Context, _ 
 			fact.Occurrences = []calendariusmodels.FinancialCommitmentOccurrenceFact{{OccurrenceID: item.OccurrenceID, ScheduledDate: item.PeriodStartDate, EffectiveDate: item.PeriodStartDate, CancellationFinancialEffect: string(item.CancellationFinancialEffect)}}
 		}
 		for _, link := range item.ContactLinks {
-			fact.ContactLinks = append(fact.ContactLinks, calendariusmodels.FinancialCommitmentContactLink{ContactID: link.ContactID, Roles: link.Roles})
+			fact.ContactLinks = append(fact.ContactLinks, calendariusmodels.FinancialCommitmentContactLink(link))
 			if len(fact.Occurrences) > 0 {
-				fact.Occurrences[0].ContactLinks = append(fact.Occurrences[0].ContactLinks, calendariusmodels.FinancialCommitmentContactLink{ContactID: link.ContactID, Roles: link.Roles})
+				fact.Occurrences[0].ContactLinks = append(fact.Occurrences[0].ContactLinks, calendariusmodels.FinancialCommitmentContactLink(link))
 			}
 		}
 		if item.PricingAvailability != calendariusmodels.FinancialPricingAvailable {

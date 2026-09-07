@@ -295,7 +295,7 @@ func ApplyRegularMonthlySummary(projection *SourceProjection, fromMonthISO strin
 	contactMonths := make(map[string]map[string]map[string]int64)
 	assetMonths := make(map[string]map[string]map[string]int64)
 	for _, effect := range projection.Effects {
-		if effect.Direction == "income" || effect.Direction == "transfer" || !effect.Regular || effect.AmountMinor == nil || !(effect.Kind == "expected" && effect.Resolution == "expected" || effect.Kind == "actual" && effect.Resolution == "reconciled") {
+		if effect.Direction == "income" || effect.Direction == "transfer" || !effect.Regular || effect.AmountMinor == nil || (effect.Kind != "expected" || effect.Resolution != "expected") && (effect.Kind != "actual" || effect.Resolution != "reconciled") {
 			continue
 		}
 		monthISO := effectMonthISO(effect)

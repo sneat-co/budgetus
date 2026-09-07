@@ -320,7 +320,7 @@ func loadOutlookOverrides(ctx facade.ContextWithUser, spaceID coretypes.SpaceID)
 			value := item.Data().(*dbo4budgetus.BudgetOverrideDbo)
 			id, ok := item.Key().ID.(string)
 			if !ok || id == "" {
-				return errors.New("Budgetus override query returned an invalid document ID")
+				return errors.New("budgetus override query returned an invalid document ID")
 			}
 			if validateErr := value.Validate(); validateErr != nil {
 				return fmt.Errorf("invalid persisted Budgetus override %s: %w", id, validateErr)
@@ -376,8 +376,8 @@ func (s OutlookService) loadCommitments(ctx context.Context, userID string, requ
 			if strings.HasPrefix(diagnostic, "pricing_option_not_selected:") {
 				return items, provenance, true, "pricing_option_not_selected"
 			}
-			return items, provenance, true, "owner_facts_incomplete"
 		}
+		return items, provenance, true, "owner_facts_incomplete"
 	}
 	return items, provenance, true, ""
 }

@@ -416,9 +416,10 @@ func validSourceBill(id, occurrenceID string, actual contract4splitus.ExactDecim
 	title := "Electricity"
 	expected := contract4splitus.ExactDecimalString("120.00")
 	owed := []contract4splitus.BillAllocationV1{{AllocationID: "owed-owner", ContactID: "owner", Amount: "50.00"}, {AllocationID: "owed-guest", ContactID: "guest", Amount: "50.00"}}
-	if actual == "117.00" {
+	switch actual {
+	case "117.00":
 		owed = []contract4splitus.BillAllocationV1{{AllocationID: "owed-owner", ContactID: "owner", Amount: "70.20"}, {AllocationID: "owed-guest", ContactID: "guest", Amount: "46.80"}}
-	} else if actual == "101.00" {
+	case "101.00":
 		owed = []contract4splitus.BillAllocationV1{{AllocationID: "owed-owner", ContactID: "owner", Amount: "51.00"}, {AllocationID: "owed-guest", ContactID: "guest", Amount: "50.00"}}
 	}
 	return contract4splitus.BillV1{
