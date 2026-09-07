@@ -1,8 +1,40 @@
 # Budgetus / Debtus / Splitus continuation checkpoint
 
-Parked 2026-09-07 at the user's explicit request to preserve token limits.
-This is an implementation handoff, not a second product specification.
+Parked 2026-09-07 at the user's explicit request to preserve token limits and
+RESUMED the same day by a single owner (the codex agent was stopped). This is
+an implementation handoff, not a second product specification.
 State: locally implemented in part, unpublished, NOT MVP complete or landed.
+
+## Resume progress (2026-09-07, single owner)
+
+- Step 1 DONE: the expanded shared-bill journey passed end to end on the live
+  local stack (`tests/splitus/housemates-live.spec.ts` 1/1, receipt
+  `test-results/splitus-live/.last-run.json` = passed). Fixes landed locally
+  with regression tests: calendarius `bea0619` (day view renders async slots),
+  debtus `5de0eb7` (navigator accepts bare same-Space linkage keys),
+  sneat-ext-contracts `0d375ee` (repayment receipt accepts `dueDateTask`).
+  All three are relinked into the app preview via WB propagate.
+- Step 5 DONE (presentation): calendarius `0247ae8` shows monthly recurring
+  slots on their anchored day of month (clamped to month end), UI suite
+  229/229; charges stay backend-authoritative.
+- Step 2 in progress: bilateral branch `agent/bilateral-financial-mvp-20260907`
+  merged the stream head (`87c4754`, route-count test `44e8b5f`); the two
+  charge-test failures were a STALE BASE, not a defect (facade tests pass
+  against the same composition after the merge). A subagent is adding
+  DAL-backed confirmation/revoke/CAS/replay/grant tests and the
+  reporting-Space grant resolution in the charge provider on that worktree.
+- Step 4 in progress: a subagent is adding the owner "offer to another Space"
+  option, the counterpart `payment-offer` page (confirm/revoke), TS contract
+  types, and an unrun two-Space Playwright spec on the Calendar stream
+  worktree + contracts worktree.
+- Lessons recorded (Backstage worktree `budgetus-dated-lessons-20260907`,
+  commits `4d2c0f4`, `d2e40d5`, unpushed): receipt-parser allowlist drift;
+  two persisted same-Space linkage key forms.
+- Host rebuild/relaunch helper for :4303 is in the session scratchpad
+  (`host-rebuild-launch.py`: `wb run -- go build -o /private/tmp/<name> .` in
+  the sneat-go stream worktree, then execve with the private env JSON).
+- Founder UX standard captured 2026-09-07: efficient screen use, especially
+  on mobile, never at the cost of clarity; whitespace only on landing pages.
 Read the owning feature README for product/domain decisions. Resume existing
 worktrees and local dependency links; do not restart the repository audit.
 
