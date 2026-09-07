@@ -433,44 +433,50 @@ cold reloads the saved terms, corrects them, and proves the earlier revision is
 retained in history. These changes are locally validated but unpublished.
 ### Bilateral agreement acceptance (2026-09-07)
 
-The two-Space Calendarius journey
-`tests/financial-agreements/bilateral-agreement.live.spec.ts` passed 1/1 on the
-live local stack (receipt `test-results/.last-run.json` in the Calendar
-frontend reads `passed`). The owner offers a monthly EUR 40 option to a named
-counterpart Space from the happening page, confirms its own side, and shares
-the offer link; the counterpart opens the link inside its own Space, sees
-"Your Space pays EUR 40.00" and Offered, confirms, and sees Confirmed; the
-owner reload shows Confirmed. The server-side charge query then returns the
-same charge identity in both Spaces, as an expense of EUR 40 for the
-counterpart and income for the owner. The counterpart's revoke returns the
-agreement to Offered, empties the counterpart's charges, and a non-member read
-of the owner's agreements is denied. Grants are persisted reference-only
-records under each Space, written on full confirmation and stamped revoked on
-revocation (verified in the emulator).
+Founder decisions (verbatim, 2026-09-07): "No manual enter of space id. We
+have standard way of linking contacts between spaces. We should use invitus or
+other way to connect same logical contact across multiple spaces", and the
+earlier local-only instruction is lifted ("1 lift").
 
-Backend: confirmation, revocation, CAS/replay, party authorization and grant
-tests plus reporting-Space grant resolution in the charge provider
-(calendarius `b0243de`, `b681380`, merged into the stream as `c02236f`). The
-checkpointed command code had one real defect, grant reads issued after writes
-inside one transaction, fixed before any composed run. UI: owner "Another
-Space" offer with confirm/withdraw/copy link, counterpart `payment-offer`
-page (calendarius `dd1e71b`, `36a4ed9`, `f2e9200`, `2295d90`, `327eb2d`);
-contract types `3b70d1c`. Calendar UI suite 236/236, runtime 24/24; Calendar
-backend full suite green; host smoke tests green on the composed workspace.
+The contact-based two-Space Calendarius journey
+`frontend/tests/financial-agreements/bilateral-agreement.live.spec.ts` passed
+1/1 on the live local stack (runner `/private/tmp/budgetus-run-bilateral.py`,
+log `/private/tmp/budgetus-bilateral-e2e.log`, 9.0s) after the contact-offer
+rewrite, and the shared-bill regression `tests/splitus/housemates-live.spec.ts`
+passed 1/1 in the same composition. Journey: the owner Space creates a person
+contact and a personal invite with member role `customer`; the counterpart
+user claims it, which links `contact.userID` without granting membership of
+the owner Space. The owner opens the happening, chooses the price, "Our Space
+receives", picks the contact in the standard contact picker, switches to
+"Offer for confirmation" and offers; the card shows "Offered to <contact> ·
+awaiting confirmation" and Confirm our side / Copy offer link / Withdraw. The
+counterpart signs in, opens the space-agnostic `/payment-offer` link, picks
+their own family Space in the chooser, sees "Your Space pays EUR 40.00" and
+Offered, confirms, sees Confirmed. The charge query returns the same charge
+identity in both Spaces (expense for the counterpart, income for the owner);
+the counterpart's revoke returns the agreement to Offered and empties its
+charges; a non-member read of the owner's agreement is denied. A contact
+without a linked user gets an "Invite <contact> to Sneat.app" row instead of
+confirm actions.
 
-Bounded scope (primary agent's assumptions, not founder rulings): Space
-parties only; the counterpart's Space ID is exchanged out of band; the copied
-offer link assumes a family Space route. Economic rollups across each party's
-private family Space and Space discovery remain open. This feature therefore
-remains **Implementing** until the founder reviews and lifts the local-only
-instruction.
+Backend: contact parties are authorised through the
+`FinancialAgreementContactUserResolver` port implemented by Contactus
+(`facade4contactus.ContactUserResolver`, contactus `0d6acc7`) and wired by the
+host (sneat-go `11a217d4`); grants carry the party; the offer view exposes
+`yourParty` (calendarius `b0243de`, `b681380`, `3e01807`). UI: calendarius
+`a585fda`, `6fb2c82`, `4a5afff`; sneat-apps top-level `payment-offer` Space
+chooser `8c690a480`. Calendar UI suite 236/236, runtime 25/25, runtime
+production build green.
+
+Residual (primary agent's assumptions, not founder rulings): economic rollups
+across each party's private Space; `yourParty` still needs to reach the
+published `@sneat/extension-calendarius-contract`; landing of all 13 stream
+worktrees is in progress (see CONTINUATION.md).
 
 ## Open Questions
 
 - A future effective position requires explicit manual-to-source
   reconciliation. It must not add expected and actual facts together.
-- Bilateral offer, confirmation, revocation, and receiver-side income still
-  need the final owner-authorized journey and end-to-end validation.
 - Bank imports need immutable external identity, duplicate detection,
   corrections/reversals, and matching to these source effects. Import is not in
   this MVP.

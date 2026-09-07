@@ -3,7 +3,7 @@
 Parked 2026-09-07 at the user's explicit request to preserve token limits and
 RESUMED the same day by a single owner (the codex agent was stopped). This is
 an implementation handoff, not a second product specification.
-State: locally implemented in part, unpublished, NOT MVP complete or landed.
+State: MVP journeys pass locally on the contact-offer design; landing to origin/main in progress.
 
 ## Resume progress (2026-09-07, single owner)
 
@@ -27,9 +27,23 @@ State: locally implemented in part, unpublished, NOT MVP complete or landed.
   log `/private/tmp/budgetus-bilateral-e2e.log`). Host binary now
   `/private/tmp/budgetus-dated-host-bilateral` (built from the stream go.work
   after the merge). See the feature README "Bilateral agreement acceptance".
-- Residual non-MVP work: Space discovery / sharing of the counterpart Space ID
-  (plain-text input today), the copied offer link assumes a family Space
-  route, economic rollups across each party's private Space, publication.
+- Founder redirect (2026-09-07, verbatim): "No manual enter of space id ...
+  use invitus or other way to connect same logical contact across multiple
+  spaces" and "1 lift" (local-only instruction lifted). Contact-based offers
+  implemented and PASSING live: calendarius `a585fda`, `6fb2c82`, `4a5afff`,
+  `3e01807`; contactus `0d6acc7` (resolver, worktree
+  `financial-reference-contactus-20260906`, PR #104); sneat-go `11a217d4`;
+  sneat-apps `8c690a480` (+ `c9b137cdc` helper race fix). Shared regression
+  re-passed in the same composition. Host binary
+  `/private/tmp/budgetus-dated-host-contactoffer`.
+- Landing campaign state: sneat-go-core v0.69.0 and sneat-dev/wb PR #448
+  landed; dal-go/dalgo PR #156 green but the target is unfenced (founder
+  decision needed); wave 1 (core-modules, contracts PR #53, sneat-libs) in a
+  merger lane; waves 2–3 pending. Provider relink script:
+  `/private/tmp/budgetus-relink-all.sh` — re-run it after ANY commit in the
+  sneat-apps worktree (its pre-commit hook reinstalls published packages).
+- Residual non-MVP work: economic rollups across each party's private Space;
+  `yourParty` in the published calendarius contract.
 - Lessons recorded (Backstage worktree `budgetus-dated-lessons-20260907`,
   commits `4d2c0f4`, `d2e40d5`, unpushed): receipt-parser allowlist drift;
   two persisted same-Space linkage key forms.
