@@ -71,9 +71,21 @@ func TestSaveEntryAdditionalFailureBoundaries(t *testing.T) {
 		})
 	}
 	t.Run("allocation outage", func(t *testing.T) {
+		// A blanket failGetMulti would also fail the space-worker's own
+		// upfront GetMulti (Space + module document), so the boom would
+		// never reach loadAllocationReferences's own GetMulti call. Fail
+		// only the batch that reads the allocation reference (contactus)
+		// records so the allocation-read path itself is exercised.
 		ctx, db := newTestDBWithSpace(t, testUserID)
 		boom := errors.New("allocation read unavailable")
-		ctx = facade.WithSneatDB(ctx, failingWriteDB{DB: db, failGetMulti: boom})
+		ctx = facade.WithSneatDB(ctx, failingWriteDB{DB: db, failGetMultiIf: func(records []record.Record) error {
+			for _, r := range records {
+				if strings.Contains(r.Key().String(), "contactus") {
+					return boom
+				}
+			}
+			return nil
+		}})
 		request := validEntryRequest()
 		request.Allocations.Contacts = []dto4budgetus.SaveEntryAllocation{{ID: "u1", AmountMinor: request.AmountMinor}}
 		if _, err := SaveEntry(userCtx(ctx, testUserID), request); !errors.Is(err, boom) || errors.Is(err, ErrEntryReferenceNotFound) {

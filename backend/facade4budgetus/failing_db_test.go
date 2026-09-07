@@ -28,21 +28,28 @@ type failingWriteDB struct {
 	failDelete   error
 	failGet      func(record.Record) error
 	failGetMulti error
+	// failGetMultiIf, when set, decides per-call whether a GetMulti batch
+	// fails, by inspecting the records it was asked to load. This lets a test
+	// fail one GetMulti caller (e.g. an allocation-reference lookup) without
+	// also tripping an earlier, unrelated GetMulti the shared space-worker
+	// machinery issues first (loading the Space and module documents).
+	failGetMultiIf func([]record.Record) error
 }
 
 func (db failingWriteDB) RunReadwriteTransaction(ctx context.Context, f dal.RWTxWorker, options ...dal.TransactionOption) error {
 	return db.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		return f(ctx, failingWriteTx{ReadwriteTransaction: tx, failSet: db.failSet, failSetMulti: db.failSetMulti, failDelete: db.failDelete, failGet: db.failGet, failGetMulti: db.failGetMulti})
+		return f(ctx, failingWriteTx{ReadwriteTransaction: tx, failSet: db.failSet, failSetMulti: db.failSetMulti, failDelete: db.failDelete, failGet: db.failGet, failGetMulti: db.failGetMulti, failGetMultiIf: db.failGetMultiIf})
 	}, options...)
 }
 
 type failingWriteTx struct {
 	dal.ReadwriteTransaction
-	failSet      error
-	failSetMulti error
-	failDelete   error
-	failGet      func(record.Record) error
-	failGetMulti error
+	failSet        error
+	failSetMulti   error
+	failDelete     error
+	failGet        func(record.Record) error
+	failGetMulti   error
+	failGetMultiIf func([]record.Record) error
 }
 
 func (tx failingWriteTx) Get(ctx context.Context, r record.Record) error {
@@ -57,6 +64,11 @@ func (tx failingWriteTx) Get(ctx context.Context, r record.Record) error {
 func (tx failingWriteTx) GetMulti(ctx context.Context, records []record.Record) error {
 	if tx.failGetMulti != nil {
 		return tx.failGetMulti
+	}
+	if tx.failGetMultiIf != nil {
+		if err := tx.failGetMultiIf(records); err != nil {
+			return err
+		}
 	}
 	return tx.ReadwriteTransaction.GetMulti(ctx, records)
 }

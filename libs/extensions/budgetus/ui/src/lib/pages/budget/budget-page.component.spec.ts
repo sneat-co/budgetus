@@ -97,7 +97,14 @@ describe('BudgetPage override lifecycle', () => {
       dateISO: '2026-09-01',
       amount: { currency: 'EUR', value: 4_000 },
     });
-    await Promise.resolve();
+    // openEditLineItemModal awaits modalCtrl.create() and modal.present()
+    // before it calls onWillDismiss() and captures `dismiss` — each of those
+    // awaits costs its own microtask tick, so a single `await
+    // Promise.resolve()` is not reliably enough ticks to observe `dismiss`
+    // assigned (flaky under CI scheduling). Poll microtasks until it is.
+    while (!dismiss) {
+      await Promise.resolve();
+    }
     currentSpaceID = 'space-b';
     dismiss({
       role: 'save',

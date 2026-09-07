@@ -1148,3 +1148,168 @@ func TestOutlookServiceRejectsCrossSpaceBillFromOwnerPort(t *testing.T) {
 		t.Fatalf("cross-Space owner bill = %+v, %v", got, err)
 	}
 }
+
+// TestOutlookServiceRejectsCursorReplayWithIncompleteAgreementCharges exercises
+// the guard that refuses a page-2+ replay once the agreement-charge source
+// itself turned incomplete between pages: an attacker or a stale client
+// paging through a request whose owner authority source went incomplete must
+// not silently receive a page computed against a smaller, unproven charge
+// set. Calendar and bill sources both stay complete here so the earlier
+// "!calendarComplete || !billsComplete" branch does not short-circuit first.
+func TestOutlookServiceRejectsCursorReplayWithIncompleteAgreementCharges(t *testing.T) {
+	ctx, _ := newTestDBWithSpace(t, testUserID)
+	chargeSource := &outlookAgreementChargeSource{page: calendariusmodels.FinancialAgreementChargePage{SnapshotConsistent: false, IncompleteReason: "query_limit"}}
+	service := OutlookService{FinancialCommitments: &outlookOccurrenceSource{}, FinancialAgreementCharges: chargeSource, Bills: &outlookBillSource{}, FinancialRenewals: outlookRenewalSource{}}
+	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10, Cursor: "replay-cursor"}
+	if _, err := service.Get(userCtx(ctx, testUserID), request); !errors.Is(err, ErrInvalidOutlookRequest) {
+		t.Fatalf("cursor replay against incomplete agreement charges error = %v", err)
+	}
+}
+
+// TestOutlookServiceSurfacesSourceEffectProjectionFailure forces the
+// projectSourceEffects seam to fail so the wrapping "project owner financial
+// effects" error path in Get runs for real, the same way a defective
+// projection library would surface to a caller instead of silently
+// swallowing the underlying commitments/bills mismatch.
+func TestOutlookServiceSurfacesSourceEffectProjectionFailure(t *testing.T) {
+	ctx, _ := newTestDBWithSpace(t, testUserID)
+	old := projectSourceEffects
+	t.Cleanup(func() { projectSourceEffects = old })
+	boom := errors.New("source effect projection failed")
+	projectSourceEffects = func([]calendariusmodels.FinancialOccurrenceCandidate, []contract4splitus.BillV1) (projection4budgetus.SourceProjection, error) {
+		return projection4budgetus.SourceProjection{}, boom
+	}
+	service := OutlookService{FinancialCommitments: &outlookOccurrenceSource{}, Bills: &outlookBillSource{}, FinancialRenewals: outlookRenewalSource{}}
+	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10}
+	if _, err := service.Get(userCtx(ctx, testUserID), request); !errors.Is(err, boom) {
+		t.Fatalf("project source effects error = %v", err)
+	}
+}
+
+// TestOutlookServiceSurfacesCombineExpectedOutlookFailure forces the
+// combineExpectedOutlook seam to fail after a fully complete owner pipeline,
+// so Get's final "combine expected outlook" wrapping error path runs for
+// real rather than only being reachable through an aggregate-overflow input
+// that a different test already exercises for a different combinator.
+func TestOutlookServiceSurfacesCombineExpectedOutlookFailure(t *testing.T) {
+	ctx, _ := newTestDBWithSpace(t, testUserID)
+	old := combineExpectedOutlook
+	t.Cleanup(func() { combineExpectedOutlook = old })
+	boom := errors.New("combine expected outlook failed")
+	combineExpectedOutlook = func([]projection4budgetus.ManualCurrencyOutlook, []projection4budgetus.CurrencySourceTotals, bool, bool) ([]projection4budgetus.CombinedExpectedCurrencyOutlook, error) {
+		return nil, boom
+	}
+	service := OutlookService{FinancialCommitments: &outlookOccurrenceSource{}, Bills: &outlookBillSource{}, FinancialRenewals: outlookRenewalSource{}}
+	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10}
+	if _, err := service.Get(userCtx(ctx, testUserID), request); !errors.Is(err, boom) {
+		t.Fatalf("combine expected outlook error = %v", err)
+	}
+}
+
+// TestLegacyFactsOutsideAgreementCoverageSkipsScopelessCoverageRows verifies
+// an owner-issued coverage row that carries no EnrollmentScope (a
+// not-yet-decided or malformed row) is simply ignored rather than treated as
+// authority to suppress the legacy catalog fact for that happening. Suppressing
+// on a nil scope would invent coverage the owner never actually issued.
+func TestLegacyFactsOutsideAgreementCoverageSkipsScopelessCoverageRows(t *testing.T) {
+	fact := calendariusmodels.FinancialCommitmentFact{SpaceID: "family", HappeningID: "music"}
+	scopeless := calendariusmodels.FinancialAgreementCoverageFact{OwnerSpaceID: "family", HappeningID: "music", EnrollmentScope: nil}
+	remaining, diagnostics := legacyFactsOutsideAgreementCoverage([]calendariusmodels.FinancialCommitmentFact{fact}, []calendariusmodels.FinancialAgreementCoverageFact{scopeless})
+	if len(remaining) != 1 || len(diagnostics) != 0 {
+		t.Fatalf("scopeless coverage row wrongly suppressed legacy fact: remaining=%+v diagnostics=%+v", remaining, diagnostics)
+	}
+}
+
+// TestLegacyFactSubjectsCollectsAssetAndOccurrenceContactSubjects verifies
+// legacyFactSubjects gathers subjects from every source a legacy fact can
+// carry them on: fact-level AssetIDs, fact-level ContactLinks, and the
+// per-occurrence ContactLinks nested under Occurrences. The occurrence-level
+// contacts matter because an owner can attribute a participant to one
+// specific occurrence without naming them on the fact as a whole.
+func TestLegacyFactSubjectsCollectsAssetAndOccurrenceContactSubjects(t *testing.T) {
+	fact := calendariusmodels.FinancialCommitmentFact{
+		AssetIDs:     []string{"asset-1"},
+		ContactLinks: []calendariusmodels.FinancialCommitmentContactLink{{ContactID: "fact-contact"}},
+		Occurrences: []calendariusmodels.FinancialCommitmentOccurrenceFact{
+			{OccurrenceID: "o1", ContactLinks: []calendariusmodels.FinancialCommitmentContactLink{{ContactID: "occurrence-contact"}}},
+		},
+	}
+	subjects := legacyFactSubjects(fact)
+	want := map[string]struct{}{
+		calendariusmodels.FinancialEnrollmentSubjectAssetus + "\x00" + "asset-1":              {},
+		calendariusmodels.FinancialEnrollmentSubjectContactus + "\x00" + "fact-contact":       {},
+		calendariusmodels.FinancialEnrollmentSubjectContactus + "\x00" + "occurrence-contact": {},
+	}
+	if !reflect.DeepEqual(subjects, want) {
+		t.Fatalf("legacyFactSubjects = %+v, want %+v", subjects, want)
+	}
+}
+
+// TestLoadAgreementChargesRejectsSnapshotAndLimitViolations exercises the
+// remaining owner-integrity guards inside loadAgreementCharges directly,
+// bypassing Get: a later page whose Coverages diverge from the first page
+// under an unchanged snapshot digest, a charge page that would blow the
+// bounded-record budget, a coverage row misattributed to a foreign reporting
+// Space, and a repeated pagination cursor. Each is a distinct owner-authority
+// failure a provider could genuinely produce, so each gets its own reason.
+func TestLoadAgreementChargesRejectsSnapshotAndLimitViolations(t *testing.T) {
+	request := dto4budgetus.OutlookRequest{SpaceID: testSpaceID, FromMonthISO: "2026-09", Months: 1, PageSize: 10}
+
+	t.Run("coverage changes under the same snapshot digest", func(t *testing.T) {
+		chargeA := facadeAgreementCharge(calendariusmodels.FinancialChargeDirectionExpense, 100)
+		chargeA.ChargeID = "digest-a"
+		chargeB := facadeAgreementCharge(calendariusmodels.FinancialChargeDirectionExpense, 100)
+		chargeB.ChargeID = "digest-b"
+		covA := facadeAgreementCoverage(chargeA)
+		covB := facadeAgreementCoverage(chargeA)
+		covB.EffectiveFromISO = "2026-10-01"
+		source := &outlookAgreementChargeSource{pages: []calendariusmodels.FinancialAgreementChargePage{
+			{Charges: []calendariusmodels.FinancialAgreementChargeFact{chargeA}, Coverages: []calendariusmodels.FinancialAgreementCoverageFact{covA}, SnapshotConsistent: true, SnapshotDigest: "same-digest", HasMore: true, NextCursor: "page-2"},
+			{Charges: []calendariusmodels.FinancialAgreementChargeFact{chargeB}, Coverages: []calendariusmodels.FinancialAgreementCoverageFact{covB}, SnapshotConsistent: true, SnapshotDigest: "same-digest"},
+		}}
+		if _, _, complete, reason := (OutlookService{FinancialAgreementCharges: source}).loadAgreementCharges(context.Background(), testUserID, request); complete || reason != "invalid_owner_record" {
+			t.Fatalf("diverging coverage under stable digest = complete=%v reason=%q", complete, reason)
+		}
+	})
+
+	t.Run("charge budget exceeded across pages", func(t *testing.T) {
+		oldLimit := outlookOwnerRecordLimit
+		outlookOwnerRecordLimit = 1
+		t.Cleanup(func() { outlookOwnerRecordLimit = oldLimit })
+		chargeA := facadeAgreementCharge(calendariusmodels.FinancialChargeDirectionExpense, 100)
+		chargeA.ChargeID = "budget-a"
+		chargeB := facadeAgreementCharge(calendariusmodels.FinancialChargeDirectionExpense, 100)
+		chargeB.ChargeID = "budget-b"
+		source := &outlookAgreementChargeSource{pages: []calendariusmodels.FinancialAgreementChargePage{
+			{Charges: []calendariusmodels.FinancialAgreementChargeFact{chargeA}, SnapshotConsistent: true, SnapshotDigest: "budget", HasMore: true, NextCursor: "page-2"},
+			{Charges: []calendariusmodels.FinancialAgreementChargeFact{chargeB}, SnapshotConsistent: true, SnapshotDigest: "budget"},
+		}}
+		if _, _, complete, reason := (OutlookService{FinancialAgreementCharges: source}).loadAgreementCharges(context.Background(), testUserID, request); complete || reason != "record_limit" {
+			t.Fatalf("charge budget overflow = complete=%v reason=%q", complete, reason)
+		}
+	})
+
+	t.Run("coverage attributed to a foreign reporting Space", func(t *testing.T) {
+		charge := facadeAgreementCharge(calendariusmodels.FinancialChargeDirectionExpense, 100)
+		foreignCoverage := facadeAgreementCoverage(charge)
+		foreignCoverage.ReportingSpaceID = "another-space"
+		source := &outlookAgreementChargeSource{page: calendariusmodels.FinancialAgreementChargePage{Charges: []calendariusmodels.FinancialAgreementChargeFact{charge}, Coverages: []calendariusmodels.FinancialAgreementCoverageFact{foreignCoverage}, SnapshotConsistent: true, SnapshotDigest: "foreign-coverage"}}
+		if _, _, complete, reason := (OutlookService{FinancialAgreementCharges: source}).loadAgreementCharges(context.Background(), testUserID, request); complete || reason != "invalid_owner_record" {
+			t.Fatalf("foreign coverage reporting Space = complete=%v reason=%q", complete, reason)
+		}
+	})
+
+	t.Run("repeated pagination cursor", func(t *testing.T) {
+		chargeA := facadeAgreementCharge(calendariusmodels.FinancialChargeDirectionExpense, 100)
+		chargeA.ChargeID = "loop-a"
+		chargeB := facadeAgreementCharge(calendariusmodels.FinancialChargeDirectionExpense, 100)
+		chargeB.ChargeID = "loop-b"
+		source := &outlookAgreementChargeSource{pages: []calendariusmodels.FinancialAgreementChargePage{
+			{Charges: []calendariusmodels.FinancialAgreementChargeFact{chargeA}, SnapshotConsistent: true, SnapshotDigest: "loop", HasMore: true, NextCursor: "repeat"},
+			{Charges: []calendariusmodels.FinancialAgreementChargeFact{chargeB}, SnapshotConsistent: true, SnapshotDigest: "loop", HasMore: true, NextCursor: "repeat"},
+		}}
+		if _, _, complete, reason := (OutlookService{FinancialAgreementCharges: source}).loadAgreementCharges(context.Background(), testUserID, request); complete || reason != "invalid_owner_cursor" {
+			t.Fatalf("repeated cursor = complete=%v reason=%q", complete, reason)
+		}
+	})
+}

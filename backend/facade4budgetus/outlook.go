@@ -36,6 +36,8 @@ var applyHappeningOverrides = projection4budgetus.ApplyHappeningOverrides
 var addAssetRenewals = projection4budgetus.AddAssetRenewals
 var pageSourceProjection = projection4budgetus.PageSourceProjection
 var loadOutlookOverridesForService = loadOutlookOverrides
+var projectSourceEffects = projection4budgetus.ProjectSourceEffects
+var combineExpectedOutlook = projection4budgetus.CombineExpectedOutlook
 
 var ErrInvalidOutlookRequest = errors.New("invalid Budgetus outlook request")
 var errAmbiguousBillPeriod = errors.New("utility bill spans multiple calendar months")
@@ -126,7 +128,7 @@ func (s OutlookService) Get(ctx facade.ContextWithUser, request dto4budgetus.Out
 	if err != nil {
 		return dto4budgetus.OutlookResponse{}, fmt.Errorf("match Splitus bills to owner financial agreement charges: %w", err)
 	}
-	projection, err := projection4budgetus.ProjectSourceEffects(candidates, legacyBills)
+	projection, err := projectSourceEffects(candidates, legacyBills)
 	if err != nil {
 		return dto4budgetus.OutlookResponse{}, fmt.Errorf("project owner financial effects: %w", err)
 	}
@@ -171,7 +173,7 @@ func (s OutlookService) Get(ctx facade.ContextWithUser, request dto4budgetus.Out
 	response.SourceOutlook.SourceStatuses = append(response.SourceOutlook.SourceStatuses, reconciliationStatus)
 	populateSourceStatusContracts(response.SourceOutlook.SourceStatuses, request)
 	response.SourceOutlook.ByCurrency = projection.Totals
-	response.CombinedExpected, err = projection4budgetus.CombineExpectedOutlook(response.ManualOutlook, projection.Totals, manualComplete, len(projection.IncompleteReasons) == 0)
+	response.CombinedExpected, err = combineExpectedOutlook(response.ManualOutlook, projection.Totals, manualComplete, len(projection.IncompleteReasons) == 0)
 	if err != nil {
 		return dto4budgetus.OutlookResponse{}, fmt.Errorf("combine expected outlook: %w", err)
 	}
