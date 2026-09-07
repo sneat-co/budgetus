@@ -73,6 +73,24 @@ type BudgetOverrideDbo struct {
 	UpdatedBy string `json:"updatedBy" firestore:"updatedBy"`
 }
 
+// BudgetOverrideAuditHeadDbo retains the monotonically increasing revision
+// after the live override is deleted, so recreating it cannot overwrite its
+// earlier history. It lives outside the collection queried for live overrides.
+type BudgetOverrideAuditHeadDbo struct {
+	Revision int64 `json:"revision" firestore:"revision"`
+}
+
+// BudgetOverrideRevisionDbo is an immutable before/after record. A nil Before
+// means create; a nil After means delete.
+type BudgetOverrideRevisionDbo struct {
+	Revision int64              `json:"revision" firestore:"revision"`
+	Before   *BudgetOverrideDbo `json:"before,omitempty" firestore:"before,omitempty"`
+	After    *BudgetOverrideDbo `json:"after,omitempty" firestore:"after,omitempty"`
+	Actor    string             `json:"actor" firestore:"actor"`
+	At       time.Time          `json:"at" firestore:"at"`
+	Reason   string             `json:"reason,omitempty" firestore:"reason,omitempty"`
+}
+
 // Validate returns an error if the override is not valid.
 func (v *BudgetOverrideDbo) Validate() error {
 	if v.TargetAmountMinor < 0 {

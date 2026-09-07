@@ -1,0 +1,475 @@
+@for (combined of outlook().combinedExpected ?? []; track combined.currency) {
+  <ion-card>
+    <ion-card-header>
+      <ion-card-title>{{ combined.currency }} known expected</ion-card-title>
+      <ion-card-subtitle>Manually recorded and connected expected items</ion-card-subtitle>
+    </ion-card-header>
+    <ion-list>
+      <ion-item><ion-label>Expected income</ion-label><ion-note slot="end">@if (combined.incomeMinor !== undefined) { {{ combined.incomeMinor | decimal64p2 | currency: combined.currency }} } @else { Unavailable }</ion-note></ion-item>
+      <ion-item><ion-label>Expected commitments</ion-label><ion-note slot="end">@if (combined.commitmentsMinor !== undefined) { {{ combined.commitmentsMinor | decimal64p2 | currency: combined.currency }} } @else { Unavailable }</ion-note></ion-item>
+      <ion-item><ion-label>Expected position</ion-label><ion-note slot="end">@if (combined.positionMinor !== undefined) { {{ combined.positionMinor | decimal64p2 | currency: combined.currency }} } @else { Unavailable }</ion-note></ion-item>
+    </ion-list>
+    @if (combined.matchingStatus === 'not_available') {
+      <ion-card-content>Some manually recorded items may describe the same income or commitments shown from connected records.</ion-card-content>
+    }
+  </ion-card>
+}
+
+@for (status of outlook().sourceOutlook.sourceStatuses; track status.sourceID) {
+  @if (status.sourceID !== 'budgetus_entries' && status.state !== 'complete') {
+    <ion-card color="warning">
+      <ion-card-header>
+        <ion-card-title>Some information could not be loaded</ion-card-title>
+      </ion-card-header>
+      <ion-card-content>
+        Some known commitments may be missing for
+        {{ status.queryWindow.fromMonthISO }} across
+        {{ status.queryWindow.months }} month(s). Refresh this page. If the
+        message remains, review the connected source records.
+        @for (reason of status.reasons; track reason.code) {
+          <p>{{ sourceReasonMessage(reason) }}</p>
+        }
+      </ion-card-content>
+    </ion-card>
+  }
+}
+
+@for (currency of outlook().sourceOutlook.byCurrency; track currency.currency) {
+  <ion-card>
+    <ion-card-header>
+      <ion-card-title>{{ currency.currency }} known commitments</ion-card-title>
+      <ion-card-subtitle>
+        Known commitments for {{ outlook().fromMonthISO }} across
+        {{ outlook().months }} month(s)
+      </ion-card-subtitle>
+    </ion-card-header>
+    <ion-list>
+      <ion-item>
+        <ion-label>Known expected</ion-label>
+        <ion-note slot="end">
+          @if (currency.knownExpectedMinor !== undefined) {
+            {{
+              currency.knownExpectedMinor
+                | decimal64p2
+                | currency: currency.currency
+            }}
+          } @else {
+            Unavailable
+          }
+        </ion-note>
+      </ion-item>
+      <ion-item>
+        <ion-label>Recorded actual</ion-label>
+        <ion-note slot="end">
+          @if (currency.recordedActualMinor !== undefined) {
+            {{
+              currency.recordedActualMinor
+                | decimal64p2
+                | currency: currency.currency
+            }}
+          } @else {
+            Unavailable
+          }
+        </ion-note>
+      </ion-item>
+      <ion-item>
+        <ion-label>Effective known cost</ion-label>
+        <ion-note slot="end">
+          @if (currency.effectiveExpenseMinor !== undefined) {
+            {{
+              currency.effectiveExpenseMinor
+                | decimal64p2
+                | currency: currency.currency
+            }}
+          } @else {
+            Unavailable while matching is incomplete
+          }
+        </ion-note>
+      </ion-item>
+      <ion-item>
+        <ion-label>Known expected income</ion-label>
+        <ion-note slot="end">
+          @if (currency.knownExpectedIncomeMinor !== undefined) {
+            {{ currency.knownExpectedIncomeMinor | decimal64p2 | currency: currency.currency }}
+          } @else {
+            Unavailable
+          }
+        </ion-note>
+      </ion-item>
+      <ion-item>
+        <ion-label>Recorded income</ion-label>
+        <ion-note slot="end">
+          @if (currency.recordedActualIncomeMinor !== undefined) {
+            {{ currency.recordedActualIncomeMinor | decimal64p2 | currency: currency.currency }}
+          } @else {
+            Unavailable
+          }
+        </ion-note>
+      </ion-item>
+      <ion-item>
+        <ion-label>Effective known income</ion-label>
+        <ion-note slot="end">
+          @if (currency.effectiveIncomeMinor !== undefined) {
+            {{ currency.effectiveIncomeMinor | decimal64p2 | currency: currency.currency }}
+          } @else {
+            Unavailable while matching is incomplete
+          }
+        </ion-note>
+      </ion-item>
+      @if (currency.regularMonthlyMinor !== undefined) {
+        <ion-item>
+          <ion-label>Regular monthly commitments</ion-label>
+          <ion-note slot="end">{{
+            currency.regularMonthlyMinor
+              | decimal64p2
+              | currency: currency.currency
+          }}</ion-note>
+        </ion-item>
+      }
+      @for (month of currency.months; track month.monthISO) {
+        <ion-item>
+          <ion-label>{{ month.monthISO }} known cost</ion-label>
+          <ion-note slot="end">
+            @if (month.effectiveExpenseMinor !== undefined) {
+              {{
+                month.effectiveExpenseMinor
+                  | decimal64p2
+                  | currency: currency.currency
+              }}
+            } @else {
+              Incomplete
+            }
+          </ion-note>
+        </ion-item>
+        <ion-item>
+          <ion-label>{{ month.monthISO }} known income</ion-label>
+          <ion-note slot="end">
+            @if (month.effectiveIncomeMinor !== undefined) {
+              {{ month.effectiveIncomeMinor | decimal64p2 | currency: currency.currency }}
+            } @else {
+              Incomplete
+            }
+          </ion-note>
+        </ion-item>
+      }
+    </ion-list>
+  </ion-card>
+
+  @if (currency.contacts.length || currency.assets.length) {
+    <ion-card>
+      <ion-card-header>
+        <ion-card-title>Attribution</ion-card-title>
+        <ion-card-subtitle>
+          Categories, people and assets are independent dimensions
+        </ion-card-subtitle>
+      </ion-card-header>
+      <ion-list>
+        @for (contact of currency.contacts; track contact.id) {
+          <ion-item>
+            <ion-label>Person · {{ name(contact, contactNames()) }}</ion-label>
+            <ion-note slot="end">
+              @if (contact.effectiveExpenseMinor !== undefined) {
+                {{
+                  contact.effectiveExpenseMinor
+                    | decimal64p2
+                    | currency: currency.currency
+                }}
+              } @else {
+                Incomplete
+              }
+            </ion-note>
+          </ion-item>
+          <ion-item>
+            <ion-label>Person income · {{ name(contact, contactNames()) }}</ion-label>
+            <ion-note slot="end">
+              @if (contact.effectiveIncomeMinor !== undefined) {
+                {{ contact.effectiveIncomeMinor | decimal64p2 | currency: currency.currency }}
+              } @else {
+                Incomplete
+              }
+            </ion-note>
+          </ion-item>
+        }
+        @for (asset of currency.assets; track asset.id) {
+          <ion-item>
+            <ion-label>Asset · {{ name(asset, assetNames()) }}</ion-label>
+            <ion-note slot="end">
+              @if (asset.effectiveExpenseMinor !== undefined) {
+                {{
+                  asset.effectiveExpenseMinor
+                    | decimal64p2
+                    | currency: currency.currency
+                }}
+              } @else {
+                Incomplete
+              }
+            </ion-note>
+          </ion-item>
+          <ion-item>
+            <ion-label>Asset income · {{ name(asset, assetNames()) }}</ion-label>
+            <ion-note slot="end">
+              @if (asset.effectiveIncomeMinor !== undefined) {
+                {{ asset.effectiveIncomeMinor | decimal64p2 | currency: currency.currency }}
+              } @else {
+                Incomplete
+              }
+            </ion-note>
+          </ion-item>
+        }
+      </ion-list>
+    </ion-card>
+  }
+}
+
+@if (outlook().sourceOutlook.actualBills.length) {
+  <ion-card>
+    <ion-card-header>
+      <ion-card-title>Recorded shared bills</ion-card-title>
+      <ion-card-subtitle>
+        Repayments settle obligations and are not counted as income
+      </ion-card-subtitle>
+    </ion-card-header>
+    <ion-list>
+      @for (bill of outlook().sourceOutlook.actualBills; track bill.effectID) {
+        <ion-item-group>
+          <ion-item-divider>
+            <ion-label>{{
+              isMasked(bill) ? 'Hidden surprise' : bill.title
+            }}</ion-label>
+            @if (isMasked(bill)) {
+              <ion-badge slot="end">Hidden</ion-badge>
+            } @else if (effectAmount(bill) !== undefined && bill.currency) {
+              <ion-badge slot="end">{{
+                effectAmount(bill) | decimal64p2 | currency: bill.currency
+              }}</ion-badge>
+            }
+          </ion-item-divider>
+          <ion-item>
+            <ion-label>
+              Matching: {{ bill.resolution }}
+              @if (bill.capturedExpectedMinor !== undefined) {
+                <p>
+                  Expected when recorded:
+                  {{
+                    bill.capturedExpectedMinor
+                      | decimal64p2
+                      | currency: bill.currency
+                  }}
+                  @if (bill.varianceMinor !== undefined) {
+                    · variance
+                    {{
+                      bill.varianceMinor | decimal64p2 | currency: bill.currency
+                    }}
+                  }
+                </p>
+              }
+              @if (bill.currentVarianceMinor !== undefined) {
+                <p>
+                  Variance from the current expected amount:
+                  {{
+                    bill.currentVarianceMinor
+                      | decimal64p2
+                      | currency: bill.currency
+                  }}
+                </p>
+              }
+              @if (bill.sourceAttributionBasis === 'current_owner_fallback') {
+                <p>
+                  Current source links are a fallback; historic expected
+                  attribution is incomplete.
+                </p>
+              }
+            </ion-label>
+          </ion-item>
+          @for (share of bill.contactShares ?? []; track share.id) {
+            <ion-item>
+              <ion-label>
+                Share · {{ contactNames()[share.id] || share.id }}
+              </ion-label>
+              <ion-note slot="end">{{
+                share.amountMinor | decimal64p2 | currency: bill.currency
+              }}</ion-note>
+            </ion-item>
+          }
+          @for (payment of bill.contactPayments ?? []; track payment.id) {
+            <ion-item>
+              <ion-label>
+                Paid · {{ contactNames()[payment.id] || payment.id }}
+              </ion-label>
+              <ion-note slot="end">{{
+                payment.amountMinor | decimal64p2 | currency: bill.currency
+              }}</ion-note>
+            </ion-item>
+          }
+          @for (asset of bill.assetShares ?? []; track asset.id) {
+            <ion-item>
+              <ion-label>
+                Asset · {{ assetNames()[asset.id] || asset.id }}
+              </ion-label>
+              <ion-note slot="end">{{
+                asset.amountMinor | decimal64p2 | currency: bill.currency
+              }}</ion-note>
+            </ion-item>
+          }
+          @for (
+            obligation of bill.debtus?.obligations ?? [];
+            track obligation.lineID
+          ) {
+            <ion-item>
+              <ion-label>
+                {{ contactNames()[obligation.debtorContactID] || obligation.debtorContactID }} owes
+                {{ contactNames()[obligation.creditorContactID] || obligation.creditorContactID }}
+                <p>
+                  Original {{ obligation.principalAmount }}
+                  {{ obligation.currency }} · outstanding
+                  {{ obligation.outstandingAmount }} {{ obligation.currency }}
+                </p>
+                @if (obligation.status === 'settled') {
+                  <p>
+                    Settled. Repayment cleared this receivable and is not new income.
+                  </p>
+                }
+              </ion-label>
+            </ion-item>
+          }
+        </ion-item-group>
+      }
+    </ion-list>
+  </ion-card>
+}
+
+@if (outlook().sourceOutlook.topExpenses.length) {
+  <ion-card>
+    <ion-card-header>
+      <ion-card-title>Largest known costs</ion-card-title>
+      <ion-card-subtitle>
+        Ranked by the server within each currency; currencies are not compared
+      </ion-card-subtitle>
+    </ion-card-header>
+    <ion-list>
+      @for (
+        effect of outlook().sourceOutlook.topExpenses;
+        track effect.effectID
+      ) {
+        <ion-item>
+          <ion-label>
+            {{ isMasked(effect) ? 'Hidden surprise' : effect.title }}
+            <p>{{ effect.periodStartDate }} to {{ effect.periodEndDate }}</p>
+          </ion-label>
+          @if (isMasked(effect)) {
+            <ion-note slot="end">Hidden</ion-note>
+          } @else if (effectAmount(effect) !== undefined && effect.currency) {
+            <ion-note slot="end">{{
+              effectAmount(effect) | decimal64p2 | currency: effect.currency
+            }}</ion-note>
+          }
+        </ion-item>
+      }
+    </ion-list>
+  </ion-card>
+}
+
+@if (outlook().details.items.length) {
+  <ion-card>
+    <ion-card-header>
+      <ion-card-title>What's included</ion-card-title>
+      <ion-card-subtitle>Where each known amount comes from</ion-card-subtitle>
+    </ion-card-header>
+    <ion-list>
+      @for (effect of outlook().details.items; track effect.effectID) {
+        <ion-item
+          [button]="hasSourcePage(effect)"
+          [detail]="hasSourcePage(effect)"
+          (click)="hasSourcePage(effect) && openSource.emit(effect)"
+        >
+          <ion-label>
+            {{ isMasked(effect) ? 'Hidden surprise' : effect.title }}
+            <p>
+              {{ effect.kind }} · {{ effect.periodStartDate }} to
+              {{ effect.periodEndDate }} · from
+              {{ effect.owner.extensionID }}
+            </p>
+            @if (effect.override?.currentTargetMinor !== undefined) {
+              <p>Uses your current Budgetus target.</p>
+            }
+            @if (effect.sourceAttributionBasis === 'current_owner_fallback') {
+              <p>
+                Current source links are shown as a fallback; historic
+                attribution is incomplete.
+              </p>
+            }
+            @if (effect.occurrenceProvenance; as provenance) {
+              <p>
+                Across this {{ outlook().months }} month outlook window:
+                {{ provenance.scheduledCount }} scheduled occurrences ×
+                price quantity {{ provenance.priceQuantity }}.
+              </p>
+              @if (provenance.adjustedCount) {
+                <p>
+                  {{ provenance.adjustedCount }} date
+                  {{ provenance.adjustedCount === 1 ? 'adjustment' : 'adjustments' }}.
+                </p>
+              }
+              @if (provenance.canceledCount) {
+                <p>
+                  {{ provenance.canceledCount }} marked canceled; whether the
+                  fee changes is unknown, so no saving is assumed.
+                </p>
+              }
+              @if (provenance.status === 'incomplete') {
+                <p>
+                  Some occurrence details are incomplete, so this explanation
+                  may omit scheduled or adjusted dates.
+                </p>
+              }
+            }
+          </ion-label>
+          @if (isMasked(effect)) {
+            <ion-note slot="end">Hidden</ion-note>
+          } @else if (effectAmount(effect) !== undefined && effect.currency) {
+            <ion-note slot="end">{{
+              effectAmount(effect) | decimal64p2 | currency: effect.currency
+            }}</ion-note>
+          } @else {
+            <ion-note slot="end">Not counted</ion-note>
+          }
+          @if (canAdjustTarget(effect)) {
+            <ion-button
+              fill="clear"
+              slot="end"
+              (click)="$event.stopPropagation(); editEffect.emit(effect)"
+              >Adjust target</ion-button
+            >
+          } @else if (effect.override?.editable) {
+            <ion-note slot="end"
+              >Target adjustment unavailable:
+              {{ targetUnavailableReason(effect) }}</ion-note
+            >
+          }
+        </ion-item>
+      }
+      @if (outlook().details.nextCursor) {
+        <ion-item color="warning">
+          <ion-label>
+            More items are available. Totals above include all known items in
+            this period.
+          </ion-label>
+        </ion-item>
+      }
+    </ion-list>
+  </ion-card>
+}
+
+@if (
+  !outlook().sourceOutlook.byCurrency.length &&
+  !outlook().sourceOutlook.actualBills.length
+) {
+  <ion-card>
+    <ion-card-content>
+      <ion-text color="medium">
+        No known commitments were found for this period. If some information
+        could not be loaded, the totals above remain unavailable.
+      </ion-text>
+    </ion-card-content>
+  </ion-card>
+}

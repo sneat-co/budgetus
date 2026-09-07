@@ -7,16 +7,17 @@ format: https://specscore.md/features-index-specification
 Feature specifications for **budgetus** — the Sneat extension that turns a
 space's real commitments into a budget.
 
-Budgetus deliberately depends on neither assetus nor calendarius. It defines a
-data-source seam (`BudgetusDataSource`) and a set of source shapes; the host app
-maps its own records into them. The projection maths and the UI live here, the
-wiring to real records lives in the host.
+Budgetus composes Space-owned financial facts through backend owner facades.
+Calendarius, Assetus, Splitus and Debtus retain their own records; the Budgetus
+backend performs the projection and returns complete or explicitly unavailable
+summaries. Clients render those summaries and never recreate the financial
+rules.
 
 ## Index
 
 | Feature | Status | Description |
 |---------|--------|-------------|
-| [Budget projection](budget-projection/README.md) | Implementing | Turns paid happenings and asset renewals into a real budget. |
+| [Budget projection](budget-projection/README.md) | Implementing | Budgetus gives a Space a useful view of known income, commitments, recorded spending, and likely exposure without requiring members to record every purchase. The picture grows from manual Budgetus entries and facts already owned by Calendarius, Assetus, Splitus, and Debtus. |
 | [Budget overrides](budget-overrides/README.md) | Implementing | Member-set target amounts on budget lines, stored per space. |
 
 ## Open Questions

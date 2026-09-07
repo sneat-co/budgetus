@@ -11,3 +11,11 @@ package const4budgetus
 // members a recursive read under /spaces/{spaceID}, so the frontend reads this
 // collection directly and writes go over HTTP.
 const OverridesCollection = "overrides"
+
+const (
+	EntriesCollection           = "entries"
+	RevisionsCollection         = "revisions"
+	OperationsCollection        = "operations"
+	OverrideAuditCollection     = "overrideAudit"
+	OverrideRevisionsCollection = "revisions"
+)

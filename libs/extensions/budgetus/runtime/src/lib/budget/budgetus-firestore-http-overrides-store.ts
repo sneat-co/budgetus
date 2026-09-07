@@ -1,5 +1,4 @@
 import { Injectable, Injector, inject } from '@angular/core';
-import { Firestore as AngularFirestore } from 'firebase/firestore';
 import { SneatApiService } from '@sneat/api';
 import { IIdAndBriefAndDbo } from '@sneat/core';
 import { IBudgetOverridePatch } from '@sneat/extension-budgetus-contract';
@@ -138,7 +137,6 @@ export class FirestoreHttpOverridesStore extends BudgetusOverridesStore {
         this.injector,
         'budgetus',
         'overrides',
-        this.injector.get(AngularFirestore),
         this.api,
       );
     }

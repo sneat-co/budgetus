@@ -7,258 +7,480 @@ status: Implementing
 
 > [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/budgetus/spec/features/budget-projection?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/budgetus/spec/features/budget-projection?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/budgetus/spec/features/budget-projection?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/budgetus/spec/features/budget-projection?op=request-change) |
 **Status:** Implementing
-**Date:** 2026-09-01
+**Date:** 2026-09-06
 **Owner:** alex
 **Source Ideas:** —
 
 ## Summary
 
-Turns paid happenings and asset renewals into a real budget.
+Budgetus gives a Space a useful view of known income, commitments, recorded
+spending, and likely exposure without requiring members to record every
+purchase. The picture grows from manual Budgetus entries and facts already
+owned by Calendarius, Assetus, Splitus, and Debtus.
 
-Expense-flagged happening prices and asset renewals become per-currency,
-per-month and per-member budget lines. This document records the three rules the
-rest of the extension depends on and must not diverge from: the **cost model**,
-**line identity**, and **units**.
+Budgetus reads those facts through owner facades and produces one
+server-authored outlook. It does not copy their schedules or ledgers. The
+result remains useful with partial information and never claims to be a bank
+balance or a complete account of spending.
 
-Implemented in
-`libs/extensions/budgetus/runtime/src/lib/budget/budget-projection.ts`.
+## End-to-end journey
 
-## Problem
+1. A member records salary and mortgage and immediately sees known expected
+   income and expense, separated by currency.
+2. Paid activities and renewals already managed by the Space add expected
+   commitments with links back to their owning records.
+3. A Splitus bill records the actual payment for a known commitment. Budgetus
+   matches its immutable source identity and uses the actual amount for that
+   economic period rather than adding expected and actual together.
+4. Debtus records another party's repayment. The receivable falls to zero;
+   Budgetus keeps the original economic expense and adds no income.
+5. When any source is incomplete, valid independent details remain visible but
+   affected totals are unavailable and the UI says information may be missing.
 
-A paid happening carries prices, not a budget. Turning one into the other needs
-decisions that are easy to get quietly wrong, and wrong in money:
+Observable good result: every total comes from the complete server query for
+the requested Space and period. Changing the explanation page size or cursor
+does not change it.
 
-- A price has a **term** (per session, per month, per year) *and* the happening
-  has a **cadence** (weekly, fortnightly). Multiplying the two double-counts: a
-  €60/month swimming lesson on a weekly slot is €60 a month, not €260.
-- A month is not a fixed number of weeks. A per-session price costs more in a
-  five-Tuesday month than a four-Tuesday one.
-- A happening can carry several prices (a drop-in rate *and* a monthly pass), and
-  the user may flag either or both as an expense.
-- Amounts arrive as integer minor units but are typed and read by humans in major
-  units. One conversion in the wrong direction is a 100× error.
-- Not every commitment has an amount, and not every term can honestly be turned
-  into a monthly figure.
+## Ownership and authority
 
-## Behavior
+- Calendarius owns happenings, occurrences, cancellations, price options,
+  selected agreements, and effective intervals.
+- Assetus owns assets and renewal facts.
+- Splitus owns bills, payments, economic shares, and captured source identity.
+- Debtus owns obligations, receivables, and settlement progress.
+- Budgetus owns manual entries, targets, audit revisions, and the composed
+  outlook response.
 
-### Cost model
+All records are Space bounded. The backend authorizes the actor and performs
+recurrence, allocation, reconciliation, arithmetic, completeness, and
+aggregation. Web, mobile, bot, and other clients render the response and may
+sort or group only the visible rows. All money uses integer minor units and no
+total mixes currencies.
 
-For each price with `expenseQuantity >= 1` (the expense flag; a value above 1 is
-treated as a multiplier), where *quantity* is that value:
+### Due financial obligations on the calendar
 
-| `term.unit` | monthly cost | cadence |
-|---|---|---|
-| `single` | `amount x quantity x occurrences in that month` | **drives the cost** |
-| `week` | `amount x quantity x (52/12) / term.length` | ignored |
-| `month` | `amount x quantity / term.length` | ignored |
-| `quarter` | `amount x quantity / (3 x term.length)` | ignored |
-| `year` | `amount x quantity / (12 x term.length)` | ignored |
-| `day`, `hour`, `minute`, `second`, or an unknown unit | **excluded** — shown with its real term, never summed | ignored |
+An issued unpaid bill or invoice is a payable or receivable owned by Debtus. It
+is distinct from an expected bill or commitment whose invoice has not been
+issued, and from the existing Splitus bill, which records an actual payment and
+its economic shares. Debtus remains authoritative for principal, partial
+settlement, outstanding balance, status, and every financial transition.
 
-Term multiplication is **never** combined with occurrence expansion. `single` is
-the only term whose cost genuinely scales with how often the thing happens, and
-so the only one that reads occurrence dates.
+When an obligation has a due date, Debtus can create and maintain a generic
+linked Calendarius happening so the date appears in the calendar and todo
+views. Calendarius does not import Debtus models or learn financial semantics.
+The Calendar-owned happening contains a generic owner link, stable source,
+obligation and installment identity, and the presentation data needed to
+navigate back to the obligation. It carries no price and does not copy the
+amount, currency, balance, or settlement state, so Budgetus cannot count it as
+another financial effect. The generic link grants no write authority over the
+Debtus record.
 
-Occurrence counts come from **real occurrence dates** supplied by the data
-source, not from extrapolating the cadence — that is what makes a five-session
-month cost more than a four-session one.
+A due date is a date-only calendar fact. It is neither midnight in an inferred
+timezone nor an all-day event with a 24-hour duration. Owner lifecycle commands
+must create, reschedule, and retire the linked happening idempotently through a
+generic backend facade. Completing the todo presentation cannot mark the debt
+paid or bypass Debtus mutation authority; settlement in Debtus drives the
+appropriate linked-happening state. Implementation of this integration is
+pending while the existing generic happening support is verified.
 
-**Which months a price bills in depends on its term**, and the two rules are not
-the same:
+A normal Listus item with a due date can use the same pattern: the item links to
+one canonical date-only Calendarius happening instead of maintaining a second
+editable due date. Debtus may optionally place an unpaid obligation or
+installment in a selected Listus todo list. This placement is a view of the same
+source obligation, not a requirement that every Debtus obligation pass through
+Listus.
 
-- `single` bills only in the months the happening **actually occurs** in — that
-  is what makes a five-session month cost more than a four-session one.
-- Every other term is a **standing commitment**: you pay per unit of time, so it
-  bills in every month of the window it is in force, whatever the cadence.
+The Debtus-created Listus item and its Calendarius happening carry the same
+stable source, obligation and installment identity. Owner lifecycle commands
+reuse those identities so retries do not create parallel todo items or calendar
+rows. A canonical Calendar happening may link both the Debtus obligation and
+the Listus item; it must not be duplicated once for each extension reference.
 
-Which months a standing commitment is in force comes from its **active range**
-(`activeFromISO`..`activeToISO` on the source item), clipped to the window — so a
-membership that starts in March or ends in September bills exactly those months.
-A one-off bills only in its own month.
+Ordinary Listus items retain their normal active/done behavior. A
+source-managed financial item needs a guarded completion path: checking it in
+Listus may navigate to or invoke a generic owner action, but cannot directly
+confirm payment or independently mark the obligation settled. Debtus confirms
+the financial mutation and then updates the linked Listus and Calendarius
+presentations. Today Listus items have only active/done status and no due-date,
+source-link, uniqueness, or source-managed-completion fields, while the current
+completion facade directly rewrites item status. Those reusable contract and
+completion guards remain implementation work.
 
-When the host supplies no range, the commitment is treated as in force for the
-whole window. The fallback cannot instead be "first to last occurrence month":
-a yearly commitment has exactly ONE occurrence in a twelve-month window, so that
-rule would bill 1/12 of its real cost — the very error this rule exists to
-prevent. The trade-off is that without a range a commitment that has quietly
-ended keeps being billed, so a host that knows the end date should always send
-it.
+## Manual facts
 
-Billing a term price only in months-with-occurrences understates the budget by
-exactly the sparseness of the cadence — an annual membership would show 1/12 of
-its cost, a quarterly one 4/12, and a monthly one billed on the 31st would skip
-the five months that have no 31st.
+A manual entry is income or expense in one of three separate states: planned,
+expected, or actual. An actual entry occurs once. Monthly entries use an
+anchored day of month, clamped to the real month end, within an inclusive date
+range. Contact and asset allocations conserve the amount exactly. Corrections
+retain immutable revisions.
 
-### Rounding
+The three states are not reconciled with each other. Debt settlement is not a
+manual income category: repayment changes a Debtus receivable or payable and
+does not create income or expense.
 
-All arithmetic is in integer minor units; rounding is **half-up**.
+### Combined expected headline
 
-A term-based commitment spanning *k* months carries the same nominal figure in
-every month except the last, which absorbs the remainder, so the months always
-sum **exactly** to the window total. Without this, twelve independently-rounded
-months can drift up to six cents away from the annual figure printed beside them.
+The server combines manual expected facts with source-owned known expected
+facts per currency. It reports expected income, expected commitments, and their
+difference as the expected position. It never includes planned, actual, or
+effective values in this headline.
 
-The "Regular monthly expenses: X/month" headline sums each regular commitment's
-**average** monthly cost, so a per-session price reports a representative month
-rather than whichever month the window happens to start in.
+When manual and connected records both contribute to the same direction and
+currency, matching is unavailable and the response warns that they may overlap.
+Opposite directions cannot describe the same effect: manual salary plus a
+Calendarius class expense does not trigger that warning. An incomplete input or
+unsafe aggregate makes all affected headline amounts unavailable.
 
-### Line identity
+## Source-owned commitments
 
-`happening:{happeningID}:{priceID}:{occurrenceMonthISO}`, built by
-`happeningBudgetLineID()` in the contract.
+Calendarius supplies owner-issued occurrence rows and selected agreement
+charges. Budgetus never recreates recurrence from cadence. Occurrence evidence
+explains scheduled count, quantity, date adjustments, cancellations, and
+financial uncertainty across the requested outlook window.
 
-`priceID` is backend-stable, so a happening with several flagged prices yields
-one stable line per price per month.
+A catalog may offer €15 per lesson or €40 per month. These are alternatives,
+not additive commitments. One option must be selected for an agreement before
+it becomes authoritative; Budgetus never chooses or sums catalog options.
 
-Overrides are **not** keyed by this id. An override key drops the month
-(`happening:{happeningID}:{priceID}`) so one target covers every month a series
-bills in; see [budget-overrides](../budget-overrides/README.md). A line id
-still matches an override exactly, which is how renewals — and overrides saved
-before that decision — keep working.
+Two journeys remain distinct:
 
-Asset renewals use `asset-renewal:{assetID}:{kind}:{dueOn}` — kind and due date
-included so two renewals of the same asset never share an id.
+- **Record an existing agreement** records terms the reporting Space already
+  knows. It can immediately add an expected expense for that Space without
+  claiming another person or Space accepted it.
+- **Bilateral agreement** will record confirmation by the other party. Receiver
+  income appears only in an explicitly authorized Space perspective. This is
+  future work and is not claimed by the current MVP.
 
-Overrides saved before this scheme are **not** carried over. The localStorage key
-is versioned (`budgetus:overrides:v2:{spaceID}`) and the v1 key is never read, so
-there is nothing for a legacy-id lookup to find; the projection deliberately has
-no such fallback rather than dead code that reads like a compatibility path.
-Demo-era happening overrides in particular predate per-price identity and cannot
-be mapped onto a specific price.
+### Coverage is independent of charges
 
-### Units
+An owner-issued coverage fact says which happening or subject scope is governed
+by a verified agreement. Coverage remains authoritative outside the effective
+interval: an ended agreement emits no future charge but its old catalog price
+must not reappear as a phantom expense; a future agreement emits nothing before
+it starts without reviving catalog pricing.
 
-`IMoney.value` is an **integer number of minor units**: €12.34 is `1234`. This
-matches the backend wire form (`money.Amount` / `decimal.Decimal64p2`).
+Whole-happening coverage can govern the whole happening. Subject coverage
+suppresses only facts whose subject identity is fully proven. Partial overlap or
+missing subject proof remains ambiguous and makes the affected total
+unavailable. The existence of one emitted charge never proves wider coverage.
 
-There is exactly one convention. Conversion happens only at the edges:
+Coverage is repeated consistently on each owner page and bound into the source
+snapshot digest. A changed snapshot invalidates later cursors.
 
-- Rendering: `value | decimal64p2 | currency: currency`.
-- The edit modal: seed `÷100`, save `×100` (rounded, because `12.34 * 100` is
-  `1233.9999999999998` in binary floating point).
+## Expected, actual, and reconciliation
 
-### Currency and members
+An agreement charge is an expected economic effect. A Splitus bill is an actual
+payment and allocation. A Debtus record is an obligation and its settlement.
+They are related facts, not interchangeable transactions.
 
-Rollups are segregated **per currency**; amounts are never summed across
-currencies.
+Reconciliation requires the immutable identity captured when the bill was
+accepted: owner Space, agreement, enrollment, charge, occurrence, temporal
+basis, economic period, direction, and invoice eligibility. Matching by title,
+merchant, current amount, or price alone is insufficient.
 
-Costs are attributed to the happening's **payers** (see below). Contact ids
-arriving in the long `contactID@spaceID` form are normalized, so one person never
-lands in two buckets. A cost shared by several payers is split equally, with the
-odd minor units going to the first members by id so the parts sum exactly back to
-the total. A cost with no payers goes to a **Shared** bucket.
+If an accepted bill records expected €120 and actual €100, then the owner later
+corrects the expectation to €130, Budgetus shows:
 
-### Who pays
+- recorded actual €100;
+- expected when recorded €120 and captured variance −€20;
+- current expected €130 and current variance −€30;
+- effective expense €100, never €230.
 
-Being linked to a happening is **not** the same as owing money for it.
-calendarius records why each contact is linked — `rolesOfItem` carries a role
-from its closed vocabulary: `participant` (the default), `teacher`, `organizer`,
-`assistant`.
+The captured amount and attribution remain immutable history. Current owner
+values remain separately visible. Principal repayment, borrowing, receivable
+settlement, and same-Space transfer are neither income nor expense. Payer
+expense and receiver income appear only when supplied by the owner source;
+Budgetus never infers direction from participant roles.
 
-> A €40 guitar lesson with one child **and their teacher** linked to it costs
-> that child €40. Splitting it evenly across everyone linked shows €20 each and
-> bills the teacher for the lesson they teach.
+## Completeness and paging
 
-The rule, implemented in
-`libs/extensions/budgetus/runtime/src/lib/budget/happening-payers.ts` and applied
-by hosts through `budgetPayerContactIDsFromRelated`:
+The response separates full-window summaries from paginated explanation rows.
+Currency, month, contact, and asset totals are calculated before detail paging.
 
-| roles on the link | pays? |
-|---|---|
-| none at all | **yes** — every happening written before the vocabulary existed |
-| includes `participant` | **yes** |
-| all of them in {`teacher`, `organizer`, `assistant`} | no |
-| anything else (an unknown role, a blank one) | no, **and reported** |
+Completeness is tracked for manual entries, Calendarius commitments and
+agreements, Splitus bills, Assetus renewals, attribution, and reconciliation.
+When a source is capped, fails, or changes during cursor replay:
 
-Excluding a contact does **not** reduce the total — it re-splits the same money
-across fewer people. So a wrong exclusion overcharges the others just as a wrong
-inclusion undercharges them, and the rule never guesses: a role this build cannot
-interpret makes its holder a non-payer *and* is reported on every line the
-happening produces (`IProjectedBudgetLineItem.unrecognizedRoleLinks`), so the
-split is visibly incomplete rather than quietly wrong. `participant` beside an
-unknown role still pays — an uninterpretable extra role cannot revoke an explicit
-statement that this person owes a share.
-
-Matching is exact and case-sensitive. The backend stores these lower-case
-literals and refuses anything else, so `Participant` is not a participant with
-unusual capitalisation; it is data no calendarius client wrote.
-
-The rule lives in the projection, never in a host: two implementations of "who
-pays" are two chances for the budget page and the member page to charge different
-people. A host maps records into source items; it does not decide who a cost
-belongs to.
-
-### Lines that are shown but not summed
-
-- `no-amount` — the source records no amount (an asset renewal with no premium).
-  Rendered as a "set a target" affordance. Setting a target makes it countable.
-- `unsupported-term` — priced per hour/day/minute/second. The real amount is
-  shown with its real term.
-
-Neither is summed as a fake `0.00`, and both are kept outside the per-currency
-rollup so no total can accidentally include them.
+- independent valid details can remain visible;
+- affected expected, actual, effective, contact, or asset totals are omitted;
+- an omitted amount means unavailable, not zero;
+- a complete empty source returns explicit zero or an honest empty state;
+- the UI says that some information could not be loaded.
 
 ## Acceptance Criteria
 
-- **ac:term-cadence-table** — every row of the cost-model table above holds,
-  including `term=month` on a weekly slot (charged once a month) and a
-  fortnightly cadence with a weekly term (cadence ignored). Each row is driven by
-  occurrence dates DERIVED FROM ITS OWN CADENCE; feeding every row the same dense
-  set of dates hides exactly the bug this table exists to catch.
-- **ac:standing-commitment-bills-every-month** — a yearly membership, a quarterly
-  subscription and a monthly fee charged on the 31st each total their full annual
-  cost over a 12-month window.
-- **ac:active-range-clips-billing** — a commitment with `activeToISO` in March
-  stops being billed after March, and one with `activeFromISO` in October is not
-  billed before October; an annual amount is spread evenly across the clipped
-  range.
-- **ac:real-occurrences** — a per-session price costs more in a five-occurrence
-  month than a four-occurrence month, counted from real dates.
-- **ac:months-sum-to-total** — for any commitment and window, the per-month
-  figures sum exactly to the window total.
-- **ac:line-identity** — a happening with two expense-flagged prices produces two
-  distinct, stable lines per month; unflagged prices produce none.
-- **ac:minor-units-round-trip** — `12.34 → 1234 → 12.34` through the edit modal,
-  with no cent lost to floating point.
-- **ac:member-normalization** — `contactID@spaceID` and `contactID` land in one
-  bucket, and per-member totals sum exactly to the currency total.
-- **ac:currency-segregation** — a space with EUR and USD costs produces two
-  rollups; no total mixes them.
-- **ac:guarded-related** — reading participants from a `related` map that has no
-  `contactus` key returns no members instead of throwing.
-- **ac:teacher-does-not-pay** — a €40 lesson linked to one child and their
-  teacher charges the child €40; add a second child and it is €20 each, teacher
-  or not. A lesson linked only to its teacher shows its full €40 in the
-  **Shared** bucket, split across nobody.
-- **ac:legacy-links-still-pay** — a happening whose contacts carry no
-  `rolesOfItem` at all attributes exactly as it did before roles existed.
-- **ac:unknown-role-never-splits** — a contact holding a role outside the
-  vocabulary is excluded from the split and reported on every line the happening
-  produces; a contact holding `participant` beside an unknown role still pays.
-- **ac:excluded-not-summed** — amountless and unsupported-term lines are visible
-  and absent from every total.
+- **ac:partial-is-useful** — salary and mortgage alone provide value without
+  requiring daily spending entry.
+- **ac:states-stay-separate** — planned, expected, and actual manual values are
+  separate by currency and month.
+- **ac:real-occurrences** — per-attendance costs use owner-issued occurrences,
+  including date boundaries and explicit uncertainty.
+- **ac:one-selected-price** — catalog alternatives are never guessed or summed.
+- **ac:coverage-without-charge** — ended and future agreements do not emit
+  out-of-range charges or resurrect governed catalog prices.
+- **ac:subject-coverage-is-exact** — one child's selected agreement cannot hide
+  another child's unresolved price.
+- **ac:captured-current-variance** — corrections preserve the captured baseline
+  and show current variance without double counting.
+- **ac:repayment-is-not-income** — Debtus repayment changes outstanding state
+  without changing the expense or income totals.
+- **ac:transfer-is-neutral** — an owner-classified transfer contributes to
+  neither income nor expense.
+- **ac:due-obligation-link** — a dated unpaid obligation appears as a generic
+  date-only happening without copying money or allowing todo completion to
+  settle it.
+- **ac:one-due-task-identity** — an optional Listus payment task and its Calendar
+  representation reuse one source-obligation-installment identity and one
+  canonical due date without duplicate rows.
+- **ac:paging-independent** — page size 1, page size 50, and later cursors have
+  identical full-window currency, month, contact, and asset summaries.
+- **ac:incomplete-withholds** — incomplete sources never turn a detail page into
+  a total or an unavailable amount into zero.
+- **ac:source-explained** — detail retains the owner link, source identity,
+  occurrence evidence, allocations, and history needed to explain a figure.
 
-Covered by `budget-projection.spec.ts` (100% statement/line/function coverage of
-the projection module), `happening-payers.spec.ts` (100% statement, branch,
-function and line coverage of the payer rule) and
-`edit-budget-line-modal.component.spec.ts`.
+## Dated task MVP implementation journey
+
+The dated Listus and Debtus task integration is required for this MVP. Its
+implementation and browser acceptance are pending; the financial journeys
+below do not establish completion of this additional scope.
+
+1. A Space member adds an ordinary Listus to-do with a due date. After saving,
+   the item remains in its list and one date-only task appears on that day in
+   Calendarius without another user action. Cold reads retain the relationship;
+   no time, duration, or financial charge is invented.
+2. The member changes the date. The same happening appears on the new day and
+   disappears from the old day. Removing the date removes the calendar
+   placement without deleting the Listus item. Completing and reopening an
+   ordinary item updates its linked task consistently.
+3. A member gives an existing Debtus obligation a due date and optionally
+   selects a Listus to-do list. Debtus, Listus, and Calendarius link to the same
+   obligation/task identity. Retrying the operation creates no additional item
+   or happening. The list placement is optional, not a prerequisite for a debt
+   to appear in the calendar.
+   Standard Sneat Linkage stores reciprocal Debtus-to-happening and
+   Listus-item-to-happening relationships: the happening links back to both
+   owners. A dedicated source identity used for idempotency does not replace
+   these relationships. Acceptance must resolve both backlinks to their real
+   source records, including the particular embedded Listus item.
+   The approved Linkage extension adds an optional `ItemRef.subPath` to the
+   real containing document reference. Listus uses `/items/@id=<itemID>`;
+   Debtus resolves `/latestReceipt/obligations/@lineID=<lineID>` against its
+   current source state. These are stable-key selectors, never array positions
+   or arbitrary executable JSONPath. The owner verifies exactly one match and
+   current access; failure cannot silently fall back to the containing document.
+   Existing document-only references retain their representation. Relationships
+   to different sub-items coexist under standard Linkage `subPaths`, while
+   `relatedIDs` distinguish the full reference. Mutable Debtus line linkage
+   must not rewrite immutable financial receipts.
+4. Opening the payment task from either surface reaches the authorized Debtus
+   payment flow. A partial repayment leaves the task open. Final repayment
+   completes it on both surfaces after cold reload, while Budgetus income and
+   economic expense remain unchanged. A plain completion API request cannot
+   bypass the financial owner. A nonmember cannot read or mutate the task.
+5. Removing a list placement preserves the debt and its calendar obligation.
+   Cancelling or correcting the source follows its audited owner lifecycle;
+   hiding a task cannot cancel money owed. A reopened source obligation must
+   not retain a misleading completed task.
+
+Implementation order and verification:
+
+- Shared contracts and Calendarius: generic linked task identity, date-only
+  validation, transaction-aware mutation, revision/replay rules, existing
+  calendar read/index integration, and generic source navigation. Verify real
+  dates, rescheduling, source authorization, idempotency, and rollback.
+- Listus: ordinary due-date commands and UI, optional source-managed placement,
+  and completion guards. Verify ordinary done/reopen, removal, duplicate
+  placement, and refusal of source-managed completion through ordinary APIs.
+- Debtus: due-date commands and UI, optional list placement, and partial/full
+  settlement integration. Verify source authority, immutable change history,
+  retries, and atomic failure across the owner ports.
+- Host and browser acceptance: bind implementations through public contracts;
+  run both journeys above with real authenticated HTTPS writes and cold reads.
+  Extend the shared-bill journey to retain its contacts, asset, membership, and
+  Budgetus neutrality assertions. No seeded financial fixtures or intercepted
+  successful responses count as acceptance.
+
+Existing records remain readable without new links. The integration adds links
+when a due date or placement is explicitly saved; it does not infer dates from
+service periods, silently backfill every debt, or reinterpret a paid Splitus
+bill as an unpaid vendor invoice.
+
+## Linked-task implementation checkpoint
+
+The local shared Linkage implementation adds optional stable `ItemRef.subPath`
+selectors and preserves existing document-reference serialization. Nested
+relationship entries live under the containing document's `subPaths` map.
+Physical-document search indexes remain compatible; additional exact subpath
+indexes distinguish embedded items. Owner resolvers are bound to request
+contexts, perform authorization and exact selection, and return staged DALgo
+updates. Unknown resolvers, malformed selectors, and unauthorized spaces fail
+closed without falling back to the containing document.
+
+The complete Linkage package suite passes locally, including parent/sibling
+preservation, independent embedded-role correction, JSON round trips, malformed
+paths, orphan indexes, owner dispatch, and cross-space refusal. Calendar native
+date-only task planning and ordinary-mutation guards also pass local backend
+checks. These are implementation checkpoints, not completed browser acceptance:
+Listus ordinary due editing, Debtus placement/settlement orchestration, and host
+navigation must still be verified together through the persisted journeys above.
+
+## Due-task integration checkpoint (2026-09-07)
+
+The local composed implementation now writes Debtus, optional Listus todo, and
+native date-only Calendarius task links in one DALgo transaction. Source-line
+identities remain opaque and retain the financial contract's 512-byte boundary.
+DALgo transaction wrappers now preserve stable identity, with regression tests
+for non-comparable adapter internals; prepared writes remain bound to their
+original transaction.
+
+The integrated app passes 37 unit tests and its production build. The Calendar
+reader passes 20 focused tests, including Space-qualified reference handling and
+cross-Space rejection. The real Listus due-task journey passes: create and cold
+reload an item, save its date, display the exact Calendar task, reorder without
+changing its identity, reschedule, cold-read the canonical date, complete,
+reopen, and clear the date while retaining the item.
+
+Debtus UI passes 34 tests, including independent saved reminder drafts,
+unchanged-request retry identity, and rejection of late responses after route
+changes. Core and Debtus tests verify explicit legacy capability adoption is
+atomic with the due-date change: unauthorized parties cannot enable it, a failed
+Calendar write rolls back activation, and passive reads cannot restore a removed
+capability. The real legacy-debt browser journey passed: fresh contact and
+transfer, explicit capability adoption, dated Calendar/Listus links, cold reload,
+partial repayment, full repayment, and removal of the repayment action. The
+expanded shared-bill browser journey passed on 2026-09-07 after three
+composed-stack fixes (see below); unit/build results were never reported as
+acceptance.
+
+### Expanded shared-bill acceptance (2026-09-07)
+
+The integrated Sneat.app journey `tests/splitus/housemates-live.spec.ts` now
+also proves the due-task expansion on the real local stack: the owner adds a
+dated payment reminder to the EUR 40 receivable from the Debtus settlement
+page, all six directed persisted Linkage assertions hold across the Debtus
+source line, the Calendar task and the Listus item, the Calendar day view
+renders the task and clicking it opens the exact Debtus source obligation, a
+EUR 1.23 partial repayment leaves EUR 38.77 outstanding with the task still
+active, and the full repayment completes the task while the day view keeps
+showing the monthly "Shared home electricity" happening as its loaded-state
+proof. Playwright receipt: `test-results/splitus-live/.last-run.json` in the
+app worktree reads `passed` with no failed tests (1/1, 12.1 s).
+
+Three defects blocked that run and are fixed locally with regression tests:
+
+- Calendar's day view rendered a non-reactive slot list, so asynchronously
+  loaded due tasks showed "Nothing scheduled" (calendarius `bea0619`).
+- The Debtus calendar-task navigator matched only `id@spaceID` linkage keys
+  while Calendar persists the canonical bare same-Space id, so the click never
+  navigated (debtus `5de0eb7`; both forms resolve, foreign Spaces never do).
+- The shared repayment-receipt parser rejected the `dueDateTask` field that
+  the status read already accepted, so an applied partial repayment surfaced as
+  an invalid receipt (sneat-ext-contracts `0d375ee`).
+
+Monthly recurring happenings without weekdays were also omitted from the day
+view. They are now grouped separately and shown on their anchored day of month,
+clamped to the month end, as presentation only (calendarius `0247ae8`);
+occurrences and charges stay backend-authoritative. Calendar UI suite 229/229,
+Debtus UI 36/36, Debtus contract 49/49.
+
+See [continuation checkpoint](CONTINUATION.md) for exact local worktrees,
+evidence, remaining implementation, and restart instructions.
+
+## Validation state
+
+Local automated validation covers manual month boundaries and allocations,
+income/expense/transfer separation, immutable expected/actual reconciliation,
+Debtus repayment neutrality, agreement coverage for ended, future,
+whole-happening and subject scopes, incomplete-source withholding, cursor
+snapshot checks, and page-independent summaries. The paired Budgetus runtime
+and UI compile locally, and the Budgetus UI test suite passes.
+
+Three persisted browser journeys have additional local evidence:
+
+- `tests/budgetus/manual-entry-live.spec.ts` creates a fresh family Space through
+  HTTPS, then uses the UI to record monthly expected salary of EUR 2,000 and a
+  one-time expected expense of EUR 10. It corrects the expense to EUR 12, cold
+  reloads the detail page, proves revision 1 still contains EUR 10 and revision
+  2 contains EUR 12, and verifies the full-window server outlook and rendered UI
+  show EUR 6,000 expected income, EUR 12 expected expense, and EUR 5,988 expected
+  position. It passed locally without direct financial writes, response
+  interception, or fixture data.
+- The standalone Splitus browser journey at
+  `apps/splitus-app-e2e/src/authenticated-journey.spec.ts` proves two members can
+  join a housemates Space, persist a EUR 100 shared bill with EUR 60/EUR 40
+  economic shares, partially and fully repay the EUR 40 receivable, and cold
+  reload the settled state. The backend outlook check proves repayment leaves
+  Budgetus income at zero and does not change the original economic expense.
+
+- The integrated Sneat.app journey at
+  `tests/splitus/housemates-live.spec.ts` creates a fresh shared Space and proves
+  that the guest cannot access it before accepting an invitation. It also
+  proves that each actor's private Space remains isolated before and after the
+  guest joins. A known Calendarius commitment supplies the exact EUR 120 monthly
+  charge. The UI records a EUR 100 shared bill with EUR 60/EUR 40 contact
+  allocations and EUR 100 asset attribution. Budgetus then shows EUR 100 for
+  the reconciled current month and EUR 120 for the next month. Debtus repayment
+  reduces the EUR 40 receivable to zero; both actors can cold-read the settled
+  result, while the backend keeps income at zero. Page sizes 1 and 50 and the
+  next cursor return identical full-window totals. The real local journey passed
+  1/1 in 7.9 seconds without intercepted responses or fake financial records.
+
+The Calendarius selected-option browser journey at
+`tests/financial-agreements/selected-payment-option.live.spec.ts` also passed
+1/1 in 2.7 seconds. It selects one monthly price for an existing agreement,
+cold reloads the saved terms, corrects them, and proves the earlier revision is
+retained in history. These changes are locally validated but unpublished.
+### Bilateral agreement acceptance (2026-09-07)
+
+Founder decisions (verbatim, 2026-09-07): "No manual enter of space id. We
+have standard way of linking contacts between spaces. We should use invitus or
+other way to connect same logical contact across multiple spaces", and the
+earlier local-only instruction is lifted ("1 lift").
+
+The contact-based two-Space Calendarius journey
+`frontend/tests/financial-agreements/bilateral-agreement.live.spec.ts` passed
+1/1 on the live local stack (runner `/private/tmp/budgetus-run-bilateral.py`,
+log `/private/tmp/budgetus-bilateral-e2e.log`, 9.0s) after the contact-offer
+rewrite, and the shared-bill regression `tests/splitus/housemates-live.spec.ts`
+passed 1/1 in the same composition. Journey: the owner Space creates a person
+contact and a personal invite with member role `customer`; the counterpart
+user claims it, which links `contact.userID` without granting membership of
+the owner Space. The owner opens the happening, chooses the price, "Our Space
+receives", picks the contact in the standard contact picker, switches to
+"Offer for confirmation" and offers; the card shows "Offered to <contact> ·
+awaiting confirmation" and Confirm our side / Copy offer link / Withdraw. The
+counterpart signs in, opens the space-agnostic `/payment-offer` link, picks
+their own family Space in the chooser, sees "Your Space pays EUR 40.00" and
+Offered, confirms, sees Confirmed. The charge query returns the same charge
+identity in both Spaces (expense for the counterpart, income for the owner);
+the counterpart's revoke returns the agreement to Offered and empties its
+charges; a non-member read of the owner's agreement is denied. A contact
+without a linked user gets an "Invite <contact> to Sneat.app" row instead of
+confirm actions.
+
+Backend: contact parties are authorised through the
+`FinancialAgreementContactUserResolver` port implemented by Contactus
+(`facade4contactus.ContactUserResolver`, contactus `0d6acc7`) and wired by the
+host (sneat-go `11a217d4`); grants carry the party; the offer view exposes
+`yourParty` (calendarius `b0243de`, `b681380`, `3e01807`). UI: calendarius
+`a585fda`, `6fb2c82`, `4a5afff`; sneat-apps top-level `payment-offer` Space
+chooser `8c690a480`. Calendar UI suite 236/236, runtime 25/25, runtime
+production build green.
+
+Residual (primary agent's assumptions, not founder rulings): economic rollups
+across each party's private Space; `yourParty` still needs to reach the
+published `@sneat/extension-calendarius-contract`; landing of all 13 stream
+worktrees is in progress (see CONTINUATION.md).
 
 ## Open Questions
 
-- ~~Overrides live in `localStorage`; the intended store is Firestore.~~
-  **Settled** — see [budget-overrides](../budget-overrides/README.md).
-  Overrides are stored per space at
-  `/spaces/{spaceID}/ext/budgetus/overrides/{overrideID}`, written over HTTP and
-  read via member-gated client Firestore. The projection surface did not change;
-  `applyOverrides` gained series-key matching, and the store became an
-  Observable seam so a change made by another member reaches an open page.
-- Per-member attribution splits a shared cost equally. A household may want
-  weighted shares (one child attends twice as often); that needs per-occurrence
-  attendance, which the source does not carry today.
-- A standing commitment whose host supplies no `activeFromISO`/`activeToISO`
-  keeps being billed to the end of the window even if it has ended. The channel
-  now exists; filling it depends on each host knowing the dates.
+- A future effective position requires explicit manual-to-source
+  reconciliation. It must not add expected and actual facts together.
+- Bank imports need immutable external identity, duplicate detection,
+  corrections/reversals, and matching to these source effects. Import is not in
+  this MVP.
+- Exchange-rate reporting is future work; currencies remain separate.
 
 ---
 *This document follows the https://specscore.md/feature-specification*

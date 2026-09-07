@@ -1,0 +1,237 @@
+<ion-header
+  ><ion-toolbar color="light"
+    ><ion-buttons slot="start"
+      ><ion-back-button
+        [defaultHref]="
+          spacePageUrl(editing ? 'entry/' + entryID : 'budget')
+        " /></ion-buttons
+    ><ion-title>{{ pageTitle() }}</ion-title></ion-toolbar
+  ></ion-header
+>
+<ion-content class="cardy ion-padding">
+  <p>
+    <ion-text color="medium"
+      ><b
+        >Visible to all members of this space, including change history.</b
+      ></ion-text
+    >
+  </p>
+  @if (!canEdit()) {
+    <p>
+      <ion-text color="warning"
+        >Only Space owners and admins can save financial items.</ion-text
+      >
+    </p>
+    <ion-button size="small" fill="outline" (click)="reloadLatest()"
+      >Reload latest value</ion-button
+    >
+  }
+  @if (remoteChanged()) {
+    <p>
+      <ion-text color="warning"
+        >This item changed elsewhere. Your draft is preserved; saving it will
+        surface a revision conflict instead of silently overwriting the newer
+        value.</ion-text
+      >
+    </p>
+  }
+  @if (hasPendingRetry()) {
+    <p>
+      <ion-text color="warning"
+        >The previous result is uncertain. Retry resends the exact same command
+        and revision so it cannot create a second entry.</ion-text
+      >
+    </p>
+  }
+  @if (loading()) {
+    <ion-spinner /><ion-text color="medium"> Loading entry…</ion-text>
+  } @else {
+    <ion-list>
+      <ion-item
+        ><ion-input
+          label="Title"
+          labelPlacement="stacked"
+          required
+          [(ngModel)]="title"
+          placeholder="Salary, mortgage, electricity…"
+      /></ion-item>
+      <ion-item
+        ><ion-select
+          label="Direction"
+          labelPlacement="stacked"
+          [(ngModel)]="direction"
+          ><ion-select-option value="income">Income</ion-select-option
+          ><ion-select-option value="expense"
+            >Expense</ion-select-option
+          ></ion-select
+        ></ion-item
+      >
+      <ion-item
+        ><ion-select
+          label="Evidence state"
+          labelPlacement="stacked"
+          [(ngModel)]="state"
+          (ionChange)="stateChanged()"
+          [disabled]="editing"
+          ><ion-select-option value="expected">Known expected</ion-select-option
+          ><ion-select-option value="planned">Planned</ion-select-option
+          ><ion-select-option value="actual"
+            >Recorded actual</ion-select-option
+          ></ion-select
+        >
+        @if (editing) {
+          <ion-note
+            >State is evidence, so corrections cannot turn an expectation into
+            an actual payment.</ion-note
+          >
+        }
+      </ion-item>
+      <ion-item
+        ><ion-input
+          label="Amount"
+          labelPlacement="stacked"
+          inputmode="decimal"
+          required
+          [(ngModel)]="amount"
+          (ngModelChange)="allocationDraftChanged()"
+          placeholder="120.00"
+        /><ion-select
+          slot="end"
+          aria-label="Currency"
+          [(ngModel)]="currency"
+          (ngModelChange)="allocationDraftChanged()"
+          ><ion-select-option value="EUR">EUR</ion-select-option
+          ><ion-select-option value="GBP">GBP</ion-select-option
+          ><ion-select-option value="USD">USD</ion-select-option></ion-select
+        ></ion-item
+      >
+      <ion-item
+        ><ion-select
+          label="Frequency"
+          labelPlacement="stacked"
+          [(ngModel)]="frequency"
+          [disabled]="state === 'actual'"
+          ><ion-select-option value="once">Once</ion-select-option
+          ><ion-select-option value="monthly"
+            >Monthly</ion-select-option
+          ></ion-select
+        ></ion-item
+      >
+      <ion-item
+        ><ion-input
+          label="Starts"
+          labelPlacement="stacked"
+          type="date"
+          required
+          [(ngModel)]="startDate"
+      /></ion-item>
+      @if (frequency === 'monthly') {
+        <ion-item
+          ><ion-input
+            label="Ends (optional)"
+            labelPlacement="stacked"
+            type="date"
+            [(ngModel)]="endDate"
+        /></ion-item>
+      }
+      <ion-item
+        ><ion-input
+          label="Category (optional)"
+          labelPlacement="stacked"
+          [(ngModel)]="category"
+      /></ion-item>
+      <ion-item
+        ><ion-label
+          ><b>People (optional)</b>
+          <p>Selected people share the amount exactly.</p></ion-label
+        ></ion-item
+      >
+      <sneat-contacts-checklist
+        [$space]="space"
+        [$checkedContactIDs]="contactIDs()"
+        noContactsMessage="No contacts in this space"
+        (checkedChange)="contactChanged($event)"
+      />
+      <ion-item
+        ><ion-label
+          ><b>Assets (optional)</b>
+          <p>Selected assets share the amount exactly.</p></ion-label
+        ></ion-item
+      >
+      @for (asset of assets(); track asset.id) {
+        <ion-item>
+          <ion-checkbox
+            [checked]="assetIDs().includes(asset.id)"
+            (ionChange)="assetChanged(asset.id, $event.detail.checked)"
+            >{{ asset.title }}</ion-checkbox
+          >
+        </ion-item>
+      } @empty {
+        <ion-item><ion-note>No assets in this space</ion-note></ion-item>
+      }
+      @if (editing) {
+        <ion-item
+          ><ion-textarea
+            label="Correction reason"
+            labelPlacement="stacked"
+            [(ngModel)]="reason"
+            placeholder="Why did this value change? (optional)"
+        /></ion-item>
+      }
+      @if (allocationPreviewPending()) {
+        <ion-item>
+          <ion-spinner name="dots" slot="start" />
+          <ion-label>Verifying the allocation…</ion-label>
+        </ion-item>
+      } @else if (allocationPreviewError()) {
+        <ion-item color="danger">
+          <ion-label>
+            Allocation could not be verified
+            <p>{{ allocationPreviewError() }}</p>
+          </ion-label>
+          <ion-button
+            slot="end"
+            fill="outline"
+            (click)="retryAllocationPreview()"
+            >Retry</ion-button
+          >
+        </ion-item>
+      } @else if (
+        (contactIDs().length || assetIDs().length) && allocationPreviewReady()
+      ) {
+        <ion-item color="success">
+          <ion-label
+            >Allocation verified for this amount and currency.</ion-label
+          >
+        </ion-item>
+      }
+    </ion-list>
+    @if (error()) {
+      <p>
+        <ion-text color="danger">{{ error() }}</ion-text>
+      </p>
+    }
+    <ion-button
+      expand="block"
+      (click)="save()"
+      [disabled]="
+        saving() ||
+        !canEdit() ||
+        ((contactIDs().length || assetIDs().length) &&
+          (!allocationPreviewReady() || allocationPreviewPending()))
+      "
+    >
+      @if (saving()) {
+        <ion-spinner name="dots" />
+      } @else {
+        {{
+          hasPendingRetry()
+            ? 'Retry unchanged submission'
+            : editing
+              ? 'Save correction'
+              : 'Save known item'
+        }}
+      }
+    </ion-button>
+  }
+</ion-content>

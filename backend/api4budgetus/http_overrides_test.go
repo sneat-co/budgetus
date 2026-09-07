@@ -75,7 +75,7 @@ var errBoom = errors.New("boom")
 
 // --- Routes ------------------------------------------------------------------
 
-func TestRegisterHttpRoutes_registersBothOverrideRoutesUnderTheBudgetusPrefix(t *testing.T) {
+func TestRegisterHttpRoutes_registersBudgetusBusinessRoutes(t *testing.T) {
 	type reg struct{ method, path string }
 	var got []reg
 	handle := func(method, path string, _ http.HandlerFunc) {
@@ -85,6 +85,8 @@ func TestRegisterHttpRoutes_registersBothOverrideRoutesUnderTheBudgetusPrefix(t 
 	RegisterHttpRoutes(handle)
 
 	want := []reg{
+		{http.MethodPost, "/v0/budgetus/entries_save"},
+		{http.MethodPost, "/v0/budgetus/entries_allocations_preview"},
 		{http.MethodPost, "/v0/budgetus/overrides_set"},
 		{http.MethodPost, "/v0/budgetus/overrides_delete"},
 	}
@@ -98,15 +100,28 @@ func TestRegisterHttpRoutes_registersBothOverrideRoutesUnderTheBudgetusPrefix(t 
 	}
 }
 
-func TestRegisterHttpRoutes_registersNoReadRoutes(t *testing.T) {
-	// Reads are member-gated client Firestore reads, not HTTP. A GET appearing
-	// here would mean that convention had quietly been abandoned.
+func TestRegisterHttpRoutes_registersPostOperations(t *testing.T) {
+	// Mutations, authoritative previews and cross-owner aggregates use POST.
 	handle := func(method, path string, _ http.HandlerFunc) {
 		if method != http.MethodPost {
-			t.Errorf("route %s %s is not a POST; reads go through client Firestore", method, path)
+			t.Errorf("Budgetus operation %s %s is not a POST", method, path)
 		}
 	}
 	RegisterHttpRoutes(handle)
+}
+
+func TestRegisterHttpRoutesRegistersConfiguredOutlook(t *testing.T) {
+	var found bool
+	RegisterHttpRoutes(func(method, path string, _ http.HandlerFunc) {
+		if method == http.MethodPost && path == "/v0/budgetus/outlook" {
+			found = true
+		}
+	}, outlookGetterFunc(func(facade.ContextWithUser, dto4budgetus.OutlookRequest) (dto4budgetus.OutlookResponse, error) {
+		return dto4budgetus.OutlookResponse{}, nil
+	}))
+	if !found {
+		t.Fatal("configured outlook route was not registered")
+	}
 }
 
 // --- overrides_set -----------------------------------------------------------

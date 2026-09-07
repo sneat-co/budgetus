@@ -2,6 +2,8 @@ package dal4budgetus
 
 import (
 	"testing"
+
+	"github.com/sneat-co/budgetus/backend/dbo4budgetus"
 )
 
 // The storage path is the contract with the frontend, which reads this
@@ -14,6 +16,22 @@ func TestNewOverrideKey_buildsTheDocumentedPath(t *testing.T) {
 	const want = "spaces/space1/ext/budgetus/overrides/happening:hap1:single1"
 	if got := key.String(); got != want {
 		t.Fatalf("NewOverrideKey().String() = %q, want %q", got, want)
+	}
+}
+
+func TestOverrideAuditRecordsUseDurableSeparatePath(t *testing.T) {
+	head := NewOverrideAuditHeadRecord("space1", "line1", nil)
+	if got, want := head.Key().String(), "spaces/space1/ext/budgetus/overrideAudit/line1"; got != want {
+		t.Fatalf("head path = %q, want %q", got, want)
+	}
+	if NewOverrideAuditHeadRecord("space1", "line1", &dbo4budgetus.BudgetOverrideAuditHeadDbo{}).Data() == nil {
+		t.Fatal("head lost supplied data")
+	}
+	if got, want := NewOverrideRevisionRecord("space1", "line1", 2, nil).Key().String(), "spaces/space1/ext/budgetus/overrideAudit/line1/revisions/2"; got != want {
+		t.Fatalf("revision path = %q, want %q", got, want)
+	}
+	if NewOverrideRevisionRecord("space1", "line1", 2, &dbo4budgetus.BudgetOverrideRevisionDbo{}).Data() == nil {
+		t.Fatal("revision lost supplied data")
 	}
 }
 

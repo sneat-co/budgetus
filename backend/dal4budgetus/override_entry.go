@@ -3,6 +3,8 @@
 package dal4budgetus
 
 import (
+	"strconv"
+
 	"github.com/dal-go/record"
 	"github.com/sneat-co/budgetus/backend/const4budgetus"
 	"github.com/sneat-co/budgetus/backend/dbo4budgetus"
@@ -23,6 +25,23 @@ type OverrideEntry = record.DataWithID[string, *dbo4budgetus.BudgetOverrideDbo]
 // emergent property of a generic helper is a path nobody notices moving.
 func NewOverrideKey(spaceID coretypes.SpaceID, overrideID string) *record.Key {
 	return dbo4spaceus.NewSpaceModuleItemKey(spaceID, const4budgetus.ExtensionID, const4budgetus.OverridesCollection, overrideID)
+}
+
+func NewOverrideAuditHeadRecord(spaceID coretypes.SpaceID, overrideID string, data *dbo4budgetus.BudgetOverrideAuditHeadDbo) record.Record {
+	if data == nil {
+		data = new(dbo4budgetus.BudgetOverrideAuditHeadDbo)
+	}
+	key := dbo4spaceus.NewSpaceModuleItemKey(spaceID, const4budgetus.ExtensionID, const4budgetus.OverrideAuditCollection, overrideID)
+	return record.NewRecordWithData(key, data)
+}
+
+func NewOverrideRevisionRecord(spaceID coretypes.SpaceID, overrideID string, revision int64, data *dbo4budgetus.BudgetOverrideRevisionDbo) record.Record {
+	head := NewOverrideAuditHeadRecord(spaceID, overrideID, nil)
+	if data == nil {
+		data = new(dbo4budgetus.BudgetOverrideRevisionDbo)
+	}
+	key := record.NewKeyWithParentAndID(head.Key(), const4budgetus.OverrideRevisionsCollection, strconv.FormatInt(revision, 10))
+	return record.NewRecordWithData(key, data)
 }
 
 // NewOverrideEntry returns an unloaded entry for one override.
