@@ -3,7 +3,45 @@
 Parked 2026-09-07 at the user's explicit request to preserve token limits and
 RESUMED the same day by a single owner (the codex agent was stopped). This is
 an implementation handoff, not a second product specification.
-State: MVP journeys pass locally on the contact-offer design; landing to origin/main in progress.
+State (2026-09-10): both MVP journeys pass on the contact-offer design and every
+repository of the stream is landed on `origin/main` with releases (see
+"Landing receipt" below); only stream cleanup remains.
+
+## Landing receipt (2026-09-10)
+
+Every repository of stream `splitus-contactus-invite-local-20260906` is on
+`origin/main`; the previous "local-only" instruction was lifted by the founder
+on 2026-09-07 ("1 lift").
+
+- Wave 1 (libraries): sneat-core-modules v0.73.0; sneat-go-core v0.69.0;
+  sneat-libs 0.27.17 (sneat-apps main has since moved to 0.27.19);
+  sneat-ext-contracts calendarius 0.27.8, listus 0.0.10, debtus 0.2.4,
+  splitus 0.2.3, budgetus 0.2.7, contactus 0.12.9 (npm and Go tags).
+- Wave 2 (extensions): contactus backend v0.4.0 (PR #104); calendarius backend
+  v0.10.4/v0.11.0 + npm 0.26.0 (PRs #80, #81); splitus backend v0.2.0 + npm
+  0.2.3 (PRs #17, #18); listus main c92537c6 + npm 0.1.6 (later 0.1.7),
+  backend tag backend/v0.1.16; debtus main b045d38f (PR #120), backend tag
+  backend/v0.2.46, npm 0.2.3 (PR #128, landed f24f0853 on 2026-09-10);
+  budgetus backend v0.4.0 + npm 0.6.0 (PR #64, this spec included).
+- Wave 3 (composition): sneat-go host PR #1083 landed at c2658bc0, Go CI and
+  "Deploy to Cloud Run" green; sneat-apps PR #3516 landed at 9c5ddb06 (pins calendarius 0.26.0, splitus 0.2.3,
+  budgetus 0.6.0, debtus 0.2.3; top-level `payment-offer` Space chooser route).
+- Tooling landed on the way: sneat-dev/wb PRs #448, #449 (cleanup guard),
+  #451 (schema-2 stream state reader), #455/#456 (`deps propagate --undo`
+  for superseded and registered-consumer links); Backstage lessons #396,
+  #398, #402; sneat-ext-contracts #56 (release-candidate mirrors nx
+  major-zero bumps); listus #55/#56/#61 (PR-based publish under a fenced
+  main).
+- Branch protection: `main` of the six extension repos is fenced with strict
+  required checks. debtus (PR #132) requires always-posting "backend gate" /
+  "frontend gate" jobs, which is the pattern to copy; the other five require
+  only the stack-detection job, peer-range-guard/architecture and WIP because
+  path-filtered jobs never post on single-stack PRs (`wb pr land` still
+  inspects every candidate check).
+- Not done / follow-ups: sneat-go pins listus and debtus backends by
+  pseudo-version; re-pin to the tags on the next bump. Economic rollups
+  across each party's private Space and `yourParty` in the calendarius
+  contract remain non-MVP. Stream worktrees are kept until `wb stream end`.
 
 ## Resume progress (2026-09-07, single owner)
 
