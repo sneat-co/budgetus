@@ -389,6 +389,10 @@ evidence, remaining implementation, and restart instructions.
 
 ## Validation state
 
+Landed 2026-09-10: every repository of the stream is on `origin/main` with
+releases (budgetus backend v0.4.0, @sneat/extension-budgetus 0.6.0); the
+per-repository receipt is in `CONTINUATION.md` ("Landing receipt").
+
 Local automated validation covers manual month boundaries and allocations,
 income/expense/transfer separation, immutable expected/actual reconciliation,
 Debtus repayment neutrality, agreement coverage for ended, future,
