@@ -184,14 +184,8 @@ func applyAgreementBill(effect *SourceEffect, charge calendariusmodels.Financial
 	variance, currentVariance := actual-expected, actual-*charge.AmountMinor
 	effect.VarianceMinor, effect.CurrentVarianceMinor = &variance, &currentVariance
 	effect.BasisDate, effect.Debtus = bill.CreatedAt, bill.Debtus
-	effect.ContactShares, err = billAllocations(bill.OwedAllocations)
-	if err != nil {
-		return err
-	}
-	effect.ContactPayments, err = billAllocations(bill.PaidAllocations)
-	if err != nil {
-		return err
-	}
+	effect.ContactShares = billAllocations(bill.OwedAllocations)
+	effect.ContactPayments = billAllocations(bill.PaidAllocations)
 	effect.ExpectedContactShares, err = sourceAttributions(resolved.ContactAttributions)
 	if err != nil {
 		return err

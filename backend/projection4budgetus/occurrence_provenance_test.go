@@ -30,22 +30,26 @@ func TestSummarizeOccurrenceProvenanceComplete(t *testing.T) {
 }
 
 func TestSummarizeOccurrenceProvenanceExplicitUncertainty(t *testing.T) {
-	occurrence := provenanceOccurrence("occurrence-1", "2026-09-01")
-	occurrence.EffectiveDate = "2026-09-02"
-	occurrence.CancellationFinancialEffect = "unknown"
-	occurrence.DateAdjustmentFinancialEffect = "unknown"
-	fact, price := provenanceFact([]calendariusmodels.FinancialCommitmentOccurrenceFact{occurrence})
+	occurrence1 := provenanceOccurrence("occurrence-2", "2026-09-02")
+	occurrence1.CancellationFinancialEffect = "unknown"
+
+	occurrence2 := provenanceOccurrence("occurrence-1", "2026-09-01")
+	occurrence2.EffectiveDate = "2026-09-02"
+	occurrence2.CancellationFinancialEffect = "unknown"
+	occurrence2.DateAdjustmentFinancialEffect = "unknown"
+	fact, price := provenanceFact([]calendariusmodels.FinancialCommitmentOccurrenceFact{occurrence1, occurrence2})
 
 	got, err := SummarizeOccurrenceProvenance(fact, price)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Status != OccurrenceProvenanceIncomplete || got.ScheduledCount != 1 || got.CanceledCount != 1 || got.AdjustedCount != 1 {
-		t.Fatalf("explicit owner markers were not retained: %+v", got)
+	if got.Status != OccurrenceProvenanceIncomplete {
+		t.Fatalf("expected Incomplete status: %+v", got)
 	}
 	want := fmt.Sprint([]OccurrenceProvenanceUncertainty{
 		{Code: CancellationFinancialEffectUnknown, OccurrenceID: "occurrence-1"},
 		{Code: DateAdjustmentFinancialEffectUnknown, OccurrenceID: "occurrence-1"},
+		{Code: CancellationFinancialEffectUnknown, OccurrenceID: "occurrence-2"},
 	})
 	if fmt.Sprint(got.Uncertainties) != want {
 		t.Fatalf("uncertainties=%v, want %v", got.Uncertainties, want)

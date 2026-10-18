@@ -52,3 +52,30 @@ func TestCombineExpectedOutlookFlagsOnlySameDirectionOverlap(t *testing.T) {
 		t.Fatalf("same-direction overlap not disclosed: %+v", got[0])
 	}
 }
+
+func TestCombineExpectedOutlookAdditionalBranches(t *testing.T) {
+	zero := int64(0)
+	one := int64(1)
+	max := dbo4budgetus.MaxSafeMoneyMinor
+
+	// 1. Source currency not in manual
+	sourceOnly := []CurrencySourceTotals{{Currency: "GBP", KnownExpectedIncomeMinor: &zero, KnownExpectedMinor: &zero, Status: "complete"}}
+	got, err := CombineExpectedOutlook(nil, sourceOnly, true, true)
+	if err != nil || len(got) != 1 || got[0].Currency != "GBP" {
+		t.Fatalf("expected source-only currency: %+v, %v", got, err)
+	}
+
+	// 2. hasSourceCurrency returns true when value.sourceUsable is false
+	sourceIncomplete := []CurrencySourceTotals{{Currency: "USD", Status: "incomplete"}}
+	got, err = CombineExpectedOutlook(nil, sourceIncomplete, true, true)
+	if err != nil || len(got) != 1 || got[0].Status != "incomplete" {
+		t.Fatalf("expected incomplete USD status: %+v, %v", got, err)
+	}
+
+	// 3. Expense overflow
+	manualExpenseOverflow := []ManualCurrencyOutlook{{Currency: "EUR", ManualStateOutlook: ManualStateOutlook{Expected: ManualStateTotals{ExpenseMinor: max}}}}
+	sourceExpenseOverflow := []CurrencySourceTotals{{Currency: "EUR", KnownExpectedIncomeMinor: new(int64), KnownExpectedMinor: &one, Status: "complete"}}
+	if _, err := CombineExpectedOutlook(manualExpenseOverflow, sourceExpenseOverflow, true, true); err == nil {
+		t.Fatal("expected expense overflow error")
+	}
+}

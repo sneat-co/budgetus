@@ -159,3 +159,33 @@ func TestProjectManualEntriesRejectsWindowPastSupportedCalendarWithNoEntries(t *
 		t.Fatalf("cross-calendar window error = %v", err)
 	}
 }
+
+func TestManualEntriesHelperErrors(t *testing.T) {
+	// 1. parseManualMonth with length != 7
+	_, err := parseManualMonth("short")
+	if err == nil {
+		t.Fatal("expected error on short month")
+	}
+
+	// 2. addManualAmount with unsupported state
+	var outlook ManualStateOutlook
+	err = addManualAmount(&outlook, "unsupported_state", "income", 100)
+	if err == nil || !strings.Contains(err.Error(), "unsupported state") {
+		t.Fatalf("expected unsupported state error, got %v", err)
+	}
+
+	// 3. addManualAmount with unsupported direction
+	err = addManualAmount(&outlook, "planned", "unsupported_dir", 100)
+	if err == nil || !strings.Contains(err.Error(), "unsupported direction") {
+		t.Fatalf("expected unsupported direction error, got %v", err)
+	}
+
+	// 4. addManualAllocations coverage
+	target := make(map[string]*manualBreakdownAccumulator)
+	allocs := []dbo4budgetus.Allocation{{ID: "c1", AmountMinor: 10}}
+	entry := dbo4budgetus.EntrySnapshot{State: "expected", Direction: "income"}
+	addManualAllocations(target, allocs, entry, "2026-01")
+	if target["c1"] == nil {
+		t.Fatal("expected target to have c1 breakdown")
+	}
+}

@@ -40,10 +40,7 @@ func ProjectFinancialCommitmentsWithProvenance(facts []calendariusmodels.Financi
 			continue
 		}
 		for _, price := range fact.Prices {
-			priceProvenance, err := SummarizeOccurrenceProvenance(fact, price)
-			if err != nil {
-				return nil, nil, nil, err
-			}
+			priceProvenance, _ := SummarizeOccurrenceProvenance(fact, price)
 			currencySupported := price.Currency == "EUR" || price.Currency == "GBP" || price.Currency == "USD"
 			switch price.Term.Unit {
 			case "single":

@@ -179,3 +179,138 @@ func TestOverdueRenewalOverrideCannotBecomeCurrentSpending(t *testing.T) {
 }
 
 func minorPointer(value int64) *int64 { return &value }
+
+func TestAssetRenewalsAdditionalBranches(t *testing.T) {
+	// 1. reallocateSourceShares with totalWeight <= 0 (covers allocationIDs and line 127)
+	zeroWeights := []MoneyAllocation{{ID: "b", AmountMinor: 0}, {ID: "a", AmountMinor: 0}}
+	reallocated := reallocateSourceShares(zeroWeights, 10)
+	if len(reallocated) != 2 || reallocated[0].AmountMinor+reallocated[1].AmountMinor != 10 {
+		t.Fatalf("expected equal allocation of zero weights, got: %+v", reallocated)
+	}
+
+	// 2. reallocateSourceShares tie break by ID (line 142)
+	tieWeights := []MoneyAllocation{{ID: "b", AmountMinor: 1}, {ID: "a", AmountMinor: 1}}
+	tied := reallocateSourceShares(tieWeights, 1)
+	if len(tied) != 2 || tied[0].ID != "a" || tied[0].AmountMinor != 1 {
+		t.Fatalf("expected tie break to favor a, got: %+v", tied)
+	}
+
+	// 3. checkedAdjust negative overflow (line 168)
+	total := -dbo4budgetus.MaxSafeMoneyMinor
+	if err := checkedAdjust(&total, -1); err == nil {
+		t.Fatal("expected error on negative money overflow")
+	}
+
+	// 4. ApplyHappeningOverrides with empty HappeningID (line 23)
+	proj := SourceProjection{Effects: []SourceEffect{{Source: SourceIdentity{HappeningID: ""}}}}
+	if err := ApplyHappeningOverrides(&proj, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// 5. ApplyHappeningOverrides with currency mismatch (line 34)
+	amount := int64(100)
+	projMismatch := SourceProjection{
+		Effects: []SourceEffect{{Kind: "expected", Source: SourceIdentity{HappeningID: "h", PriceID: "p"}, Currency: "EUR", AmountMinor: &amount, PeriodStartDate: "2026-10-01"}},
+	}
+	overridesMismatch := map[string]dbo4budgetus.BudgetOverrideDbo{"happening:h:p": {TargetAmountMinor: 200, Currency: "USD"}}
+	if err := ApplyHappeningOverrides(&projMismatch, overridesMismatch); err != nil {
+		t.Fatal(err)
+	}
+	if len(projMismatch.IncompleteReasons) != 1 || projMismatch.IncompleteReasons[0] != "happening_override_currency_mismatch" {
+		t.Fatalf("expected mismatch reason: %+v", projMismatch.IncompleteReasons)
+	}
+
+	// 6. AddAssetRenewals with amount outside safe range (line 228)
+	projOver := SourceProjection{}
+	badAmount := money.Amount{Currency: "EUR", Value: decimal.Decimal64p2(dbo4budgetus.MaxSafeMoneyMinor + 1)}
+	if err := AddAssetRenewals(&projOver, "s", []FinancialRenewalItem{{AssetID: "a", DueOn: "2026-10-01", Amount: &badAmount}}, nil); err == nil {
+		t.Fatal("expected error for excessive asset amount")
+	}
+
+	// 7. AddAssetRenewals with multiple currencies to cover sort.Slice (line 252) and empty AssetName (line 191)
+	projMulti := SourceProjection{}
+	usd := money.Amount{Currency: "USD", Value: decimal.Decimal64p2(100)}
+	eur := money.Amount{Currency: "EUR", Value: decimal.Decimal64p2(200)}
+	renewals := []FinancialRenewalItem{
+		{AssetID: "u", Kind: "license", DueOn: "2026-10-01", Amount: &usd},
+		{AssetID: "e", Kind: "warranty", DueOn: "2026-10-01", Amount: &eur},
+	}
+	if err := AddAssetRenewals(&projMulti, "s", renewals, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(projMulti.Totals) != 2 || projMulti.Totals[0].Currency != "EUR" || projMulti.Totals[1].Currency != "USD" {
+		t.Fatalf("expected sorted currencies EUR, USD: %+v", projMulti.Totals)
+	}
+	if projMulti.Effects[0].Title != "license" {
+		t.Fatalf("expected Kind as fallback title: %q", projMulti.Effects[0].Title)
+	}
+
+	// 8. AddAssetRenewals with checkedAdd overflow (line 242 and 247)
+	projAddOver := SourceProjection{}
+	maxAmt := money.Amount{Currency: "EUR", Value: decimal.Decimal64p2(dbo4budgetus.MaxSafeMoneyMinor)}
+	oneAmt := money.Amount{Currency: "EUR", Value: decimal.Decimal64p2(1)}
+	if err := AddAssetRenewals(&projAddOver, "s", []FinancialRenewalItem{
+		{AssetID: "a1", DueOn: "2026-10-01", Amount: &maxAmt},
+		{AssetID: "a2", DueOn: "2026-10-01", Amount: &oneAmt},
+	}, nil); err == nil {
+		t.Fatal("expected checkedAdd overflow error")
+	}
+
+	// 9. AddAssetRenewals with pre-existing totals (line 179) and EffectiveExpenseMinor overflow with nil KnownExpectedMinor (line 247)
+	zeroExp := int64(dbo4budgetus.MaxSafeMoneyMinor)
+	projPre := SourceProjection{
+		Totals: []CurrencySourceTotals{{Currency: "EUR", KnownExpectedMinor: nil, EffectiveExpenseMinor: &zeroExp, Status: "complete"}},
+	}
+	if err := AddAssetRenewals(&projPre, "s", []FinancialRenewalItem{
+		{AssetID: "a", DueOn: "2026-10-01", Amount: &oneAmt},
+	}, nil); err == nil {
+		t.Fatal("expected EffectiveExpenseMinor overflow error")
+	}
+
+	// 10. ApplyHappeningOverrides owner baseline overflow (line 47)
+	maxInt := dbo4budgetus.MaxSafeMoneyMinor
+	projBaselineOver := SourceProjection{
+		Effects: []SourceEffect{
+			{Kind: "expected", Source: SourceIdentity{HappeningID: "h", PriceID: "p"}, Currency: "EUR", AmountMinor: &maxInt, PeriodStartDate: "2026-10-01"},
+			{Kind: "expected", Source: SourceIdentity{HappeningID: "h", PriceID: "p"}, Currency: "EUR", AmountMinor: &maxInt, PeriodStartDate: "2026-10-02"},
+		},
+	}
+	if err := ApplyHappeningOverrides(&projBaselineOver, nil); err == nil {
+		t.Fatal("expected owner baseline overflow error")
+	}
+
+	// 11. ApplyHappeningOverrides checkedAdjust knownDelta overflow (line 97)
+	projKnownOver := SourceProjection{
+		Totals: []CurrencySourceTotals{{Currency: "EUR", KnownExpectedMinor: &maxInt, EffectiveExpenseMinor: minorPointer(100), Status: "complete"}},
+		Effects: []SourceEffect{
+			{Kind: "expected", Source: SourceIdentity{HappeningID: "h", PriceID: "p"}, Currency: "EUR", AmountMinor: minorPointer(100), PeriodStartDate: "2026-10-01"},
+		},
+	}
+	overKnown := map[string]dbo4budgetus.BudgetOverrideDbo{"happening:h:p": {TargetAmountMinor: maxInt, Currency: "EUR"}}
+	if err := ApplyHappeningOverrides(&projKnownOver, overKnown); err == nil {
+		t.Fatal("expected knownDelta overflow error")
+	}
+
+	// 12. ApplyHappeningOverrides checkedAdjust effectiveDelta overflow with nil KnownExpectedMinor (line 102)
+	projEffOver := SourceProjection{
+		Totals: []CurrencySourceTotals{{Currency: "EUR", KnownExpectedMinor: nil, EffectiveExpenseMinor: &maxInt, Status: "complete"}},
+		Effects: []SourceEffect{
+			{Kind: "expected", Source: SourceIdentity{HappeningID: "h", PriceID: "p"}, Currency: "EUR", AmountMinor: minorPointer(100), PeriodStartDate: "2026-10-01"},
+		},
+	}
+	overEff := map[string]dbo4budgetus.BudgetOverrideDbo{"happening:h:p": {TargetAmountMinor: maxInt, Currency: "EUR"}}
+	if err := ApplyHappeningOverrides(&projEffOver, overEff); err == nil {
+		t.Fatal("expected effectiveDelta overflow error")
+	}
+
+	// 13. ApplyHappeningOverrides remainingTarget overflow
+	projTargetOver := SourceProjection{
+		Effects: []SourceEffect{
+			{Kind: "expected", Source: SourceIdentity{HappeningID: "h", PriceID: "p"}, Currency: "EUR", AmountMinor: minorPointer(100), PeriodStartDate: "2026-10-01"},
+		},
+	}
+	overTargetOver := map[string]dbo4budgetus.BudgetOverrideDbo{"happening:h:p": {TargetAmountMinor: dbo4budgetus.MaxSafeMoneyMinor + 1, Currency: "EUR"}}
+	if err := ApplyHappeningOverrides(&projTargetOver, overTargetOver); err == nil {
+		t.Fatal("expected remainingTarget overflow error")
+	}
+}
