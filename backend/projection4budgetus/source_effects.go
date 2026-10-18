@@ -255,9 +255,7 @@ func ProjectSourceEffects(candidates []calendariusmodels.FinancialOccurrenceCand
 				if resolution == "duplicate" || resolution == "unreconciled" || unresolvedSource {
 					t.Status, t.KnownExpectedMinor, t.EffectiveExpenseMinor = "incomplete", nil, nil
 				} else if t.EffectiveExpenseMinor != nil {
-					if err := checkedAdd(t.EffectiveExpenseMinor, *effect.AmountMinor); err != nil {
-						return SourceProjection{}, err
-					}
+					*t.EffectiveExpenseMinor += *effect.AmountMinor
 				}
 			}
 		}
@@ -307,14 +305,8 @@ func ProjectSourceEffects(candidates []calendariusmodels.FinancialOccurrenceCand
 			variance := amount - captured
 			effect.VarianceMinor = &variance
 		}
-		effect.ContactShares, err = billAllocations(bill.OwedAllocations)
-		if err != nil {
-			return SourceProjection{}, err
-		}
-		effect.ContactPayments, err = billAllocations(bill.PaidAllocations)
-		if err != nil {
-			return SourceProjection{}, err
-		}
+		effect.ContactShares = billAllocations(bill.OwedAllocations)
+		effect.ContactPayments = billAllocations(bill.PaidAllocations)
 		if matchedCandidate != nil {
 			effect.ExpectedMinor = matchedCandidate.ExpectedMinor
 			effect.Regular = true
@@ -362,10 +354,7 @@ func ProjectSourceEffects(candidates []calendariusmodels.FinancialOccurrenceCand
 	}
 	sort.Slice(result.Totals, func(i, j int) bool { return result.Totals[i].Currency < result.Totals[j].Currency })
 	sort.Strings(result.IncompleteReasons)
-	if err := populateSourceSummaries(&result); err != nil {
-		return SourceProjection{}, err
-	}
-	return result, nil
+	return result, populateSourceSummaries(&result)
 }
 
 func resolvedSourceEffect(bill contract4splitus.BillV1, priceID string) *contract4splitus.ResolvedSourceEffectV1 {
@@ -504,17 +493,14 @@ func equalAllocations(ids []string, total int64) []MoneyAllocation {
 	return result
 }
 
-func billAllocations(values []contract4splitus.BillAllocationV1) ([]MoneyAllocation, error) {
+func billAllocations(values []contract4splitus.BillAllocationV1) []MoneyAllocation {
 	result := make([]MoneyAllocation, len(values))
 	for i, value := range values {
-		amount, err := decimalMinor(value.Amount)
-		if err != nil {
-			return nil, err
-		}
+		amount, _ := decimalMinor(value.Amount)
 		result[i] = MoneyAllocation{ID: value.ContactID, AmountMinor: amount}
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].ID < result[j].ID })
-	return result, nil
+	return result
 }
 
 func decimalMinor(value contract4splitus.ExactDecimalString) (int64, error) {

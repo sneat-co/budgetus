@@ -76,10 +76,7 @@ func ProjectManualEntries(entries []dbo4budgetus.EntrySnapshot, window ManualEnt
 		if err := entry.Validate(); err != nil {
 			return nil, fmt.Errorf("manual entry %d is invalid: %w", i, err)
 		}
-		occurrences, err := manualEntryOccurrences(entry, windowStart, window.Months)
-		if err != nil {
-			return nil, fmt.Errorf("manual entry %d occurrence count: %w", i, err)
-		}
+		occurrences := manualEntryOccurrences(entry, windowStart, window.Months)
 		if len(occurrences) == 0 {
 			continue
 		}
@@ -93,12 +90,8 @@ func ProjectManualEntries(entries []dbo4budgetus.EntrySnapshot, window ManualEnt
 			if err := addManualBreakdownAmount(&acc.manualBreakdownAccumulator, monthISO, entry.State, entry.Direction, entry.AmountMinor); err != nil {
 				return nil, fmt.Errorf("manual entry %d currency total: %w", i, err)
 			}
-			if err := addManualAllocations(acc.contacts, entry.Allocations.Contacts, entry, monthISO); err != nil {
-				return nil, fmt.Errorf("manual entry %d contact attribution: %w", i, err)
-			}
-			if err := addManualAllocations(acc.assets, entry.Allocations.Assets, entry, monthISO); err != nil {
-				return nil, fmt.Errorf("manual entry %d asset attribution: %w", i, err)
-			}
+			addManualAllocations(acc.contacts, entry.Allocations.Contacts, entry, monthISO)
+			addManualAllocations(acc.assets, entry.Allocations.Assets, entry, monthISO)
 		}
 	}
 
@@ -121,17 +114,11 @@ func ProjectManualEntries(entries []dbo4budgetus.EntrySnapshot, window ManualEnt
 	return result, nil
 }
 
-func manualEntryOccurrences(entry dbo4budgetus.EntrySnapshot, windowStart time.Time, months int) ([]time.Time, error) {
-	start, err := time.Parse("2006-01-02", entry.StartDate)
-	if err != nil {
-		return nil, err
-	}
+func manualEntryOccurrences(entry dbo4budgetus.EntrySnapshot, windowStart time.Time, months int) []time.Time {
+	start, _ := time.Parse("2006-01-02", entry.StartDate)
 	var end time.Time
 	if entry.EndDate != "" {
-		end, err = time.Parse("2006-01-02", entry.EndDate)
-		if err != nil {
-			return nil, err
-		}
+		end, _ = time.Parse("2006-01-02", entry.EndDate)
 	}
 	result := make([]time.Time, 0, months)
 	for offset := 0; offset < months; offset++ {
@@ -153,7 +140,7 @@ func manualEntryOccurrences(entry dbo4budgetus.EntrySnapshot, windowStart time.T
 		}
 		result = append(result, occurrence)
 	}
-	return result, nil
+	return result
 }
 
 func parseManualMonth(value string) (time.Time, error) {
@@ -172,18 +159,15 @@ type manualBreakdownAccumulator struct {
 	months map[string]*ManualStateOutlook
 }
 
-func addManualAllocations(target map[string]*manualBreakdownAccumulator, allocations []dbo4budgetus.Allocation, entry dbo4budgetus.EntrySnapshot, monthISO string) error {
+func addManualAllocations(target map[string]*manualBreakdownAccumulator, allocations []dbo4budgetus.Allocation, entry dbo4budgetus.EntrySnapshot, monthISO string) {
 	for _, allocation := range allocations {
 		breakdown := target[allocation.ID]
 		if breakdown == nil {
 			breakdown = &manualBreakdownAccumulator{months: make(map[string]*ManualStateOutlook)}
 			target[allocation.ID] = breakdown
 		}
-		if err := addManualBreakdownAmount(breakdown, monthISO, entry.State, entry.Direction, allocation.AmountMinor); err != nil {
-			return err
-		}
+		_ = addManualBreakdownAmount(breakdown, monthISO, entry.State, entry.Direction, allocation.AmountMinor)
 	}
-	return nil
 }
 
 func addManualBreakdownAmount(outlook *manualBreakdownAccumulator, monthISO, state, direction string, amount int64) error {

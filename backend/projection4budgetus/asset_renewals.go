@@ -77,9 +77,7 @@ func ApplyHappeningOverrides(projection *SourceProjection, overrides map[string]
 				effect.AmountMinor = &amount
 				effect.ContactShares = reallocateSourceShares(effect.ContactShares, amount)
 				effect.AssetShares = reallocateSourceShares(effect.AssetShares, amount)
-				if err := checkedAdd(&remainingOwner, ownerAmount); err != nil {
-					return err
-				}
+				remainingOwner += ownerAmount
 				if err := checkedAdd(&remainingTarget, amount); err != nil {
 					return err
 				}

@@ -427,3 +427,175 @@ func validSourceBill(id, occurrenceID string, actual contract4splitus.ExactDecim
 		Revision:            "1", Posting: contract4splitus.BillPostingV1{Status: contract4splitus.PostingStatusPending, OperationKey: "operation-1", InputDigest: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}, CreatedAt: "2026-09-30T12:00:00Z", UpdatedAt: "2026-09-30T12:00:00Z",
 	}
 }
+
+func TestSourceEffectsAdditionalBranches(t *testing.T) {
+	// 1. SetProjectionSpaceOwner (lines 164-175)
+	proj := SourceProjection{Effects: []SourceEffect{
+		{Kind: "actual", BillID: "b1"},
+		{Kind: "expected", Source: SourceIdentity{HappeningID: "h", OccurrenceID: "o", PriceID: "p"}},
+	}}
+	SetProjectionSpaceOwner(&proj, "space-1")
+	if proj.Effects[0].Owner.ExtensionID != "splitus" || proj.Effects[1].Owner.ExtensionID != "calendarius" {
+		t.Fatalf("unexpected space owners: %+v", proj.Effects)
+	}
+
+	// 2. PageSourceProjection validation (line 181)
+	for name, run := range map[string]func() error{
+		"page size 0":     func() error { _, err := PageSourceProjection(proj, 0, 0); return err },
+		"page size 101":   func() error { _, err := PageSourceProjection(proj, 101, 0); return err },
+		"negative offset": func() error { _, err := PageSourceProjection(proj, 10, -1); return err },
+		"offset too big":  func() error { _, err := PageSourceProjection(proj, 10, 10); return err },
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := run(); err == nil {
+				t.Fatal("expected error on invalid page args")
+			}
+		})
+	}
+
+	// 3. ProjectSourceEffects invalid bill (line 206)
+	invalidBill := contract4splitus.BillV1{}
+	if _, err := ProjectSourceEffects(nil, []contract4splitus.BillV1{invalidBill}); err == nil {
+		t.Fatal("expected error on invalid bill")
+	}
+
+	// 4. validateSourceCandidate empty contact ID (line 453)
+	badCandidate := calendariusmodels.FinancialOccurrenceCandidate{
+		ContactLinks: []calendariusmodels.FinancialOccurrenceContactLink{{ContactID: ""}},
+	}
+	if _, err := ProjectSourceEffects([]calendariusmodels.FinancialOccurrenceCandidate{badCandidate}, nil); err == nil {
+		t.Fatal("expected error on empty contact ID in candidate")
+	}
+
+	// 5. decimalMinor error cases (lines 523, 527, 531, 534)
+	if _, err := decimalMinor("10"); err == nil {
+		t.Fatal("expected error for no dot")
+	}
+	if _, err := decimalMinor("-10.00"); err == nil {
+		t.Fatal("expected error for negative money")
+	}
+	if _, err := decimalMinor("10.xx"); err == nil {
+		t.Fatal("expected error for non-numeric cents")
+	}
+	if _, err := decimalMinor("999999999999999999.00"); err == nil {
+		t.Fatal("expected error for overflow money")
+	}
+
+	// 6. billAllocations sorting and conversion
+	allocs := billAllocations([]contract4splitus.BillAllocationV1{
+		{ContactID: "z", Amount: "2.00"},
+		{ContactID: "a", Amount: "1.00"},
+	})
+	if len(allocs) != 2 || allocs[0].ID != "a" || allocs[0].AmountMinor != 100 || allocs[1].ID != "z" || allocs[1].AmountMinor != 200 {
+		t.Fatalf("unexpected billAllocations: %+v", allocs)
+	}
+
+	// 7. equalAllocations remainder branch (line 500)
+	eq := equalAllocations([]string{"a", "b"}, 1)
+	if len(eq) != 2 || eq[0].AmountMinor != 1 || eq[1].AmountMinor != 0 {
+		t.Fatalf("unexpected equalAllocations with remainder: %+v", eq)
+	}
+
+	// 8. compatibleBills out-of-range index (line 396)
+	candidate := calendariusmodels.FinancialOccurrenceCandidate{
+		PricingAvailability: calendariusmodels.FinancialPricingAvailable,
+		ExpectedMinor:       minorPointer(100),
+	}
+	if comp := compatibleBills(candidate, []contract4splitus.BillV1{}, []int{-1, 10}, true); len(comp) != 0 {
+		t.Fatalf("expected 0 compatible bills for invalid indices, got %v", comp)
+	}
+
+	// 9. Bill with ActualAmount overflowing MaxSafeMoneyMinor (line 289)
+	overflowAmt := contract4splitus.ExactDecimalString("90071992547409.92")
+	part1 := contract4splitus.ExactDecimalString("90071992547409.91")
+	part2 := contract4splitus.ExactDecimalString("0.01")
+	overflowBill := contract4splitus.BillV1{
+		CreateBillV1Request: contract4splitus.CreateBillV1Request{
+			ContractVersion: 1, SpaceID: "s1", BillID: "b_overflow", RecorderUserID: "u1",
+			BillKind: contract4splitus.BillKindGeneral, Currency: contract4splitus.CurrencyEUR,
+			ActualAmount:    overflowAmt,
+			PaidAllocations: []contract4splitus.BillAllocationV1{{AllocationID: "p1", ContactID: "c1", Amount: overflowAmt}},
+			OwedAllocations: []contract4splitus.BillAllocationV1{
+				{AllocationID: "o1", ContactID: "c1", Amount: part1},
+				{AllocationID: "o2", ContactID: "c2", Amount: part2},
+			},
+		},
+		Revision: "1", Posting: contract4splitus.BillPostingV1{Status: contract4splitus.PostingStatusPending, OperationKey: "k1", InputDigest: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
+		CreatedAt: "2026-09-30T12:00:00Z", UpdatedAt: "2026-09-30T12:00:00Z",
+	}
+	if _, err := ProjectSourceEffects(nil, []contract4splitus.BillV1{overflowBill}); err == nil {
+		t.Fatal("expected error on bill ActualAmount overflow")
+	}
+
+	// 10. Bill with RecurringOccurrence ExpectedAmount overflowing MaxSafeMoneyMinor (line 302)
+	badExpBill := contract4splitus.BillV1{
+		CreateBillV1Request: contract4splitus.CreateBillV1Request{
+			ContractVersion: 1, SpaceID: "s1", BillID: "b_bad_exp", RecorderUserID: "u1",
+			BillKind: contract4splitus.BillKindUtility, Currency: contract4splitus.CurrencyEUR,
+			ActualAmount:    "10.00",
+			PaidAllocations: []contract4splitus.BillAllocationV1{{AllocationID: "p1", ContactID: "c1", Amount: "10.00"}},
+			OwedAllocations: []contract4splitus.BillAllocationV1{
+				{AllocationID: "o1", ContactID: "c1", Amount: "5.00"},
+				{AllocationID: "o2", ContactID: "c2", Amount: "5.00"},
+			},
+			Utility: &contract4splitus.UtilityDetailsV1{UtilityKind: contract4splitus.UtilityKindElectricity, Period: contract4splitus.BillingPeriodV1{StartDate: "2026-09-01", EndDate: "2026-09-30"}},
+			RecurringOccurrence: &contract4splitus.RecurringOccurrenceV1{
+				HappeningID: "h", OccurrenceID: "o", ExpectedAmount: &overflowAmt, ExpectedComparison: contract4splitus.ExpectedActualDecreased,
+			},
+		},
+		Revision: "1", Posting: contract4splitus.BillPostingV1{Status: contract4splitus.PostingStatusPending, OperationKey: "k2", InputDigest: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
+		CreatedAt: "2026-09-30T12:00:00Z", UpdatedAt: "2026-09-30T12:00:00Z",
+	}
+	if _, err := ProjectSourceEffects(nil, []contract4splitus.BillV1{badExpBill}); err == nil {
+		t.Fatal("expected error on recurring expected amount overflow")
+	}
+
+	// 11. Multiple bills overflowing RecordedActualMinor (line 342)
+	fiftyT := contract4splitus.ExactDecimalString("50000000000000.00")
+	halfFifty := contract4splitus.ExactDecimalString("25000000000000.00")
+	makeFiftyBill := func(id string) contract4splitus.BillV1 {
+		return contract4splitus.BillV1{
+			CreateBillV1Request: contract4splitus.CreateBillV1Request{
+				ContractVersion: 1, SpaceID: "s1", BillID: id, RecorderUserID: "u1",
+				BillKind: contract4splitus.BillKindGeneral, Currency: contract4splitus.CurrencyEUR,
+				ActualAmount:    fiftyT,
+				PaidAllocations: []contract4splitus.BillAllocationV1{{AllocationID: "p1", ContactID: "c1", Amount: fiftyT}},
+				OwedAllocations: []contract4splitus.BillAllocationV1{
+					{AllocationID: "o1", ContactID: "c1", Amount: halfFifty},
+					{AllocationID: "o2", ContactID: "c2", Amount: halfFifty},
+				},
+			},
+			Revision: "1", Posting: contract4splitus.BillPostingV1{Status: contract4splitus.PostingStatusPending, OperationKey: "k-" + id, InputDigest: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
+			CreatedAt: "2026-09-30T12:00:00Z", UpdatedAt: "2026-09-30T12:00:00Z",
+		}
+	}
+	if _, err := ProjectSourceEffects(nil, []contract4splitus.BillV1{makeFiftyBill("b1"), makeFiftyBill("b2")}); err == nil {
+		t.Fatal("expected error on recorded actual overflow")
+	}
+
+	// 12. Candidate + Bill overflowing EffectiveExpenseMinor (line 348)
+	candExp := int64(8000000000000000)
+	cOverflow := calendariusmodels.FinancialOccurrenceCandidate{
+		HappeningID: "h_over", OccurrenceID: "o_over", Currency: "EUR", ExpectedMinor: &candExp,
+		PricingAvailability: calendariusmodels.FinancialPricingAvailable,
+	}
+	twentyT := contract4splitus.ExactDecimalString("20000000000000.00")
+	halfTwenty := contract4splitus.ExactDecimalString("10000000000000.00")
+	billTwenty := contract4splitus.BillV1{
+		CreateBillV1Request: contract4splitus.CreateBillV1Request{
+			ContractVersion: 1, SpaceID: "s1", BillID: "b_twenty", RecorderUserID: "u1",
+			BillKind: contract4splitus.BillKindGeneral, Currency: contract4splitus.CurrencyEUR,
+			ActualAmount:    twentyT,
+			PaidAllocations: []contract4splitus.BillAllocationV1{{AllocationID: "p1", ContactID: "c1", Amount: twentyT}},
+			OwedAllocations: []contract4splitus.BillAllocationV1{
+				{AllocationID: "o1", ContactID: "c1", Amount: halfTwenty},
+				{AllocationID: "o2", ContactID: "c2", Amount: halfTwenty},
+			},
+		},
+		Revision: "1", Posting: contract4splitus.BillPostingV1{Status: contract4splitus.PostingStatusPending, OperationKey: "k_twenty", InputDigest: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
+		CreatedAt: "2026-09-30T12:00:00Z", UpdatedAt: "2026-09-30T12:00:00Z",
+	}
+	if _, err := ProjectSourceEffects([]calendariusmodels.FinancialOccurrenceCandidate{cOverflow}, []contract4splitus.BillV1{billTwenty}); err == nil {
+		t.Fatal("expected error on effective expense overflow")
+	}
+}
