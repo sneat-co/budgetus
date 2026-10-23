@@ -4,6 +4,7 @@ import {
   BudgetusSpaceMenuComponent,
 } from '@sneat/extension-budgetus-ui';
 import { SpaceComponentBaseParams } from '@sneat/space-components';
+import { SpaceService } from '@sneat/space-services';
 
 // Thin, budgetus-only space shell. It provides SpaceComponentBaseParams (which
 // resolves the active space from the :spaceType/:spaceID route params) to all
@@ -13,7 +14,7 @@ import { SpaceComponentBaseParams } from '@sneat/space-components';
 export const budgetusSpaceRoutes: Route[] = [
   {
     path: '',
-    providers: [SpaceComponentBaseParams],
+    providers: [SpaceComponentBaseParams, SpaceService],
     children: [
       {
         // budgetus-specific side menu (space selector + the space's lists) instead
@@ -26,7 +27,7 @@ export const budgetusSpaceRoutes: Route[] = [
       {
         path: '',
         pathMatch: 'full',
-        redirectTo: 'lists',
+        redirectTo: 'budget',
       },
       ...budgetusRoutes,
     ],

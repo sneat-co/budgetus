@@ -12,6 +12,11 @@ import (
 	"github.com/sneat-co/budgetus/backend/internal/health"
 )
 
+var (
+	listenAndServe = http.ListenAndServe
+	logFatalf      = log.Fatalf
+)
+
 func main() {
 	addr := os.Getenv("BUDGETUS_ADDR")
 	if addr == "" {
@@ -22,7 +27,7 @@ func main() {
 	mux.Handle("GET /health", health.Handler())
 
 	log.Printf("budgetusd listening on %s", addr)
-	if err := http.ListenAndServe(addr, mux); err != nil {
-		log.Fatalf("budgetusd failed: %v", err)
+	if err := listenAndServe(addr, mux); err != nil {
+		logFatalf("budgetusd failed: %v", err)
 	}
 }

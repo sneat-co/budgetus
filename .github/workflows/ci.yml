@@ -104,10 +104,10 @@ jobs:
   # package should have to opt IN consciously, so nobody discovers at review
   # time that the gate silently started (or stopped) covering their code.
   backend-money-coverage:
-    name: Go money packages · 100% coverage
+    name: Go backend packages · 100% coverage
     runs-on: ubuntu-latest
     env:
-      MONEY_PACKAGES: "./api4budgetus ./dal4budgetus ./dbo4budgetus ./dto4budgetus ./facade4budgetus"
+      MONEY_PACKAGES: "./..."
       MIN_MONEY_COVERAGE: "100.0"
     steps:
       - uses: actions/checkout@v6
@@ -129,22 +129,23 @@ jobs:
             exit 0
           fi
           git config --global "url.https://${PRIVATE_GIT_TOKEN}:x-oauth-basic@github.com/sneat-co/.insteadOf" "https://github.com/sneat-co/"
-      - name: Enforce 100% coverage of money-adjacent packages
+      - name: Enforce 100% coverage of backend packages
         working-directory: backend
         env:
           GOPRIVATE: github.com/sneat-co
         run: |
           set -euo pipefail
           # shellcheck disable=SC2086
-          go test $MONEY_PACKAGES -coverprofile=money-coverage.out
+          go test -race -covermode=atomic $MONEY_PACKAGES -coverprofile=money-coverage.out
           actual="$(go tool cover -func=money-coverage.out | awk '/^total:/{gsub("%", "", $3); print $3}')"
           awk -v actual="$actual" -v minimum="$MIN_MONEY_COVERAGE" -v pkgs="$MONEY_PACKAGES" 'BEGIN {
             if (actual + 0 < minimum + 0) {
-              printf "Money-package coverage %s%% is below the required %s%% (packages: %s)\n", actual, minimum, pkgs
+              printf "Backend package coverage %s%% is below the required %s%% (packages: %s)\n", actual, minimum, pkgs
               exit 1
             }
-            printf "Money-package coverage %s%% meets the required %s%% (packages: %s)\n", actual, minimum, pkgs
+            printf "Backend package coverage %s%% meets the required %s%% (packages: %s)\n", actual, minimum, pkgs
           }'
+          awk '$1 != "mode:" && $3 == 0 { print "UNCOVERED: " $1 " (" $2 " stmts)"; uncovered += $2 } END { if (uncovered > 0) { printf "uncovered statements: %d\n", uncovered; exit 1 } }' money-coverage.out
 
   # The fleet's shared Go workflow (gofmt · go vet · golangci-lint · go test ·
   # coverage floor · auto-tag), called the way calendarius and bookius call it.
@@ -183,8 +184,5 @@ jobs:
       # backend/ (or this workflow file). A frontend-only push to main still
       # runs the full Go CI above but must not stamp a version.
       disable-version-bumping: ${{ needs.changes.outputs.backend != 'true' }}
-      # Measured on this commit: 90.7% (cmd/budgetusd/main.go, the process
-      # entrypoint, is the only uncovered code left). A real floor, set just
-      # below the measurement so it does not fail on rounding — not a
-      # placeholder. It may only increase.
-      min_test_coverage_percent: 90
+      # 100% statement test coverage across all backend packages.
+      min_test_coverage_percent: 100

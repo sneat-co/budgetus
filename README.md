@@ -89,9 +89,10 @@ pnpm exec nx run-many -t lint test build
 ## Landing site (`landings/`)
 
 A static **Astro** marketing site that owns the public apex domain. The Angular
-app is mounted at the **root of the same origin**; a Cloudflare Worker
-(`landings/worker.js`) routes reserved public paths (`/`, `/{locale}/*`, static
-files) to the landing and everything else to the app. `pnpm build` produces the
+app is mounted at the **root of the same origin**; Cloudflare static
+assets (no Worker script: `landings/public/_redirects` + the SPA fallback) serve
+the landing at `/`, `/{locale}/*` and static files, and the app shell for
+everything else. `pnpm build` produces the
 combined distribution. The scaffold is apex-only by default with `example.com`
 placeholders. See the routing model in [`docs/HOSTING.md`](docs/HOSTING.md).
 

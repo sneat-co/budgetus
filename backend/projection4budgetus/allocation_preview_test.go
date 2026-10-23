@@ -1,6 +1,7 @@
 package projection4budgetus
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -42,9 +43,29 @@ func TestRebalanceEntryAllocationsChangedSetSplitsEqually(t *testing.T) {
 }
 
 func TestRebalanceEntryAllocationsRejectsInvalidInputs(t *testing.T) {
+	tooManyIDs := make([]string, dbo4budgetus.MaxEntryAllocations+1)
+	for i := range tooManyIDs {
+		tooManyIDs[i] = fmt.Sprintf("id-%d", i)
+	}
+
 	for name, run := range map[string]func() error{
 		"too few units": func() error { _, _, err := RebalanceEntryAllocations(1, []string{"a", "b"}, nil); return err },
 		"duplicate":     func() error { _, _, err := RebalanceEntryAllocations(2, []string{"a", "a"}, nil); return err },
+		"too many ids":  func() error { _, _, err := RebalanceEntryAllocations(100, tooManyIDs, nil); return err },
+		"invalid id":    func() error { _, _, err := RebalanceEntryAllocations(10, []string{"bad/id"}, nil); return err },
+		"control char":  func() error { _, _, err := RebalanceEntryAllocations(10, []string{"bad\x00id"}, nil); return err },
+		"negative weight": func() error {
+			_, _, err := RebalanceEntryAllocations(10, []string{"a"}, []dbo4budgetus.Allocation{{ID: "a", AmountMinor: -1}})
+			return err
+		},
+		"duplicate weight": func() error {
+			_, _, err := RebalanceEntryAllocations(10, []string{"a"}, []dbo4budgetus.Allocation{{ID: "a", AmountMinor: 5}, {ID: "a", AmountMinor: 5}})
+			return err
+		},
+		"weight starves allocation": func() error {
+			_, _, err := RebalanceEntryAllocations(2, []string{"a", "b"}, []dbo4budgetus.Allocation{{ID: "a", AmountMinor: 1000000}, {ID: "b", AmountMinor: 1}})
+			return err
+		},
 		"unsafe product input": func() error {
 			_, _, err := RebalanceEntryAllocations(dbo4budgetus.MaxSafeMoneyMinor+1, []string{"a"}, nil)
 			return err
@@ -55,5 +76,15 @@ func TestRebalanceEntryAllocationsRejectsInvalidInputs(t *testing.T) {
 				t.Fatal("expected error")
 			}
 		})
+	}
+}
+
+func TestRebalanceEntryAllocationsEmpty(t *testing.T) {
+	got, strategy, err := RebalanceEntryAllocations(10, []string{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strategy != AllocationStrategyNone || len(got) != 0 {
+		t.Fatalf("expected None strategy and empty slice, got: %q, %+v", strategy, got)
 	}
 }

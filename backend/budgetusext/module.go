@@ -7,8 +7,9 @@ import (
 )
 
 // Extension returns the budgetus extension config (routes + module ID).
-func Extension() extension.Config {
+
+func Extension(outlook ...api4budgetus.OutlookGetter) extension.Config {
 	return extension.NewExtension(const4budgetus.ExtensionID,
-		extension.RegisterRoutes(api4budgetus.RegisterHttpRoutes),
+		extension.RegisterRoutes(func(handle extension.HTTPHandleFunc) { api4budgetus.RegisterHttpRoutes(handle, outlook...) }),
 	)
 }

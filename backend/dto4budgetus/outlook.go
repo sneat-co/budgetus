@@ -39,14 +39,30 @@ func (v OutlookRequest) Validate() error {
 }
 
 type OutlookSourceStatus struct {
-	Source string `json:"source"`
-	Status string `json:"status"`
-	Reason string `json:"reason,omitempty"`
+	Source      string                   `json:"source"`
+	Status      string                   `json:"status"`
+	Reason      string                   `json:"reason,omitempty"`
+	SourceID    string                   `json:"sourceID"`
+	State       string                   `json:"state"`
+	Reasons     []OutlookSourceReason    `json:"reasons"`
+	QueryWindow OutlookSourceQueryWindow `json:"queryWindow"`
+	Cap         int                      `json:"cap"`
+}
+
+type OutlookSourceReason struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+type OutlookSourceQueryWindow struct {
+	FromMonthISO string `json:"fromMonthISO"`
+	Months       int    `json:"months"`
 }
 
 type OutlookSource struct {
 	ByCurrency     []projection4budgetus.CurrencySourceTotals `json:"byCurrency"`
 	SourceStatuses []OutlookSourceStatus                      `json:"sourceStatuses"`
+	ActualBills    []projection4budgetus.SourceEffect         `json:"actualBills"`
+	TopExpenses    []projection4budgetus.SourceEffect         `json:"topExpenses"`
 }
 
 type OutlookDetails struct {
@@ -55,9 +71,10 @@ type OutlookDetails struct {
 }
 
 type OutlookResponse struct {
-	FromMonthISO  string                                      `json:"fromMonthISO"`
-	Months        int                                         `json:"months"`
-	ManualOutlook []projection4budgetus.ManualCurrencyOutlook `json:"manualOutlook"`
-	SourceOutlook OutlookSource                               `json:"sourceOutlook"`
-	Details       OutlookDetails                              `json:"details"`
+	FromMonthISO     string                                                `json:"fromMonthISO"`
+	Months           int                                                   `json:"months"`
+	ManualOutlook    []projection4budgetus.ManualCurrencyOutlook           `json:"manualOutlook"`
+	CombinedExpected []projection4budgetus.CombinedExpectedCurrencyOutlook `json:"combinedExpected"`
+	SourceOutlook    OutlookSource                                         `json:"sourceOutlook"`
+	Details          OutlookDetails                                        `json:"details"`
 }
