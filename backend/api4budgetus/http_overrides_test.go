@@ -101,7 +101,7 @@ func TestRegisterHttpRoutes_registersBudgetusBusinessRoutes(t *testing.T) {
 }
 
 func TestRegisterHttpRoutes_registersPostOperations(t *testing.T) {
-	// Mutations, authoritative previews and cross-owner aggregates use POST.
+	// Mutations, authoritative previews, and cross-owner aggregates use authenticated POST operations.
 	handle := func(method, path string, _ http.HandlerFunc) {
 		if method != http.MethodPost {
 			t.Errorf("Budgetus operation %s %s is not a POST", method, path)
