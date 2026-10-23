@@ -1,0 +1,104 @@
+<ion-header
+  ><ion-toolbar color="light"
+    ><ion-buttons slot="start"
+      ><ion-back-button [defaultHref]="spacePageUrl('budget')" /></ion-buttons
+    ><ion-title>Known item</ion-title></ion-toolbar
+  ></ion-header
+>
+<ion-content class="cardy">
+  @if (loading()) {
+    <ion-card
+      ><ion-card-content><ion-spinner /> Loading…</ion-card-content></ion-card
+    >
+  } @else if (error()) {
+    <ion-card
+      ><ion-card-content
+        ><ion-text color="danger">{{ error() }}</ion-text></ion-card-content
+      ></ion-card
+    >
+  } @else if (entry(); as item) {
+    <ion-card
+      ><ion-card-header
+        ><ion-card-title>{{ item.title }}</ion-card-title
+        ><ion-card-subtitle
+          >{{ item.direction }} · {{ item.state }} ·
+          {{ item.frequency }}</ion-card-subtitle
+        ></ion-card-header
+      >
+      <ion-card-content
+        ><h2>{{ item.amountMinor | decimal64p2 | currency: item.currency }}</h2>
+        <p>
+          {{ item.startDate }}
+          @if (item.endDate) {
+            – {{ item.endDate }}
+          }
+        </p>
+        @if (item.category) {
+          <ion-badge color="light">{{ item.category }}</ion-badge>
+        }
+        @if (item.allocations?.contacts?.length) {
+          <p><b>Contacts:</b> {{ refList(item.allocations.contacts) }}</p>
+        }
+        @if (item.allocations?.assets?.length) {
+          <p><b>Assets:</b> {{ refList(item.allocations.assets) }}</p>
+        }
+        @if (canEdit()) {
+          <ion-button [routerLink]="editUrl()">Correct entry</ion-button>
+        } @else {
+          <p>
+            <ion-text color="medium"
+              >Only Space owners and admins can correct this item.</ion-text
+            >
+          </p>
+        }
+      </ion-card-content></ion-card
+    >
+    <ion-card
+      ><ion-card-header
+        ><ion-card-title>Change history</ion-card-title
+        ><ion-card-subtitle
+          >Changes, newest first</ion-card-subtitle
+        ></ion-card-header
+      ><ion-list>
+        @if (revisionsTruncated()) {
+          <ion-item color="warning"
+            ><ion-label
+              >Showing the newest 100 revisions. Older history is not loaded on
+              this page.</ion-label
+            ></ion-item
+          >
+        }
+        @for (revision of revisions(); track revision.revision) {
+          <ion-item
+            ><ion-label
+              ><b>Revision {{ revision.revision }}</b>
+              <p>
+                {{
+                  revision.reason ||
+                    (revision.revision === 1 ? 'Created' : 'No reason supplied')
+                }}
+              </p>
+              <p>
+                @if (revision.actor) {
+                  {{ actorName(revision.actor) }} ·
+                }
+                {{ timestamp(revision.at) | date: 'medium' }}
+              </p></ion-label
+            >
+            @if (revision.after; as after) {
+              <ion-note slot="end">{{
+                after.amountMinor | decimal64p2 | currency: after.currency
+              }}</ion-note>
+            }
+          </ion-item>
+        } @empty {
+          <ion-item
+            ><ion-label color="medium"
+              >History is not available yet.</ion-label
+            ></ion-item
+          >
+        }
+      </ion-list></ion-card
+    >
+  }
+</ion-content>

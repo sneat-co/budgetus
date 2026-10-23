@@ -1,7 +1,6 @@
 import { HttpParams } from '@angular/common/http';
 import { Injectable, inject, Injector } from '@angular/core';
 import {
-  Firestore as AngularFirestore,
   DocumentReference,
   collection,
   doc,
@@ -28,10 +27,9 @@ import {
 @Injectable()
 export class ListService extends ModuleSpaceItemService<IListBrief, IListDbo> {
   constructor() {
-    const afs = inject(AngularFirestore);
     const sneatApiService = inject(SneatApiService);
     const injector = inject(Injector);
-    super(injector, 'budgetus', 'lists', afs, sneatApiService);
+    super(injector, 'budgetus', 'lists', sneatApiService);
   }
 
   public createList(request: ICreateListRequest): Observable<IListContext> {
