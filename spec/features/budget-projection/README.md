@@ -18,10 +18,39 @@ spending, and likely exposure without requiring members to record every
 purchase. The picture grows from manual Budgetus entries and facts already
 owned by Calendarius, Assetus, Splitus, and Debtus.
 
+Selected happening agreements and asset renewals become per-currency,
+per-month and per-member budget lines. Legacy expense flags remain estimates
+with explicit provenance; they are not evidence of bilateral agreement.
+
 Budgetus reads those facts through owner facades and produces one
 server-authored outlook. It does not copy their schedules or ledgers. The
 result remains useful with partial information and never claims to be a bank
 balance or a complete account of spending.
+
+Authoritative calculation and reconciliation live in the Budgetus backend
+(`backend/projection4budgetus`). Clients consume that server read model and do
+not recompute business totals. The cost model, line identity, and units below
+remain requirements of that cutover.
+
+The [financial outlook architecture and audit](financial-outlook.md) records the
+2026-09-06 source inventory and extends this Feature with source ownership,
+manual income and expense entries, state separation, allocation, immutable
+correction history, and the cross-extension roadmap. The
+[implementation plan](../../plans/financial-outlook.md) distinguishes the first
+additive slice from reconciliation and owner-integration follow-ups. The annex
+describes the code inspected on that date, including the client projection that
+this cutover removed.
+
+The term-normalized monthly cost below is an estimate of regular cost, not a
+prediction of cash payment dates. In particular, annual prices spread over
+months must not hide their eventual full payment.
+
+The design-only [AI agents idea](https://github.com/sneat-co/backstage/blob/main/spec/ideas/financial-life-agents.md)
+inventories future background enrichment, proactive explanations, in-app
+conversation and external-agent access, including a private Space Bills inbox
+for auto-forwarding. No AI behavior is implemented by this Feature. Future
+agents consume the same source provenance and use owner commands with existing
+financial guards; their proposals are not verified financial facts.
 
 ## End-to-end journey
 
@@ -105,6 +134,146 @@ presentations. Today Listus items have only active/done status and no due-date,
 source-link, uniqueness, or source-managed-completion fields, while the current
 completion facade directly rewrites item status. Those reusable contract and
 completion guards remain implementation work.
+
+## Cost model
+
+Apply the following calculations only to the selected agreement's terms, where
+*quantity* is its explicitly agreed quantity. A legacy unambiguous
+`expenseQuantity >= 1` remains a recorded estimate using that multiplier;
+multiple ambiguous alternative flags require selection and are not summed.
+See [pricing options and the agreed deal](financial-outlook.md#pricing-options-and-the-agreed-deal)
+for party roles, confirmation, migration, and opposite Space perspectives.
+
+The backend applies these rules to owner-issued periods
+(`AllocateTermCost` and `ProjectFinancialCommitments` in
+`backend/projection4budgetus`). It does not multiply a price term by the
+happening cadence, and it does not invent occurrence dates.
+
+| `term.unit` | monthly cost | cadence |
+|---|---|---|
+| `single` | `amount x quantity x occurrences in that month` | **drives the cost** |
+| `week` | `amount x quantity x (52/12) / term.length` | ignored |
+| `month` | `amount x quantity / term.length` | ignored |
+| `quarter` | `amount x quantity / (3 x term.length)` | ignored |
+| `year` | `amount x quantity / (12 x term.length)` | ignored |
+| `day`, `hour`, `minute`, `second`, or an unknown unit | **excluded** — shown with its real term, never summed | ignored |
+
+Term multiplication is **never** combined with occurrence expansion. `single` is
+the only term whose cost scales with how often the thing happens, and so the
+only one that reads occurrence dates.
+
+Occurrence counts come from **real occurrence dates** supplied by the owner, not
+from extrapolating the cadence. That is what makes a five-session month cost
+more than a four-session one.
+
+**Which months a price bills in depends on its term:**
+
+- `single` bills only in the months the happening **actually occurs** in.
+- Every other term is a **standing commitment**: it bills in every month of the
+  window it is in force, whatever the cadence. An active standing commitment
+  remains visible when no attendance date falls in the window.
+
+Which months a standing commitment is in force comes from its **active range**
+(`activeFromISO`..`activeToISO`), clipped to the window, as owner-issued
+periods. A membership that starts in March or ends in September bills exactly
+those months. A one-off bills only in its own month.
+
+When the owner supplies no range, the commitment is in force for the whole
+requested window. The fallback cannot be "first to last occurrence month": a
+yearly commitment has exactly one occurrence in a twelve-month window, so that
+rule would bill 1/12 of its real cost. The trade-off is that without a range a
+commitment that has quietly ended keeps being billed, so an owner that knows
+the end date must send it.
+
+Billing a term price only in months-with-occurrences understates the budget by
+the sparseness of the cadence: an annual membership would show 1/12 of its
+cost, a quarterly one 4/12, and a monthly fee billed on the 31st would skip
+months that have no 31st.
+
+### Rounding
+
+All arithmetic is in integer minor units; rounding is **half-up**.
+
+A term-based commitment spanning *k* months rounds its exact rational window
+total once, then distributes whole minor units evenly. Earlier months win ties
+for remainder cents. Months sum exactly to the window total and cannot become
+negative. This replaces the old final-month remainder rule, which could yield a
+negative last month for a sub-cent monthly estimate. Multiplication, division,
+and aggregate sums are checked before conversion to a safe integer.
+
+The combined expected headline in [Manual facts](#manual-facts) is a separate
+per-currency position. It is not an average of whichever month the window
+starts in, and it does not replace the conserved window total of a standing
+commitment.
+
+## Line identity
+
+`happening:{happeningID}:{priceID}:{occurrenceMonthISO}`, built by
+`happeningBudgetLineID()` in the contract, is the legacy display identity.
+Agreement projections must additionally identify the agreement so two
+enrollments on the same price cannot collide. The owner supplies this opaque
+identity. Catalog alternatives yield no financial line until selected; clients
+must not construct matching keys from display rows.
+
+Overrides are **not** keyed by the month-specific id. An override key drops the
+month (`happening:{happeningID}:{priceID}`) so one target covers every month a
+series bills in; see [budget-overrides](../budget-overrides/README.md). A line
+id still matches an override exactly, which is how renewals — and overrides
+saved before that decision — keep working.
+
+Asset renewals use `asset-renewal:{assetID}:{kind}:{dueOn}` — kind and due date
+included so two renewals of the same asset never share an id.
+
+## Units and attribution
+
+`IMoney.value` is an **integer number of minor units**: €12.34 is `1234`. This
+matches the backend wire form (`money.Amount` / `decimal.Decimal64p2`).
+
+There is exactly one convention. Conversion happens only at the edges:
+
+- Rendering: `value | decimal64p2 | currency: currency`.
+- The edit modal: seed `÷100`, save `×100` (rounded, because `12.34 * 100` is
+  `1233.9999999999998` in binary floating point).
+
+Rollups are segregated **per currency**; amounts are never summed across
+currencies.
+
+Costs are attributed to explicit agreement beneficiaries and assets
+independently of who pays or receives. Within an authorized Space, normalized
+contact addresses identify one attribution target. Equal allocation is one
+explicit allocation mode; exact amounts or shares may be supplied by the owner.
+Each dimension must conserve its total, with deterministic minor-unit
+remainders. A missing dimension is unattributed; it is not permission to infer
+financial responsibility.
+
+### Financial parties and activity roles
+
+Being linked to a happening is not the same as owing or receiving money.
+Calendarius activity roles (`participant`, `teacher`, `organizer`, `assistant`)
+remain distinct from agreement roles (`payer`, `receiver`). The family can pay
+for a child while the school receives; the teacher need not be either party.
+The server derives each authorized Space's economic perspective from the agreed
+terms and explicit party association, never from the logged-in user or a
+contact's storage Space. See the architecture annex for sharing and acceptance
+rules.
+
+The former client `happening-payers.ts` helper was removed with the
+backend-authoritative cutover. Its compatibility rules remain. Participant and
+roleless links are a labeled legacy attribution estimate and exclude
+teacher, organizer, and assistant links. That historical behavior is not
+evidence of payment liability or agreement acceptance. Unknown roles remain
+disclosed. Legacy attribution must not invent teacher income or overwrite
+explicit agreement allocations.
+
+### Lines that are shown but not summed
+
+- `no-amount` — the source records no amount (an asset renewal with no premium).
+  Rendered as a "set a target" affordance. Setting a target makes it countable.
+- `unsupported-term` — priced per hour, day, minute, or second. The real amount
+  is shown with its real term.
+
+Neither is summed as a fake `0.00`, and both are kept outside the per-currency
+rollup so no total can accidentally include them.
 
 ## Manual facts
 
@@ -214,7 +383,9 @@ When a source is capped, fails, or changes during cursor replay:
 - **ac:states-stay-separate** — planned, expected, and actual manual values are
   separate by currency and month.
 - **ac:real-occurrences** — per-attendance costs use owner-issued occurrences,
-  including date boundaries and explicit uncertainty.
+  including date boundaries and explicit uncertainty. A per-session price costs
+  more in a five-occurrence month than a four-occurrence month, counted from
+  real dates.
 - **ac:one-selected-price** — catalog alternatives are never guessed or summed.
 - **ac:coverage-without-charge** — ended and future agreements do not emit
   out-of-range charges or resurrect governed catalog prices.
@@ -238,6 +409,114 @@ When a source is capped, fails, or changes during cursor replay:
   a total or an unavailable amount into zero.
 - **ac:source-explained** — detail retains the owner link, source identity,
   occurrence evidence, allocations, and history needed to explain a figure.
+
+- **ac:honest-outlook** — production providers supply persisted records or an
+  explicit unavailable or empty state; planned, expected, and recorded values
+  stay distinct, and no mixed-currency or expected-plus-actual spending total
+  appears.
+- **ac:manual-entry-journey** — a Space member enters income and a recurring
+  expense, saves through HTTPS/DALgo, reaches persisted details, and sees the
+  monthly outlook update; another authorized member reads the same values.
+- **ac:auditable-entry-correction** — correcting 1000 to 1200 minor units keeps
+  immutable before/after, actor, time, and reason; current reads show 1200;
+  replay does not create another revision, and stale or concurrent input cannot
+  overwrite.
+- **ac:entry-allocation-conservation** — multiple contacts and assets may each
+  receive exact allocations; each independent dimension sums exactly to the
+  amount, and duplicate or cross-Space targets are rejected before any write.
+- **ac:entry-calendar-boundaries** — once and monthly dates honor inclusive
+  bounds, leap years, and anchored end-of-month clamping; actual records cannot
+  recur.
+- **ac:entry-space-authority** — nonmembers and revoked members cannot save or
+  replay commands; the current document, history, and receipt commit atomically.
+- **ac:source-completeness** — capped, failed, unsupported, or
+  cancellation-blind source reads are disclosed and never presented as complete
+  spending. The backend withholds each affected total rather than returning a
+  partial sum. For unchanged source revisions, complete summaries are identical
+  across detail page sizes and cursors, including when material facts lie
+  outside the first page. Web and bot clients use the same owner facade and do
+  not recompute business totals.
+- **ac:reconciled-effects** — expected, bill, payment, and import matching
+  counts one economic effect and one cash movement, preserves variance and
+  partial residuals, and enforces capacity under concurrent matching.
+- **ac:shared-expense-semantics** — a whole-Space 10000-minor-unit bill yields
+  economic expense 10000; only an explicitly authorized family cohort with a
+  6000 owed share yields cash -10000, expense 6000, and receivable 4000.
+  Internal Space receivables are not external assets of the whole Space.
+  Repayment is not income.
+- **ac:shared-bill-journey** — two authenticated actors retain isolated private
+  household Spaces and explicitly join a shared household Space. A real
+  Calendarius electricity occurrence owns its expected amount and related
+  Assetus property. A Splitus bill links that occurrence, preserves exact
+  paid/owed contact allocations, and produces a Debtus obligation visible to
+  both actors. Budgetus explains the source expectation and recorded bill
+  without adding them into one expense. After repayment, both actors see the
+  cleared obligation, unchanged economic cost, and no repayment income,
+  including after cold reload. The browser journey exercises real owner
+  endpoints and stored data, including denied private-Space access. For both
+  actors, the real outlook API returns the same two-month EUR 220 total with
+  detail page sizes 1 and 50: EUR 100 for the accepted bill plus EUR 120 for
+  the following month. Following a detail cursor and settling the receivable
+  do not change that economic total.
+- **ac:term-cadence-table** — every row of the cost-model table holds, including
+  `term=month` on a weekly slot (charged once a month) and a fortnightly cadence
+  with a weekly term (cadence ignored). Each row is driven by occurrence dates
+  derived from its own cadence; feeding every row the same dense set of dates
+  hides the bug this table exists to catch.
+- **ac:standing-commitment-bills-every-month** — a yearly membership, a
+  quarterly subscription, and a monthly fee charged on the 31st each total
+  their full annual cost over a 12-month window.
+- **ac:active-range-clips-billing** — a commitment with `activeToISO` in March
+  stops being billed after March, and one with `activeFromISO` in October is
+  not billed before October; an annual amount is spread evenly across the
+  clipped range.
+- **ac:agreed-pricing-option** — a happening offers EUR 15 per lesson and EUR 40
+  per month. Selecting monthly for one agreement yields expense EUR 40 for the
+  payer's Space and income EUR 40 for the authorized receiver's Space, using
+  the same agreement and terms identity. Four or five scheduled lessons do not
+  change that monthly amount. A different student choosing per-lesson yields
+  EUR 60 or EUR 75 respectively. Catalog-only prices and unselected
+  alternatives contribute nothing. Changing the catalog does not silently
+  change accepted terms. Effective-dated changes cannot overlap, and a contact
+  reference alone cannot grant cross-Space discovery or confirmation. The real
+  journey confirms the selection, reloads both authorized perspectives, and
+  rejects a nonparty's access through the same owner endpoints.
+- **ac:months-sum-to-total** — for any commitment and window, the per-month
+  figures sum exactly to the window total.
+- **ac:line-identity** — two active agreements selecting the same price produce
+  distinct, stable owner identities. Two alternative catalog prices alone
+  produce no commitment. Ambiguous legacy flags are disclosed, never silently
+  summed or interpreted as agreements.
+- **ac:minor-units-round-trip** — `12.34 → 1234 → 12.34` through the edit
+  modal, with no cent lost to floating point.
+- **ac:member-normalization** — `contactID@spaceID` and `contactID` land in one
+  bucket, and per-member totals sum exactly to the currency total.
+- **ac:currency-segregation** — a Space with EUR and USD costs produces two
+  rollups; no total mixes them.
+- **ac:guarded-related** — reading participants from a `related` map that has no
+  `contactus` key returns no members instead of throwing.
+- **ac:teacher-does-not-pay** — a teacher activity link alone creates no payer,
+  receiver, or income. Explicit agreement parties and allocations take
+  precedence. For legacy estimates only, participant attribution excludes the
+  teacher and conserves the recorded amount; it is labeled estimated
+  attribution, not evidence that a child owes payment.
+- **ac:legacy-links-still-pay** — a legacy happening whose contacts carry no
+  `rolesOfItem` retains its previous attribution estimate with legacy
+  provenance. This creates no acceptance record and cannot override explicit
+  agreement parties or allocations.
+- **ac:unknown-role-never-splits** — in legacy attribution, an unknown-only role
+  is excluded and disclosed; an explicit participant role remains eligible for
+  attribution. Neither case asserts payment liability. New agreements use their
+  explicit financial roles.
+- **ac:excluded-not-summed** — amountless and unsupported-term lines are visible
+  and absent from every total.
+
+Standing-commitment arithmetic is covered by `backend/projection4budgetus`
+(`term_cost_test.go`, `financial_commitments_test.go`, and the outlook tests).
+Override keys remain covered by `budget-override-keys.spec.ts`, and the edit
+modal by `edit-budget-line-modal.component.spec.ts`. The client modules
+`budget-projection.ts` and `happening-payers.ts` were removed when the outlook
+became server-authored; the requirements above still apply.
 
 ## Dated task MVP implementation journey
 
@@ -485,6 +764,21 @@ worktrees is in progress (see CONTINUATION.md).
   corrections/reversals, and matching to these source effects. Import is not in
   this MVP.
 - Exchange-rate reporting is future work; currencies remain separate.
+- Future AI work: choose the first measured experiment, provider data and
+  retention policy, and explicitly permitted auto-apply scope. The recommended
+  experiments and Bills inbox naming are in the linked Idea; these decisions do
+  not block the current deterministic Budgetus implementation. Generic channel
+  and mail ingress ownership remains in the Integration Channels Feature.
+- Legacy happening attribution remains equal under the source participant rule.
+  Manual entries use conserved exact allocations; weighted attendance requires
+  source-owned per-occurrence data before that adapter can support it.
+- A standing commitment whose owner supplies no `activeFromISO`/`activeToISO`
+  keeps being billed through the requested window, including months with no
+  attendance date. The channel for an active range exists; filling it depends
+  on each owner knowing the dates.
+- Cancellation-aware owner projection, and any acceptance still listed as
+  residual in [CONTINUATION.md](CONTINUATION.md), remain open. Projection unit
+  tests do not close those stages.
 
 ---
 *This document follows the https://specscore.md/feature-specification*
