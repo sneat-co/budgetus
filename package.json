@@ -49,7 +49,9 @@
     "ionicons": "^8.0.13",
     "rxjs": "~7.8.2",
     "@sneat/extension-contactus": "0.14.20",
-    "@sneat/extension-contactus-ui": "0.14.20"
+    "@sneat/extension-contactus-ui": "0.14.20",
+    "@sneat/extension-media-contract": "0.1.1",
+    "@sneat/media": "0.27.19"
   },
   "devDependencies": {
     "@analogjs/vite-plugin-angular": "2.7.1",
