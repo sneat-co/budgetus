@@ -33,6 +33,7 @@ var (
 type entryWorkerParams = dal4spaceus.SpaceItemWorkerParams[*dbo4budgetus.BudgetusSpaceDbo, *dbo4budgetus.EntryDbo]
 
 var entryNow = time.Now
+var normalizeStoredTime = func(t time.Time) time.Time { return t.UTC().Truncate(time.Microsecond) }
 var validateEntryDbo = func(v *dbo4budgetus.EntryDbo) error { return v.Validate() }
 var validateEntryRevisionDbo = func(v *dbo4budgetus.EntryRevisionDbo) error { return v.Validate() }
 
@@ -80,7 +81,7 @@ func SaveEntry(ctx facade.ContextWithUser, request dto4budgetus.SaveEntryRequest
 				if operation.CommandVersion != entryCommandVersion || operation.Fingerprint != fingerprint || operation.EntryID != request.EntryID {
 					return ErrEntryConflict
 				}
-				response = dto4budgetus.SaveEntryResponse{EntryID: operation.EntryID, Revision: operation.Revision, UpdatedAt: operation.UpdatedAt}
+				response = dto4budgetus.SaveEntryResponse{EntryID: operation.EntryID, Revision: operation.Revision, UpdatedAt: normalizeStoredTime(operation.UpdatedAt)}
 				return nil
 			}
 			if !entryFound {
@@ -99,7 +100,7 @@ func SaveEntry(ctx facade.ContextWithUser, request dto4budgetus.SaveEntryRequest
 			if e = loadAllocationReferences(ctx, tx, request); e != nil {
 				return e
 			}
-			now := entryNow().UTC()
+			now := normalizeStoredTime(entryNow())
 			actor := params.UserID()
 			var before *dbo4budgetus.EntrySnapshot
 			createdAt, createdBy := now, actor
@@ -132,7 +133,7 @@ func SaveEntry(ctx facade.ContextWithUser, request dto4budgetus.SaveEntryRequest
 			if e = tx.SetMulti(ctx, writes); e != nil {
 				return fmt.Errorf("persist budget entry revision: %w", e)
 			}
-			response = dto4budgetus.SaveEntryResponse{EntryID: request.EntryID, Revision: revision, UpdatedAt: now}
+			response = dto4budgetus.SaveEntryResponse{EntryID: request.EntryID, Revision: revision, UpdatedAt: normalizeStoredTime(now)}
 			return nil
 		})
 	if err != nil {
