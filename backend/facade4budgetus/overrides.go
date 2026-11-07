@@ -49,10 +49,10 @@ func SetOverride(ctx facade.ContextWithUser, request dto4budgetus.SetOverrideReq
 			}
 			if currentFound && params.SpaceItem.Data.TargetAmountMinor == request.TargetAmountMinor && params.SpaceItem.Data.Currency == request.NormalizedCurrency() {
 				response.OverrideID = params.SpaceItem.ID
-				response.UpdatedAt = params.SpaceItem.Data.UpdatedAt
+				response.UpdatedAt = normalizeStoredTime(params.SpaceItem.Data.UpdatedAt)
 				return nil
 			}
-			override := &dbo4budgetus.BudgetOverrideDbo{TargetAmountMinor: request.TargetAmountMinor, Currency: request.NormalizedCurrency(), UpdatedAt: params.Started, UpdatedBy: params.UserID()}
+			override := &dbo4budgetus.BudgetOverrideDbo{TargetAmountMinor: request.TargetAmountMinor, Currency: request.NormalizedCurrency(), UpdatedAt: normalizeStoredTime(params.Started), UpdatedBy: params.UserID()}
 			if err := override.Validate(); err != nil {
 				return fmt.Errorf("formed budget override is not valid: %w", err)
 			}
@@ -68,7 +68,7 @@ func SetOverride(ctx facade.ContextWithUser, request dto4budgetus.SetOverrideReq
 			after := *override
 			head.Revision = revision
 			*params.SpaceItem.Data = *override
-			revisionRecord := dal4budgetus.NewOverrideRevisionRecord(request.SpaceID, request.OverrideID, revision, &dbo4budgetus.BudgetOverrideRevisionDbo{Revision: revision, Before: before, After: &after, Actor: params.UserID(), At: params.Started, Reason: request.Reason})
+			revisionRecord := dal4budgetus.NewOverrideRevisionRecord(request.SpaceID, request.OverrideID, revision, &dbo4budgetus.BudgetOverrideRevisionDbo{Revision: revision, Before: before, After: &after, Actor: params.UserID(), At: normalizeStoredTime(params.Started), Reason: request.Reason})
 			if err := tx.SetMulti(ctx, []record.Record{params.SpaceItem.Record, headRecord, revisionRecord}); err != nil {
 				return fmt.Errorf("failed to set budget override record: %w", err)
 			}
@@ -113,7 +113,7 @@ func DeleteOverride(ctx facade.ContextWithUser, request dto4budgetus.DeleteOverr
 			}
 			before := *params.SpaceItem.Data
 			head.Revision = revision
-			revisionRecord := dal4budgetus.NewOverrideRevisionRecord(request.SpaceID, request.OverrideID, revision, &dbo4budgetus.BudgetOverrideRevisionDbo{Revision: revision, Before: &before, Actor: params.UserID(), At: params.Started, Reason: request.Reason})
+			revisionRecord := dal4budgetus.NewOverrideRevisionRecord(request.SpaceID, request.OverrideID, revision, &dbo4budgetus.BudgetOverrideRevisionDbo{Revision: revision, Before: &before, Actor: params.UserID(), At: normalizeStoredTime(params.Started), Reason: request.Reason})
 			if err := tx.Delete(ctx, params.SpaceItem.Key); err != nil {
 				return fmt.Errorf("failed to delete budget override record: %w", err)
 			}
