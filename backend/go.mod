@@ -6,11 +6,11 @@ toolchain go1.27.3
 
 require (
 	github.com/crediterra/money v0.4.2
-	github.com/dal-go/dalgo v0.102.0
+	github.com/dal-go/dalgo v0.102.1
 	github.com/dal-go/record v0.1.5
-	github.com/sneat-co/sneat-core-modules v0.115.0
-	github.com/sneat-co/sneat-ext-contracts/calendarius v0.27.8
-	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261107171828-b26251aa4d0b
+	github.com/sneat-co/sneat-core-modules v0.116.0
+	github.com/sneat-co/sneat-ext-contracts/calendarius v0.28.0
+	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261108134329-16cad3384d77
 	github.com/sneat-co/sneat-ext-contracts/splitus v0.2.3
 	github.com/sneat-co/sneat-go-core v0.77.3
 	github.com/strongo/decimal v0.1.5
