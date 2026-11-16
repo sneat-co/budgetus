@@ -6,15 +6,15 @@ toolchain go1.27.3
 
 require (
 	github.com/crediterra/money v0.4.2
-	github.com/dal-go/dalgo v0.102.3
+	github.com/dal-go/dalgo v0.102.4
 	github.com/dal-go/record v0.1.5
-	github.com/sneat-co/sneat-core-modules v0.116.1
+	github.com/sneat-co/sneat-core-modules v0.120.4
 	github.com/sneat-co/sneat-ext-contracts/calendarius v0.28.0
-	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261112051637-b9a8291a607e
+	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261115060709-e43f72be49fe
 	github.com/sneat-co/sneat-ext-contracts/splitus v0.2.3
-	github.com/sneat-co/sneat-go-core v0.78.0
+	github.com/sneat-co/sneat-go-core v0.79.0
 	github.com/strongo/decimal v0.1.5
-	github.com/strongo/strongoapp v0.31.72
+	github.com/strongo/strongoapp v0.31.73
 	github.com/strongo/validation v0.0.17
 )
 
@@ -29,7 +29,7 @@ require (
 	github.com/strongo/delaying v0.2.10 // indirect
 	github.com/strongo/logus v0.4.8 // indirect
 	github.com/strongo/random v0.0.3 // indirect
-	github.com/strongo/slice v0.3.14 // indirect
+	github.com/strongo/slice v0.3.15 // indirect
 	golang.org/x/sys v0.49.0 // indirect
 	golang.org/x/text v0.43.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
