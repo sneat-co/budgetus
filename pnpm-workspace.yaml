@@ -1,15 +1,15 @@
 overrides:
-  '@angular-devkit/core': 22.2.7
-  '@angular-devkit/schematics': 22.2.7
-  '@angular/router': 22.2.6
-  '@angular/platform-server': 22.2.6
-  '@angular/platform-browser-dynamic': 22.2.6
-  '@angular/platform-browser': 22.2.6
-  '@angular/forms': 22.2.6
-  '@angular/core': 22.2.6
-  '@angular/compiler': 22.2.6
-  '@angular/common': 22.2.6
-  '@angular/animations': 22.2.6
+  '@angular-devkit/core': 22.3.0
+  '@angular-devkit/schematics': 22.3.0
+  '@angular/router': 22.3.0
+  '@angular/platform-server': 22.3.0
+  '@angular/platform-browser-dynamic': 22.3.0
+  '@angular/platform-browser': 22.3.0
+  '@angular/forms': 22.3.0
+  '@angular/core': 22.3.0
+  '@angular/compiler': 22.3.0
+  '@angular/common': 22.3.0
+  '@angular/animations': 22.3.0
   '@sneat/api-firebase-auth': 0.27.53
   '@sneat/api-public': 0.27.53
   '@sneat/api': 0.27.53
@@ -26,7 +26,7 @@ overrides:
   '@sneat/data': 0.27.53
   '@sneat/datagrid': 0.27.53
   '@sneat/dto': 0.27.53
-  '@sneat/extension-calendarius-contract': 0.28.0
+  '@sneat/extension-calendarius-contract': 0.29.0
   '@sneat/extension-budgetus-contract': 0.2.7
   '@sneat/extension-splitus-contract': 0.2.3
   '@sneat/extension-calendarius-internal': 0.27.2
