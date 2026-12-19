@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/features-index-specification
+format: https://specscore.org/features-index-specification
 ---
 
 # Features
@@ -29,4 +29,4 @@ rules.
   spec yet — it predates this spec tree.
 
 ---
-*This document follows the https://specscore.md/features-index-specification*
+*This document follows the https://specscore.org/features-index-specification*
