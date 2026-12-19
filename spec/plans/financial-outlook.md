@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/plan-specification
+format: https://specscore.org/plan-specification
 status: Executing
 ---
 
@@ -342,4 +342,4 @@ deployed writer versions and runtime acceptance are evidence to collect, not
 assumed empty datasets.
 
 ---
-*This document follows the https://specscore.md/plan-specification*
+*This document follows the https://specscore.org/plan-specification*
