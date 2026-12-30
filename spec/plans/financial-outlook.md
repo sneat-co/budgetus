@@ -111,7 +111,7 @@ backfill. No client writes and no direct backend Firestore SDK.
 **Id:** task-3
 
 **Status:** in_progress
-**Verifies:** budget-projection#ac:manual-entry-journey, budget-projection#ac:honest-outlook, budget-projection#ac:entry-calendar-boundaries, budget-projection#ac:auditable-entry-correction
+**Verifies:** budget-projection#ac:manual-entry-journey, budget-projection#ac:honest-outlook, budget-projection#ac:entry-calendar-boundaries, budget-projection#ac:auditable-entry-correction, budget-projection#ac:partial-is-useful, budget-projection#ac:states-stay-separate
 
 Replace live demo binding with truthful source status. Add real current-entry
 reads and HTTPS saves; create to details to edit/history navigation; exact decimal
@@ -154,7 +154,7 @@ this task is complete. Manual-entry correction already uses both guards.
 
 **Status:** in_progress
 **Note:** Shared recurring source reader and Calendarius cancellation writer correction are being implemented before release.
-**Verifies:** budget-projection#ac:real-occurrences, budget-projection#ac:source-completeness, budget-projection#ac:agreed-pricing-option
+**Verifies:** budget-projection#ac:real-occurrences, budget-projection#ac:source-completeness, budget-projection#ac:agreed-pricing-option, budget-projection#ac:one-selected-price, budget-projection#ac:coverage-without-charge, budget-projection#ac:subject-coverage-is-exact
 
 Align Go/TypeScript recurrence vocabulary through owner contracts. Add bounded
 occurrence/adjustment query, stable slot occurrence identity, source revision and
@@ -201,7 +201,7 @@ no UI acceptance can pass on catalog flags standing in for an agreement.
 **Status:** in_progress
 **Note:** Real two-account invitation and private-Space isolation browser test passed. Full bill, repayment and Budgetus journey remains in progress; verified owner occurrence identity and unique expected-to-actual replacement are required before acceptance.
 **Evidence:** https://github.com/sneat-co/budgetus/pull/60, https://github.com/sneat-co/sneat-apps/pull/3514
-**Verifies:** budget-projection#ac:shared-expense-semantics, budget-projection#ac:shared-bill-journey
+**Verifies:** budget-projection#ac:shared-expense-semantics, budget-projection#ac:shared-bill-journey, budget-projection#ac:captured-current-variance, budget-projection#ac:repayment-is-not-income, budget-projection#ac:paging-independent, budget-projection#ac:incomplete-withholds, budget-projection#ac:source-explained
 
 Consume public paid/owed bill projections and authorized Debtus status/activity;
 keep posting attention visible. Cross-boundary tests assert whole-Space
@@ -265,13 +265,14 @@ relationship changes do not rewrite historical attribution.
 **Id:** task-7
 
 **Status:** planning
-**Verifies:** budget-projection#ac:reconciled-effects
+**Verifies:** budget-projection#ac:reconciled-effects, budget-projection#ac:transfer-is-neutral
 
 Add audited many-to-many matching allocations and transactional capacity guards.
 Separate expected/incurred/due/paid/posted dates; tests cover full and partial
 matches, split payments, manual unmatch, concurrent capacity, refunds, reversals,
 provider replay/correction and unchanged economic classification on settlement.
-Only then expose a reconciled combined outlook. Publish reusable wire primitives
+Only then expose a reconciled combined outlook. Verify that an owner-classified transfer contributes to neither income nor
+expense. Publish reusable wire primitives
 through sneat-ext-contracts when there is a real second consumer.
 
 Bank connectivity, exchange rates and automated matching remain future work.
@@ -282,12 +283,14 @@ Future channels invoke owner APIs after review; no provider-specific transport.
 **Id:** task-8
 
 **Status:** planning
-**Verifies:** budget-projection#ac:manual-entry-journey, budget-projection#ac:entry-space-authority, budget-projection#ac:source-completeness
+**Verifies:** budget-projection#ac:manual-entry-journey, budget-projection#ac:entry-space-authority, budget-projection#ac:source-completeness, budget-projection#ac:due-obligation-link, budget-projection#ac:one-due-task-identity
 
 Run the actual create/read/correct/history flow through the app, host HTTPS API,
 DALgo and Firestore emulator with real persisted test records, not intercepted
 UI responses. Exercise a second authorized member and a denied nonmember; record
-which mechanisms ran. Verify non-two-decimal legacy data is not reinterpreted.
+which mechanisms ran. Exercise the Dated task MVP journey in the Feature,
+including the canonical due date and shared task identity across Listus and
+Calendarius. Verify non-two-decimal legacy data is not reinterpreted.
 Review diffs including deletions; publish/pin authored backend/frontend artifacts
 without an unapproved major release. Verify exact remote target, target CI and
 runtime receipt; retire all effort worktrees/branches through WB.

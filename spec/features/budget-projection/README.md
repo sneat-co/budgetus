@@ -378,138 +378,250 @@ When a source is capped, fails, or changes during cursor replay:
 
 ## Acceptance Criteria
 
-- **ac:partial-is-useful** — salary and mortgage alone provide value without
-  requiring daily spending entry.
-- **ac:states-stay-separate** — planned, expected, and actual manual values are
-  separate by currency and month.
-- **ac:real-occurrences** — per-attendance costs use owner-issued occurrences,
-  including date boundaries and explicit uncertainty. A per-session price costs
-  more in a five-occurrence month than a four-occurrence month, counted from
-  real dates.
-- **ac:one-selected-price** — catalog alternatives are never guessed or summed.
-- **ac:coverage-without-charge** — ended and future agreements do not emit
-  out-of-range charges or resurrect governed catalog prices.
-- **ac:subject-coverage-is-exact** — one child's selected agreement cannot hide
-  another child's unresolved price.
-- **ac:captured-current-variance** — corrections preserve the captured baseline
-  and show current variance without double counting.
-- **ac:repayment-is-not-income** — Debtus repayment changes outstanding state
-  without changing the expense or income totals.
-- **ac:transfer-is-neutral** — an owner-classified transfer contributes to
-  neither income nor expense.
-- **ac:due-obligation-link** — a dated unpaid obligation appears as a generic
-  date-only happening without copying money or allowing todo completion to
-  settle it.
-- **ac:one-due-task-identity** — an optional Listus payment task and its Calendar
-  representation reuse one source-obligation-installment identity and one
-  canonical due date without duplicate rows.
-- **ac:paging-independent** — page size 1, page size 50, and later cursors have
-  identical full-window currency, month, contact, and asset summaries.
-- **ac:incomplete-withholds** — incomplete sources never turn a detail page into
-  a total or an unavailable amount into zero.
-- **ac:source-explained** — detail retains the owner link, source identity,
-  occurrence evidence, allocations, and history needed to explain a figure.
+### AC: partial-is-useful
 
-- **ac:honest-outlook** — production providers supply persisted records or an
-  explicit unavailable or empty state; planned, expected, and recorded values
-  stay distinct, and no mixed-currency or expected-plus-actual spending total
-  appears.
-- **ac:manual-entry-journey** — a Space member enters income and a recurring
-  expense, saves through HTTPS/DALgo, reaches persisted details, and sees the
-  monthly outlook update; another authorized member reads the same values.
-- **ac:auditable-entry-correction** — correcting 1000 to 1200 minor units keeps
-  immutable before/after, actor, time, and reason; current reads show 1200;
-  replay does not create another revision, and stale or concurrent input cannot
-  overwrite.
-- **ac:entry-allocation-conservation** — multiple contacts and assets may each
-  receive exact allocations; each independent dimension sums exactly to the
-  amount, and duplicate or cross-Space targets are rejected before any write.
-- **ac:entry-calendar-boundaries** — once and monthly dates honor inclusive
-  bounds, leap years, and anchored end-of-month clamping; actual records cannot
-  recur.
-- **ac:entry-space-authority** — nonmembers and revoked members cannot save or
-  replay commands; the current document, history, and receipt commit atomically.
-- **ac:source-completeness** — capped, failed, unsupported, or
-  cancellation-blind source reads are disclosed and never presented as complete
-  spending. The backend withholds each affected total rather than returning a
-  partial sum. For unchanged source revisions, complete summaries are identical
-  across detail page sizes and cursors, including when material facts lie
-  outside the first page. Web and bot clients use the same owner facade and do
-  not recompute business totals.
-- **ac:reconciled-effects** — expected, bill, payment, and import matching
-  counts one economic effect and one cash movement, preserves variance and
-  partial residuals, and enforces capacity under concurrent matching.
-- **ac:shared-expense-semantics** — a whole-Space 10000-minor-unit bill yields
-  economic expense 10000; only an explicitly authorized family cohort with a
-  6000 owed share yields cash -10000, expense 6000, and receivable 4000.
-  Internal Space receivables are not external assets of the whole Space.
-  Repayment is not income.
-- **ac:shared-bill-journey** — two authenticated actors retain isolated private
-  household Spaces and explicitly join a shared household Space. A real
-  Calendarius electricity occurrence owns its expected amount and related
-  Assetus property. A Splitus bill links that occurrence, preserves exact
-  paid/owed contact allocations, and produces a Debtus obligation visible to
-  both actors. Budgetus explains the source expectation and recorded bill
-  without adding them into one expense. After repayment, both actors see the
-  cleared obligation, unchanged economic cost, and no repayment income,
-  including after cold reload. The browser journey exercises real owner
-  endpoints and stored data, including denied private-Space access. For both
-  actors, the real outlook API returns the same two-month EUR 220 total with
-  detail page sizes 1 and 50: EUR 100 for the accepted bill plus EUR 120 for
-  the following month. Following a detail cursor and settling the receivable
-  do not change that economic total.
-- **ac:term-cadence-table** — every row of the cost-model table holds, including
-  `term=month` on a weekly slot (charged once a month) and a fortnightly cadence
-  with a weekly term (cadence ignored). Each row is driven by occurrence dates
-  derived from its own cadence; feeding every row the same dense set of dates
-  hides the bug this table exists to catch.
-- **ac:standing-commitment-bills-every-month** — a yearly membership, a
-  quarterly subscription, and a monthly fee charged on the 31st each total
-  their full annual cost over a 12-month window.
-- **ac:active-range-clips-billing** — a commitment with `activeToISO` in March
-  stops being billed after March, and one with `activeFromISO` in October is
-  not billed before October; an annual amount is spread evenly across the
-  clipped range.
-- **ac:agreed-pricing-option** — a happening offers EUR 15 per lesson and EUR 40
-  per month. Selecting monthly for one agreement yields expense EUR 40 for the
-  payer's Space and income EUR 40 for the authorized receiver's Space, using
-  the same agreement and terms identity. Four or five scheduled lessons do not
-  change that monthly amount. A different student choosing per-lesson yields
-  EUR 60 or EUR 75 respectively. Catalog-only prices and unselected
-  alternatives contribute nothing. Changing the catalog does not silently
-  change accepted terms. Effective-dated changes cannot overlap, and a contact
-  reference alone cannot grant cross-Space discovery or confirmation. The real
-  journey confirms the selection, reloads both authorized perspectives, and
-  rejects a nonparty's access through the same owner endpoints.
-- **ac:months-sum-to-total** — for any commitment and window, the per-month
-  figures sum exactly to the window total.
-- **ac:line-identity** — two active agreements selecting the same price produce
-  distinct, stable owner identities. Two alternative catalog prices alone
-  produce no commitment. Ambiguous legacy flags are disclosed, never silently
-  summed or interpreted as agreements.
-- **ac:minor-units-round-trip** — `12.34 → 1234 → 12.34` through the edit
-  modal, with no cent lost to floating point.
-- **ac:member-normalization** — `contactID@spaceID` and `contactID` land in one
-  bucket, and per-member totals sum exactly to the currency total.
-- **ac:currency-segregation** — a Space with EUR and USD costs produces two
-  rollups; no total mixes them.
-- **ac:guarded-related** — reading participants from a `related` map that has no
-  `contactus` key returns no members instead of throwing.
-- **ac:teacher-does-not-pay** — a teacher activity link alone creates no payer,
-  receiver, or income. Explicit agreement parties and allocations take
-  precedence. For legacy estimates only, participant attribution excludes the
-  teacher and conserves the recorded amount; it is labeled estimated
-  attribution, not evidence that a child owes payment.
-- **ac:legacy-links-still-pay** — a legacy happening whose contacts carry no
-  `rolesOfItem` retains its previous attribution estimate with legacy
-  provenance. This creates no acceptance record and cannot override explicit
-  agreement parties or allocations.
-- **ac:unknown-role-never-splits** — in legacy attribution, an unknown-only role
-  is excluded and disclosed; an explicit participant role remains eligible for
-  attribution. Neither case asserts payment liability. New agreements use their
-  explicit financial roles.
-- **ac:excluded-not-summed** — amountless and unsupported-term lines are visible
-  and absent from every total.
+salary and mortgage alone provide value without
+requiring daily spending entry.
+
+### AC: states-stay-separate
+
+planned, expected, and actual manual values are
+separate by currency and month.
+
+### AC: real-occurrences
+
+per-attendance costs use owner-issued occurrences,
+including date boundaries and explicit uncertainty. A per-session price costs
+more in a five-occurrence month than a four-occurrence month, counted from
+real dates.
+
+### AC: one-selected-price
+
+catalog alternatives are never guessed or summed.
+
+### AC: coverage-without-charge
+
+ended and future agreements do not emit
+out-of-range charges or resurrect governed catalog prices.
+
+### AC: subject-coverage-is-exact
+
+one child's selected agreement cannot hide
+another child's unresolved price.
+
+### AC: captured-current-variance
+
+corrections preserve the captured baseline
+and show current variance without double counting.
+
+### AC: repayment-is-not-income
+
+Debtus repayment changes outstanding state
+without changing the expense or income totals.
+
+### AC: transfer-is-neutral
+
+an owner-classified transfer contributes to
+neither income nor expense.
+
+### AC: due-obligation-link
+
+a dated unpaid obligation appears as a generic
+date-only happening without copying money or allowing todo completion to
+settle it.
+
+### AC: one-due-task-identity
+
+an optional Listus payment task and its Calendar
+representation reuse one source-obligation-installment identity and one
+canonical due date without duplicate rows.
+
+### AC: paging-independent
+
+page size 1, page size 50, and later cursors have
+identical full-window currency, month, contact, and asset summaries.
+
+### AC: incomplete-withholds
+
+incomplete sources never turn a detail page into
+a total or an unavailable amount into zero.
+
+### AC: source-explained
+
+detail retains the owner link, source identity,
+occurrence evidence, allocations, and history needed to explain a figure.
+
+### AC: honest-outlook
+
+production providers supply persisted records or an
+explicit unavailable or empty state; planned, expected, and recorded values
+stay distinct, and no mixed-currency or expected-plus-actual spending total
+appears.
+
+### AC: manual-entry-journey
+
+a Space member enters income and a recurring
+expense, saves through HTTPS/DALgo, reaches persisted details, and sees the
+monthly outlook update; another authorized member reads the same values.
+
+### AC: auditable-entry-correction
+
+correcting 1000 to 1200 minor units keeps
+immutable before/after, actor, time, and reason; current reads show 1200;
+replay does not create another revision, and stale or concurrent input cannot
+overwrite.
+
+### AC: entry-allocation-conservation
+
+multiple contacts and assets may each
+receive exact allocations; each independent dimension sums exactly to the
+amount, and duplicate or cross-Space targets are rejected before any write.
+
+### AC: entry-calendar-boundaries
+
+once and monthly dates honor inclusive
+bounds, leap years, and anchored end-of-month clamping; actual records cannot
+recur.
+
+### AC: entry-space-authority
+
+nonmembers and revoked members cannot save or
+replay commands; the current document, history, and receipt commit atomically.
+
+### AC: source-completeness
+
+capped, failed, unsupported, or
+cancellation-blind source reads are disclosed and never presented as complete
+spending. The backend withholds each affected total rather than returning a
+partial sum. For unchanged source revisions, complete summaries are identical
+across detail page sizes and cursors, including when material facts lie
+outside the first page. Web and bot clients use the same owner facade and do
+not recompute business totals.
+
+### AC: reconciled-effects
+
+expected, bill, payment, and import matching
+counts one economic effect and one cash movement, preserves variance and
+partial residuals, and enforces capacity under concurrent matching.
+
+### AC: shared-expense-semantics
+
+a whole-Space 10000-minor-unit bill yields
+economic expense 10000; only an explicitly authorized family cohort with a
+6000 owed share yields cash -10000, expense 6000, and receivable 4000.
+Internal Space receivables are not external assets of the whole Space.
+Repayment is not income.
+
+### AC: shared-bill-journey
+
+two authenticated actors retain isolated private
+household Spaces and explicitly join a shared household Space. A real
+Calendarius electricity occurrence owns its expected amount and related
+Assetus property. A Splitus bill links that occurrence, preserves exact
+paid/owed contact allocations, and produces a Debtus obligation visible to
+both actors. Budgetus explains the source expectation and recorded bill
+without adding them into one expense. After repayment, both actors see the
+cleared obligation, unchanged economic cost, and no repayment income,
+including after cold reload. The browser journey exercises real owner
+endpoints and stored data, including denied private-Space access. For both
+actors, the real outlook API returns the same two-month EUR 220 total with
+detail page sizes 1 and 50: EUR 100 for the accepted bill plus EUR 120 for
+the following month. Following a detail cursor and settling the receivable
+do not change that economic total.
+
+### AC: term-cadence-table
+
+every row of the cost-model table holds, including
+`term=month` on a weekly slot (charged once a month) and a fortnightly cadence
+with a weekly term (cadence ignored). Each row is driven by occurrence dates
+derived from its own cadence; feeding every row the same dense set of dates
+hides the bug this table exists to catch.
+
+### AC: standing-commitment-bills-every-month
+
+a yearly membership, a
+quarterly subscription, and a monthly fee charged on the 31st each total
+their full annual cost over a 12-month window.
+
+### AC: active-range-clips-billing
+
+a commitment with `activeToISO` in March
+stops being billed after March, and one with `activeFromISO` in October is
+not billed before October; an annual amount is spread evenly across the
+clipped range.
+
+### AC: agreed-pricing-option
+
+a happening offers EUR 15 per lesson and EUR 40
+per month. Selecting monthly for one agreement yields expense EUR 40 for the
+payer's Space and income EUR 40 for the authorized receiver's Space, using
+the same agreement and terms identity. Four or five scheduled lessons do not
+change that monthly amount. A different student choosing per-lesson yields
+EUR 60 or EUR 75 respectively. Catalog-only prices and unselected
+alternatives contribute nothing. Changing the catalog does not silently
+change accepted terms. Effective-dated changes cannot overlap, and a contact
+reference alone cannot grant cross-Space discovery or confirmation. The real
+journey confirms the selection, reloads both authorized perspectives, and
+rejects a nonparty's access through the same owner endpoints.
+
+### AC: months-sum-to-total
+
+for any commitment and window, the per-month
+figures sum exactly to the window total.
+
+### AC: line-identity
+
+two active agreements selecting the same price produce
+distinct, stable owner identities. Two alternative catalog prices alone
+produce no commitment. Ambiguous legacy flags are disclosed, never silently
+summed or interpreted as agreements.
+
+### AC: minor-units-round-trip
+
+`12.34 → 1234 → 12.34` through the edit
+modal, with no cent lost to floating point.
+
+### AC: member-normalization
+
+`contactID@spaceID` and `contactID` land in one
+bucket, and per-member totals sum exactly to the currency total.
+
+### AC: currency-segregation
+
+a Space with EUR and USD costs produces two
+rollups; no total mixes them.
+
+### AC: guarded-related
+
+reading participants from a `related` map that has no
+`contactus` key returns no members instead of throwing.
+
+### AC: teacher-does-not-pay
+
+a teacher activity link alone creates no payer,
+receiver, or income. Explicit agreement parties and allocations take
+precedence. For legacy estimates only, participant attribution excludes the
+teacher and conserves the recorded amount; it is labeled estimated
+attribution, not evidence that a child owes payment.
+
+### AC: legacy-links-still-pay
+
+a legacy happening whose contacts carry no
+`rolesOfItem` retains its previous attribution estimate with legacy
+provenance. This creates no acceptance record and cannot override explicit
+agreement parties or allocations.
+
+### AC: unknown-role-never-splits
+
+in legacy attribution, an unknown-only role
+is excluded and disclosed; an explicit participant role remains eligible for
+attribution. Neither case asserts payment liability. New agreements use their
+explicit financial roles.
+
+### AC: excluded-not-summed
+
+amountless and unsupported-term lines are visible
+and absent from every total.
 
 Standing-commitment arithmetic is covered by `backend/projection4budgetus`
 (`term_cost_test.go`, `financial_commitments_test.go`, and the outlook tests).
