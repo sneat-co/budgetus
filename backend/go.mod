@@ -12,7 +12,7 @@ require (
 	github.com/sneat-co/sneat-ext-contracts/calendarius v0.32.0
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128103951-7adf1035b7e6
 	github.com/sneat-co/sneat-ext-contracts/splitus v0.2.4
-	github.com/sneat-co/sneat-go-core v0.95.12
+	github.com/sneat-co/sneat-go-core v0.95.14
 	github.com/strongo/decimal v0.2.0
 	github.com/strongo/strongoapp v0.31.78
 	github.com/strongo/validation v0.0.21
